@@ -962,8 +962,10 @@ function __chief_repo_offer_commit() {
 
 # Set VAR=value in a config file without reloading (replaces an existing or commented-out line,
 # else appends). The value is written double-quoted. Usage: __chief_config_write <file> <VAR> <value>
+# Writes via a temp file + cp -f so it works when the shell has noclobber on (macOS/Linux/WSL;
+# noclobber only blocks shell > redirects, not cp).
 function __chief_config_write() {
-  local file="$1" var="$2" value="$3" line out="" done=false q
+  local file="$1" var="$2" value="$3" line out="" done=false q tmp
   q="${value//\\/\\\\}"; q="${q//\"/\\\"}"; q="${q//\$/\\\$}"; q="${q//\`/\\\`}"
   if [[ -f "$file" ]]; then
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -976,7 +978,19 @@ function __chief_config_write() {
     done < "$file"
   fi
   $done || out+="${var}=\"${q}\""$'\n'
-  printf '%s' "$out" > "$file"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" || return 1
+  # mktemp already created $tmp; >| overwrites it even when noclobber is on
+  # (bash on macOS, Linux, WSL). Final install uses cp -f, which noclobber does not block.
+  if ! printf '%s' "$out" >| "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! command cp -f "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  rm -f "$tmp"
+  return 0
 }
 
 # Open a file in the user's editor (GUI editor when $2 is "true"). Returns 0 if it changed.
@@ -1151,7 +1165,9 @@ function chief.plugins-repo() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Adopt a shared plugins repo on this host in one step: clone it, point Chief at it, set your
 Chief identity, and pick up the shared plugins, settings, profile and secrets it holds.
-(On a new machine, tools/install.sh --repo ... does the same as part of installing Chief.)
+Safe to re-run (idempotent): if this host already uses that repo, folder and user, it reports
+that and changes nothing. (On a new machine, tools/install.sh --repo ... does the same as
+part of installing Chief.)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   <git-url>       The repo, e.g. ssh://git@git.example.com:2222/team/common.git
@@ -1161,21 +1177,23 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
                   host even when your login name differs. Needed when the repo has a users/
                   folder (a team repo); asked for when there's a terminal.
   --branch <b>    Branch to use (default: the repo's default branch)
-  --dir <dir>     Where to clone it (default: \$CHIEF_CFG_PLUGINS_PATH or ~/chief_plugins)
+  --dir <dir>     Where to clone it (default: \$CHIEF_CFG_PLUGINS_PATH or ~/chief_plugins).
+                  If that folder already has local plugins (and isn't a clone of this
+                  repo), it is moved aside to <dir>_backup_<timestamp> before cloning.
 
 ${CHIEF_COLOR_YELLOW}Example:${CHIEF_NO_COLOR}
   $FUNCNAME ssh://git@git.example.com:2222/team/common.git --path path/to/plugins --user alice
 "
-  local url="" path="" user="" branch="" dir=""
+  local url="" path="" user="" branch="" dir="" user_flag=false branch_flag=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -\?|--help) echo -e "${USAGE}"; return 0 ;;
       --path) path="$2"; shift 2 ;;
       --path=*) path="${1#--path=}"; shift ;;
-      --user) user="$2"; shift 2 ;;
-      --user=*) user="${1#--user=}"; shift ;;
-      --branch) branch="$2"; shift 2 ;;
-      --branch=*) branch="${1#--branch=}"; shift ;;
+      --user) user="$2"; user_flag=true; shift 2 ;;
+      --user=*) user="${1#--user=}"; user_flag=true; shift ;;
+      --branch) branch="$2"; branch_flag=true; shift 2 ;;
+      --branch=*) branch="${1#--branch=}"; branch_flag=true; shift ;;
       --dir) dir="$2"; shift 2 ;;
       --dir=*) dir="${1#--dir=}"; shift ;;
       -*) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1" >&2; return 1 ;;
@@ -1189,9 +1207,10 @@ ${CHIEF_COLOR_YELLOW}Example:${CHIEF_NO_COLOR}
   path="${path#/}"; path="${path%/}"
   dir="${dir:-${CHIEF_CFG_PLUGINS_PATH:-$HOME/chief_plugins}}"
   dir="${dir/#\~/$HOME}"
+  dir="${dir%/}"
 
-  # Identity: asked for when there's a terminal (default: the login name). Without one, carry on;
-  # after cloning, warn if this is a team repo (it has users/), where it's required.
+  # Identity: reuse CHIEF_CFG_USER when already set; only prompt when still missing and a TTY
+  # is available. Without a TTY, carry on; after cloning, warn if this is a team repo.
   user="${user:-${CHIEF_CFG_USER:-}}"
   if [[ -z "$user" ]] && { : </dev/tty; } 2>/dev/null; then
     local default_user; default_user="$(__chief_host_login)"
@@ -1204,7 +1223,9 @@ ${CHIEF_COLOR_YELLOW}Example:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  # Clone, or reuse an existing clone of the same repo.
+  # Clone, or reuse an existing clone of the same repo. A non-empty local
+  # plugins folder (not that clone) is moved aside first — same as plugins-update.
+  local cloned_now=false
   if [[ -d "$dir/.git" ]]; then
     local origin
     origin="$(git -C "$dir" remote get-url origin 2>/dev/null)"
@@ -1212,31 +1233,86 @@ ${CHIEF_COLOR_YELLOW}Example:${CHIEF_NO_COLOR}
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $(__chief_tilde "$dir") is already a clone of ${origin:-another repo}. Pick another place with --dir." >&2
       return 1
     fi
-    echo -e "${CHIEF_COLOR_BLUE}Using the existing clone${CHIEF_NO_COLOR} in $(__chief_tilde "$dir")."
-  elif [[ -e "$dir" && -n "$(ls -A "$dir" 2>/dev/null)" ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $(__chief_tilde "$dir") exists and isn't empty (local plugins?). Pick another place with --dir, or move it aside." >&2
-    return 1
   else
+    if [[ -e "$dir" ]]; then
+      if ! __chief_backup_local_plugins "$dir"; then
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not back up $(__chief_tilde "$dir"). Nothing was changed." >&2
+        return 1
+      fi
+    fi
     echo -e "${CHIEF_COLOR_BLUE}Cloning${CHIEF_NO_COLOR} ${url} into $(__chief_tilde "$dir")..."
     if ! git clone -q ${branch:+--branch "$branch"} "$url" "$dir"; then
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git clone failed (see git's message above). Nothing was changed." >&2
       return 1
     fi
+    cloned_now=true
   fi
   branch="${branch:-$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)}"
+  branch="${branch:-main}"
   local folder="${dir}${path:+/$path}"
+  local folder_created=false
   if [[ ! -d "$folder" ]]; then
     mkdir -p "$folder"
+    folder_created=true
     echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} '${path}' didn't exist in the repo yet; created it locally (commit it when you add files)."
   fi
 
+  # Idempotent: same remote type, URL, path, clone dir, branch and user → no config write / reload.
+  local cfg_dir="${CHIEF_CFG_PLUGINS_PATH:-}"
+  cfg_dir="${cfg_dir/#\~/$HOME}"
+  cfg_dir="${cfg_dir%/}"
+  local user_ok=true
+  if $user_flag || [[ -n "$user" ]]; then
+    [[ "${CHIEF_CFG_USER:-}" == "$user" ]] || user_ok=false
+  fi
+  local branch_ok=true
+  if $branch_flag; then
+    [[ "${CHIEF_CFG_PLUGINS_GIT_BRANCH:-}" == "$branch" ]] || branch_ok=false
+  else
+    # No --branch: accept whatever branch the config already has when the rest matches.
+    branch_ok=true
+  fi
+  if [[ "${CHIEF_CFG_PLUGINS_TYPE:-}" == "remote" \
+     && "${CHIEF_CFG_PLUGINS_GIT_REPO:-}" == "$url" \
+     && "${CHIEF_CFG_PLUGINS_GIT_PATH:-}" == "$path" \
+     && "$cfg_dir" == "$dir" \
+     && "$user_ok" == true \
+     && "$branch_ok" == true \
+     && -d "$dir/.git" \
+     && -d "$folder" \
+     && "$cloned_now" == false \
+     && "$folder_created" == false ]]; then
+    echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR} Already using ${url}${path:+ (folder ${path})}${user:+ as ${user}} in $(__chief_tilde "$dir")."
+    local found=() user_dir="$folder/users/${user:-${CHIEF_CFG_USER:-__none__}}"
+    [[ -f "$folder/.chief_shared-config.sh" ]] && found+=("shared settings")
+    [[ -f "$folder/.chief_shared-profile.sh" ]] && found+=("shared profile")
+    [[ -f "$folder/.chief_shared-secrets" || -f "$folder/.chief_shared-vault" ]] && found+=("shared secrets")
+    [[ -f "$user_dir/config.sh" ]] && found+=("your settings")
+    [[ -f "$user_dir/profile.sh" ]] && found+=("your profile")
+    [[ -f "$user_dir/secrets" ]] && found+=("your secrets")
+    if (( ${#found[@]} > 0 )); then
+      echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR} Found: $(IFS=,; echo "${found[*]}" | sed 's/,/, /g')."
+    fi
+    return 0
+  fi
+
+  if [[ -d "$dir/.git" ]] && [[ "$cloned_now" == false ]]; then
+    echo -e "${CHIEF_COLOR_BLUE}Using the existing clone${CHIEF_NO_COLOR} in $(__chief_tilde "$dir")."
+  fi
+
   # Point this host's config at it (written directly: one reload at the end, not one per setting).
-  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_TYPE remote
-  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_REPO "$url"
-  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_BRANCH "${branch:-main}"
-  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_PATH "$path"
-  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_PATH "$dir"
-  [[ -n "$user" ]] && __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_USER "$user"
+  if ! __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_TYPE remote \
+    || ! __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_REPO "$url" \
+    || ! __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_BRANCH "$branch" \
+    || ! __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_PATH "$path" \
+    || ! __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_PATH "$dir"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not update $(__chief_tilde "$CHIEF_CONFIG") (is the file writable?). The clone is in $(__chief_tilde "$dir"); fix the config and re-run, or set the CHIEF_CFG_PLUGINS_* values by hand." >&2
+    return 1
+  fi
+  if [[ -n "$user" ]] && ! __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_USER "$user"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not set CHIEF_CFG_USER in $(__chief_tilde "$CHIEF_CONFIG")." >&2
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR} $(__chief_tilde "$CHIEF_CONFIG") now uses ${url}${path:+ (folder ${path})}${user:+ as ${user}}."
   __chief_load_library >/dev/null 2>&1
 
@@ -2996,7 +3072,13 @@ function __chief_spin() {
   local __cs_msg="$1" __cs_cmd="$2" __cs_var="${3:-}" __cs_out __cs_rc __cs_pid __cs_f=0
   local -a __cs_frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   local -a __cs_classic=('|' '/' '-' '\')
-  __cs_out="$(mktemp "${TMPDIR:-/tmp}/chief-spin.XXXXXX")" || return 1
+  # Name-only temp: shell > creates it (noclobber-safe on macOS/Linux/WSL). mktemp alone
+  # creates an empty file first, and > into that fails when noclobber is on.
+  __cs_out="$(mktemp -u "${TMPDIR:-/tmp}/chief-spin.XXXXXX" 2>/dev/null)" \
+    || __cs_out="${TMPDIR:-/tmp}/chief-spin.${RANDOM}${RANDOM}$$"
+  while [[ -e "$__cs_out" ]]; do
+    __cs_out="${TMPDIR:-/tmp}/chief-spin.${RANDOM}${RANDOM}$$"
+  done
   if __chief_steps_live_ok; then
     __chief_steps_width
     __cs_msg="$(__chief_steps_fit "$__cs_msg" $((__CHIEF_STEPS_COLS - 6)))"

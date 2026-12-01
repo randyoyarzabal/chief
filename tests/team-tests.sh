@@ -317,6 +317,17 @@ check "plugins-repo: reports what the repo holds and applies the shared settings
 out="$(start "$HOMEC" -c "chief.plugins-repo '$WORK/other.git' --user alice")"
 check "plugins-repo: refuses to reuse a folder that's a clone of another repo" \
   "$( [[ "$out" == *"already a clone of"* ]]; echo $?)" "$out"
+# Non-empty local plugins (not a git clone): move aside, then clone.
+HOMEC2="$WORK/home-c2"; mkdir -p "$HOMEC2/chief_plugins/home"
+printf 'local\n' > "$HOMEC2/chief_plugins/home/keep-me"
+printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_PLUGINS_TYPE="local"\nCHIEF_CFG_PLUGINS_PATH=""\n#CHIEF_CFG_USER=""\n' > "$HOMEC2/.chief_config.sh"
+out="$(start "$HOMEC2" -c "chief.plugins-repo '$BARE' --path $FOLDER --user alice")"
+bak=( "$HOMEC2"/chief_plugins_backup_* )
+check "plugins-repo: backs up a non-empty local plugins folder, then clones" \
+  "$( [[ -d "$HOMEC2/chief_plugins/.git" && -f "${bak[0]}/home/keep-me" && "$out" == *"backed up"* ]]; echo $?)" "$out"
+out2="$(start "$HOMEC2" -c "chief.plugins-repo '$BARE' --path $FOLDER --user alice")"
+check "plugins-repo: second run is idempotent (already using, no Next:)" \
+  "$( [[ "$out2" == *"Already using"* && "$out2" != *"Next:"* ]]; echo $?)" "$out2"
 
 # --- A repo only you use (no users/ folder): never asks for a user -------
 PBARE="$WORK/personal.git"

@@ -74,6 +74,8 @@ This installs Chief, clones the repo, points the new config at it and reports wh
 chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
+Safe to re-run (idempotent): if this host already uses that repo, path and user, it reports **Already using …** and changes nothing. A non-empty local plugins folder that is not already a clone of that URL is moved aside to `<dir>_backup_<timestamp>` before cloning.
+
 ### Then, once per host (optional)
 
 ```bash

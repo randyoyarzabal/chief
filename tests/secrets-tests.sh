@@ -198,6 +198,30 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
     fail "File store: load with saved password; got: $out"
   fi
 
+  # Regression: shells with noclobber (common on macOS) used to break 2> into mktemp
+  # files and look like a bad password / empty gpg stderr.
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "set -o noclobber; chief.secrets_file-load '$g' && echo \"token=\$DEMO_TOKEN\"")"
+  if grep -q "token=it's a secret" <<<"$out" && ! grep -q "cannot overwrite" <<<"$out" && ! grep -q "gpg produced no error output" <<<"$out"; then
+    pass "noclobber: load with a saved password still works (macOS/Linux/WSL)"
+  else
+    fail "noclobber load; got: $out"
+  fi
+
+  # Missing gpg: clear install hint, not a wrong-password message.
+  out="$(run_chief -- "
+    command() {
+      if [[ \$1 == -v && \$2 == gpg ]]; then return 1; fi
+      if [[ \$1 == gpg ]]; then echo 'should not run gpg' >&2; return 127; fi
+      builtin command \"\$@\"
+    }
+    __chief_secrets_require_gpg; echo rc=\$?
+  ")"
+  if grep -q "gpg' was not found" <<<"$out" && grep -qE 'brew install gnupg|apt-get install gnupg|dnf install gnupg|Install GnuPG' <<<"$out" && grep -q 'rc=1' <<<"$out"; then
+    pass "Missing gpg: require_gpg fails with a platform install hint"
+  else
+    fail "Missing gpg hint; got: $out"
+  fi
+
   dmode="$(stat -c '%a' "$WORK/store" 2>/dev/null || stat -f '%Lp' "$WORK/store")"
   kmode="$(stat -c '%a' "$WORK/store/.key" 2>/dev/null || stat -f '%Lp' "$WORK/store/.key")"
   if [[ "$dmode" == "700" && "$kmode" == "600" ]] && ! grep -rq "old-secret-pass" "$WORK/store"; then

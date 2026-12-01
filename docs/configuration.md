@@ -348,6 +348,8 @@ chief.plugins-repo <git-url> --path <folder> [--user <name>]
 
 `--user` is for a team repo (one with `users/` folders); leave it out for a repo only you use.
 
+`chief.plugins-repo` is **idempotent**: the same URL/path/user again prints **Already using …** and skips config writes. If the clone directory has local files but is not already a clone of that URL, those files are backed up to `<dir>_backup_<timestamp>` first (same idea as `chief.plugins-update`). Config updates use a temp file + `cp` so shells with `noclobber` still work (macOS, Linux, WSL).
+
 Then open a new terminal. On each host, save your secrets passwords once with `chief.secrets_password-save` so they don't prompt.
 
 ### Settings: shared, then yours

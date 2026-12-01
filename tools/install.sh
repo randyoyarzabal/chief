@@ -501,8 +501,10 @@ setup_prompt() {
 }
 
 # Set VAR="value" in the config file (replace an existing or commented line, else append).
+# Temp file + cp -f: works with noclobber on macOS, Linux, and WSL (noclobber only
+# blocks shell > redirects, not cp).
 config_write() {
-  local file="$1" var="$2" value="$3" line out="" done=false q
+  local file="$1" var="$2" value="$3" line out="" done=false q tmp
   q="${value//\\/\\\\}"; q="${q//\"/\\\"}"; q="${q//\$/\\\$}"; q="${q//\`/\\\`}"
   while IFS= read -r line || [[ -n "$line" ]]; do
     if ! $done && [[ "$line" =~ ^#?${var}= ]]; then
@@ -513,7 +515,19 @@ config_write() {
     fi
   done < "$file"
   $done || out+="${var}=\"${q}\""$'\n'
-  printf '%s' "$out" > "$file"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" || return 1
+  # mktemp already created $tmp; >| overwrites it even when noclobber is on
+  # (bash on macOS, Linux, WSL). Final install uses cp -f, which noclobber does not block.
+  if ! printf '%s' "$out" >| "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! command cp -f "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  rm -f "$tmp"
+  return 0
 }
 
 # Clone the shared plugins repo (--repo) and point the new config at it.
@@ -529,10 +543,19 @@ setup_repo() {
       exit 1
     fi
     echo -e "${YELLOW}INFO: Using the existing clone in $REPO_DIR${NC}"
-  elif [[ -e "$REPO_DIR" && -n "$(ls -A "$REPO_DIR" 2>/dev/null)" ]]; then
-    echo -e "${RED}ERROR: $REPO_DIR exists and isn't empty. Use --repo-dir to pick another place.${NC}"
-    exit 1
   else
+    # Non-empty local plugins folder (not a clone of this URL): move aside, then clone.
+    if [[ -e "$REPO_DIR" && -n "$(ls -A "$REPO_DIR" 2>/dev/null)" ]]; then
+      local backup_path="${REPO_DIR}_backup_$(date +%Y%m%d_%H%M%S)"
+      echo -e "${YELLOW}INFO: $REPO_DIR exists and isn't empty (local plugins?). Backing up to $backup_path${NC}"
+      if ! mv "$REPO_DIR" "$backup_path"; then
+        echo -e "${RED}ERROR: Could not back up $REPO_DIR. Use --repo-dir to pick another place.${NC}"
+        exit 1
+      fi
+      echo -e "${GREEN}SUCCESS: Backed up local plugins to $backup_path${NC}"
+    elif [[ -d "$REPO_DIR" ]]; then
+      rmdir "$REPO_DIR" 2>/dev/null || true
+    fi
     if ! git clone -q ${REPO_BRANCH:+--branch "$REPO_BRANCH"} "$REPO_URL" "$REPO_DIR"; then
       echo -e "${RED}ERROR: Could not clone $REPO_URL (see git's message above).${NC}"
       exit 1

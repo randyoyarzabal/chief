@@ -96,6 +96,19 @@ function __chief_secrets_require_gpg() {
   return 1
 }
 
+# Temp path for shell redirects under noclobber (macOS / Linux / WSL).
+# Plain mktemp creates an empty file; `>` / `2>` into it then fails when noclobber is on,
+# which looked like a GPG decrypt/password failure. mktemp -u only names the path.
+function __chief_secrets_tmpname() {
+  local t
+  t="$(mktemp -u "${TMPDIR:-/tmp}/chief-secrets.XXXXXX" 2>/dev/null)" \
+    || t="${TMPDIR:-/tmp}/chief-secrets.${RANDOM}${RANDOM}$$"
+  while [[ -e "$t" ]]; do
+    t="${TMPDIR:-/tmp}/chief-secrets.${RANDOM}${RANDOM}$$"
+  done
+  printf '%s\n' "$t"
+}
+
 # Report why a gpg operation failed, using gpg's own stderr (file path in $1, action in $2).
 # Only blames the password when gpg actually says so; otherwise shows gpg's message.
 function __chief_secrets_gpg_report() {
@@ -109,7 +122,12 @@ function __chief_secrets_gpg_report() {
       echo -e "${CHIEF_COLOR_YELLOW}gpg said:${CHIEF_NO_COLOR}" >&2
       printf '  %s\n' "$msg" >&2
     else
-      echo -e "${CHIEF_COLOR_YELLOW}gpg produced no error output; check the file and your gpg setup (gpg --version).${CHIEF_NO_COLOR}" >&2
+      if ! command -v gpg >/dev/null 2>&1; then
+        echo -e "${CHIEF_COLOR_YELLOW}gpg is not in PATH.${CHIEF_NO_COLOR}" >&2
+        __chief_secrets_require_gpg
+      else
+        echo -e "${CHIEF_COLOR_YELLOW}gpg produced no error output; check the file and your gpg setup (gpg --version).${CHIEF_NO_COLOR}" >&2
+      fi
     fi
   fi
 }
@@ -227,7 +245,7 @@ function __chief_secrets_rekey() {
     local errf spw args=(rekey)
     [[ -n "$new_pw_file" ]] && args+=(--new-vault-password-file "$new_pw_file")
     spw="$(__chief_secrets_saved_password_for "$secrets_file" ansible)"
-    errf="$(mktemp)"
+    errf="$(__chief_secrets_tmpname)"
     if ! __chief_secrets_ansible_vault "$spw" "${args[@]}" "$secrets_file" 2> >(tee "$errf" >&2); then
       __chief_secrets_ansible_report "$errf" rekey
       [[ -n "$spw" ]] && __chief_secrets_saved_password_hint "$secrets_file"
@@ -278,8 +296,8 @@ function __chief_secrets_rekey() {
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Can't create a temporary file next to $secrets_file. Nothing changed." >&2
     return 1
   }
-  errd="$(mktemp)"
-  erre="$(mktemp)"
+  errd="$(__chief_secrets_tmpname)"
+  erre="$(__chief_secrets_tmpname)"
   gpg --batch "${dec_pw[@]}" --decrypt "$secrets_file" 2>"$errd" 3<<<"$old_pass" \
     | gpg --batch --yes --armor "${enc_pw[@]}" --symmetric --cipher-algo AES256 -o "$out" 2>"$erre" 4<<<"$new_pass"
   local rcs=("${PIPESTATUS[@]}")
@@ -676,8 +694,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   else
     __chief_secrets_require_gpg || return 1
     local tmpf errf editor gpg_pass
-    tmpf="$(mktemp)"
-    errf="$(mktemp)"
+    # Name-only temps: shell > / 2> create them (works with noclobber on macOS/Linux/WSL).
+    tmpf="$(__chief_secrets_tmpname)"
+    errf="$(__chief_secrets_tmpname)"
     editor="${EDITOR:-vi}"
     if [[ -n "${CHIEF_SECRETS_PASSWORD_FILE:-}" ]] && [[ -f "$CHIEF_SECRETS_PASSWORD_FILE" ]]; then
       gpg --batch --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --decrypt "$secrets_file" > "$tmpf" 2>"$errf" || {
@@ -710,14 +729,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       unchanged=true
       unset gpg_pass
     elif [[ -n "${CHIEF_SECRETS_PASSWORD_FILE:-}" ]] && [[ -f "$CHIEF_SECRETS_PASSWORD_FILE" ]]; then
-      errf="$(mktemp)"
+      errf="$(__chief_secrets_tmpname)"
       gpg --batch --yes --armor --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf" 2>"$errf" || {
         __chief_secrets_gpg_report "$errf" encrypt
         rm -f "$tmpf" "$errf"
         return 1
       }
     else
-      errf="$(mktemp)"
+      errf="$(__chief_secrets_tmpname)"
       gpg --batch --yes --armor --passphrase-fd 0 --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf" 2>"$errf" <<< "$gpg_pass" || {
         unset gpg_pass
         __chief_secrets_gpg_report "$errf" encrypt
@@ -1491,7 +1510,7 @@ ${CHIEF_COLOR_GREEN}Load at start-up (instead of a line in ~/.bash_profile):${CH
       __chief_secrets_no_saved_note "$secrets_file"
       return 3
     fi
-    aerrf="$(mktemp)"
+    aerrf="$(__chief_secrets_tmpname)"
     adec="$(__chief_secrets_ansible_vault "$spw" view "$secrets_file" 2>"$aerrf")" || {
       __chief_secrets_ansible_report "$aerrf" decrypt
       [[ -n "$spw" ]] && __chief_secrets_saved_password_hint "$secrets_file"
@@ -1511,7 +1530,8 @@ ${CHIEF_COLOR_GREEN}Load at start-up (instead of a line in ~/.bash_profile):${CH
   else
     __chief_secrets_require_gpg || return 1
     local dec gpg_pass errf from_saved=false pw_src="prompt"
-    errf="$(mktemp)"
+    # Name-only temp: 2> creates it (noclobber-safe on macOS/Linux/WSL).
+    errf="$(__chief_secrets_tmpname)"
     if [[ -n "${CHIEF_SECRETS_PASSWORD_FILE:-}" ]] && [[ -f "$CHIEF_SECRETS_PASSWORD_FILE" ]]; then
       pw_src="CHIEF_SECRETS_PASSWORD_FILE"
       dec="$(gpg --batch --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --decrypt "$secrets_file" 2>"$errf")" || {
