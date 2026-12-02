@@ -5778,6 +5778,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 
   local name="$1"
   local total_found=0
+  local -a found_files=()
   
   # Build search file list
   local search_files=()
@@ -5839,6 +5840,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
       matches=$(grep -n -E "(^|[[:space:]])(export[[:space:]]+${name}[=[:space:]]|${name}[[:space:]]*=|function[[:space:]]+${name}[[:space:]]*\\(|${name}[[:space:]]*\\(|alias[[:space:]]+${name}[=[:space:]])" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
 
       if [[ -n "$matches" ]]; then
+        found_files+=("$file")
         echo -e "${CHIEF_COLOR_GREEN}Found in:${CHIEF_NO_COLOR} $file"
         while IFS=: read -r line_num line_content; do
           echo -e "  ${CHIEF_COLOR_CYAN}Line ${line_num}:${CHIEF_NO_COLOR} ${line_content}"
@@ -5861,6 +5863,29 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   if declare -f "$name" >/dev/null 2>&1; then
     is_func=true
   fi
+
+  # A loaded function can come from a file outside the list above, e.g. a helper file a
+  # plugin sources from elsewhere (~/.config/<tool>/...). Bash records
+  # where each function was defined: `declare -F` with extdebug prints "name line file".
+  local func_file="" func_line=""
+  if $is_func; then
+    local had_extdebug=false
+    shopt -q extdebug && had_extdebug=true
+    shopt -s extdebug
+    local _fname
+    read -r _fname func_line func_file < <(declare -F "$name")
+    $had_extdebug || shopt -u extdebug
+    local f seen=false
+    for f in "${found_files[@]}"; do
+      [[ "$f" -ef "$func_file" ]] && seen=true
+    done
+    if [[ -f "$func_file" ]] && ! $seen; then
+      echo -e "${CHIEF_COLOR_GREEN}Found in:${CHIEF_NO_COLOR} $func_file ${CHIEF_COLOR_CYAN}(where Bash loaded it from; not a plugin file)${CHIEF_NO_COLOR}"
+      echo -e "  ${CHIEF_COLOR_CYAN}Line ${func_line}:${CHIEF_NO_COLOR} $(sed -n "${func_line}p" "$func_file")"
+      echo
+      ((total_found++))
+    fi
+  fi
   
   # Alias
   if alias "$name" >/dev/null 2>&1; then
@@ -5876,7 +5901,11 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     fi
     
     if $is_func; then
-      echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${name}()"
+      if [[ -f "$func_file" ]]; then
+        echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${name}()  ${CHIEF_COLOR_CYAN}(defined at ${func_file}:${func_line})${CHIEF_NO_COLOR}"
+      else
+        echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${name}()  ${CHIEF_COLOR_CYAN}(defined at the prompt or in a file that's gone)${CHIEF_NO_COLOR}"
+      fi
     fi
     
     if $is_alias; then
