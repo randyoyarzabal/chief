@@ -2916,7 +2916,7 @@ function __chief_steps_begin() {
   __CHIEF_STEPS_FRAME=0
   __CHIEF_STEPS_SHOWING=false
   __CHIEF_STEPS_LOG="${TMPDIR:-/tmp}/chief-steps.$$.log"
-  : > "$__CHIEF_STEPS_LOG" 2>/dev/null
+  : >| "$__CHIEF_STEPS_LOG" 2>/dev/null
   __CHIEF_STEPS_LIVE=false
   if __chief_steps_live_ok; then
     __CHIEF_STEPS_LIVE=true
@@ -3027,7 +3027,7 @@ function __chief_steps_fail() {
 
 function __chief_steps_exec() {
   local rc pid
-  : > "$__CHIEF_STEPS_LOG" 2>/dev/null
+  : >| "$__CHIEF_STEPS_LOG" 2>/dev/null
   [[ "$(__chief_steps_cur_state)" == running ]] || __chief_steps_start
   if $__CHIEF_STEPS_LIVE; then
     # Run external commands in their own session, without the terminal, so nothing they
