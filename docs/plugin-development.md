@@ -15,6 +15,10 @@ Complete guide to creating custom plugins, best practices, and advanced plugin f
 
 ---
 
+## Agents
+
+Writing or moving a plugin: follow [AGENTS.md](https://github.com/randyoyarzabal/chief/blob/dev/AGENTS.md) at the root of the Chief repo. Attach that file when your workspace is a private plugins repo, not Chief. It defines user, contrib, core, and dev plugins, and how a user plugin is written so it can become contrib later without renaming commands. When a plugin shells out to another program, that file also says the help must credit the program and name the platforms the commands run on. This guide is the longer tutorial. `AGENTS.md` wins on tier, command names, and that credit.
+
 ## Built-in Plugins
 
 Chief comes with several comprehensive plugins ready to use:

@@ -264,6 +264,8 @@ This helps us quickly identify and fix issues!
 
 **[Plugin Development](https://chief.randyo.dev/plugin-development)** - Create and share your own plugins
 
+**[AGENTS.md](AGENTS.md)** - Conventions for agents and contributors: user, contrib, core, and dev plugins. Attach this file when the workspace is not the Chief repo.
+
 ## Contributing
 
 Contributions welcome! See our [documentation](https://chief.randyo.dev/reference#contributing) for guidelines.
