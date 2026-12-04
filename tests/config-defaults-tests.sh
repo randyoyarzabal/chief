@@ -179,6 +179,12 @@ if ! grep -Eq '^#?[[:space:]]*CHIEF_CFG_PLUGINS=' "$DUPDIR/retired.sh" \
   && grep -q '^CHIEF_CFG_CHECK_UPDATES=false$' "$DUPDIR/retired.sh"; then
     echo -e "${GREEN}[PASS]${NC} config-update: leaves out settings the template no longer has"; PASS=$((PASS + 1))
 else echo -e "${RED}[FAIL]${NC} config-update kept a retired setting"; FAIL=$((FAIL + 1)); fi
+# The rewrite follows the template's order, not the order of the file it read.
+tpl_names="$(grep -E '^#?CHIEF_CFG_[A-Z_]+=' "$PROJECT_ROOT/templates/chief_config_template.sh" | sed -E 's/^#?([A-Z_]+)=.*/\1/')"
+out_names="$(grep -E '^#?CHIEF_CFG_[A-Z_]+=' "$DUPDIR/healthy.sh" | sed -E 's/^#?([A-Z_]+)=.*/\1/')"
+if [[ "$tpl_names" == "$out_names" ]]; then
+    echo -e "${GREEN}[PASS]${NC} config-update: writes settings in the template's order"; PASS=$((PASS + 1))
+else echo -e "${RED}[FAIL]${NC} config-update order drifted from the template"; FAIL=$((FAIL + 1)); fi
 rm -rf "$DUPDIR"
 
 echo "Passed: $PASS  Failed: $FAIL"

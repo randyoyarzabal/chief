@@ -4567,6 +4567,7 @@ ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Leaves out CHIEF_CFG_ settings the template no longer has
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
+- Writes settings in the template's order
 - Reloads Chief with the updated configuration
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
@@ -4663,10 +4664,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
   done < <(__chief_get_config_renames)
   
-  # Load template variables
+  # Load template variables, in the template's order. The rewrite follows this list.
+  local -a template_order=()
   while IFS='|' read -r var_name var_value is_commented comments; do
     template_vars["$var_name"]="$var_value"
     template_status["$var_name"]="$is_commented"
+    template_order+=("$var_name")
   done <<< "$template_options"
   
   # Load user variables  
@@ -4741,7 +4744,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Display what will be changed
   if [[ ${#new_options[@]} -gt 0 ]]; then
     echo -e "\n${CHIEF_COLOR_GREEN}New options to be added:${CHIEF_NO_COLOR}"
-    printf '  • %s\n' "${new_options[@]}"
+    local ordered name
+    for ordered in "${template_order[@]}"; do
+      for name in "${new_options[@]}"; do
+        [[ "$name" == "$ordered" ]] && printf '  • %s\n' "$name"
+      done
+    done
   fi
   
   if [[ ${#renamed_options[@]} -gt 0 ]]; then
