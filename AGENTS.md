@@ -1,6 +1,6 @@
 # Chief agent conventions
 
-**For AI assistants.** This is the convention for Chief plugins. Read it before creating, editing, or moving one. Search: user plugin, contrib plugin, core plugin, dev plugin, `AGENTS.md`.
+**For AI assistants.** This is the convention for Chief plugins and for a repo's shared settings file. Read it before creating, editing, or moving a plugin, and before editing `.chief_shared-config.sh`. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, `AGENTS.md`.
 
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
@@ -107,6 +107,16 @@ Do this only when the maintainer wants it shipped.
 - `tests/plugin-tests.sh` will syntax-check it, check the prefixes, and source it. Run that test.
 
 User → core is a different change: every command becomes `chief.<name>_<verb>`, and the plugin loads unless disabled. Do not do that unless a maintainer asks.
+
+## Shared settings
+
+`.chief_shared-config.sh` in a plugins repo lists every `CHIEF_CFG_` name from `templates/chief_config_template.sh`.
+
+- A setting this file sets is a real assignment, including one inside `if chief.host_is`.
+- A setting it does not set is a commented line (`#CHIEF_CFG_...=`). Each host's own config still applies for that name.
+- Keep that list in parity with the template. When the template adds, renames, or drops a setting, change these lines in the same work.
+- Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
+- Do not copy the list into `.chief_shared-profile.sh`. The profile is start-up code. It points at the settings file.
 
 ## Do / don't
 
