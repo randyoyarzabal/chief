@@ -809,7 +809,7 @@ sudo mount -t cifs -v //server/share /mnt/share -o username=user
 # Disable non-essential features
 chief.config-set banner false
 chief.config-set hints false
-chief.config-set autocheck_updates false
+chief.config-set check_updates false
 
 # Check for large plugin files
 find ~/chief_plugins -name "*.sh" -size +1M

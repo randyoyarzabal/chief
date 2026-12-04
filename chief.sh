@@ -105,9 +105,9 @@ if ${CHIEF_CFG_BANNER}; then
   __chief.hints_text --no-tracking
 fi
 
-# Check for updates
-if ${CHIEF_CFG_AUTOCHECK_UPDATES}; then
-  chief.update
+# Check for updates. Quiet when this checkout is already current.
+if ${CHIEF_CFG_CHECK_UPDATES}; then
+  chief.update --startup
 fi
 
 # Apply colored LS

@@ -156,6 +156,8 @@ function __chief_load_library() {
 
   # Shared and personal settings from the shared repo, on top of this host's config.
   __chief_apply_layered_config
+  # Old names still count until chief.config-update rewrites the file.
+  __chief_apply_config_renames
   # Anything still unset gets the template's default, as on a fresh install.
   __chief_apply_template_defaults
   # Shared and personal profile: once per shell, before any plugin loads.
@@ -567,6 +569,23 @@ __chief_check_plugins_local_changes() {
   return 1  # No local changes or not a git repo
 }
 
+# 0 when the plugins clone exists and HEAD is already the remote branch tip.
+# 1 when the remote tip is different. 2 when the check could not be made
+# (no clone, offline, bad URL). Start-up stays quiet on 0 and 2.
+__chief_plugins_remote_current() {
+  local branch repo remote_hash local_hash
+  [[ -d "${CHIEF_CFG_PLUGINS_PATH}/.git" ]] || return 2
+  branch="${CHIEF_CFG_PLUGINS_GIT_BRANCH:-${CHIEF_DEFAULT_PLUGINS_GIT_BRANCH}}"
+  repo="${CHIEF_CFG_PLUGINS_GIT_REPO:-}"
+  [[ -n "$repo" && -n "$branch" ]] || return 2
+  remote_hash="$(git ls-remote --heads "$repo" "refs/heads/${branch}" 2>/dev/null | awk 'NR==1 { print $1 }')"
+  [[ -n "$remote_hash" ]] || return 2
+  local_hash="$(git -C "${CHIEF_CFG_PLUGINS_PATH}" rev-parse HEAD 2>/dev/null)"
+  [[ -n "$local_hash" ]] || return 2
+  [[ "$local_hash" == "$remote_hash" ]] && return 0
+  return 1
+}
+
 # Helper function to validate git repository access without cloning
 __chief_validate_git_access() {
   # Usage: __chief_validate_git_access <repo_url> [branch]
@@ -708,6 +727,21 @@ function __chief_user_dir() {
 # Settings that always come from this host's own config: where the repo is and who you are.
 # Shared or personal settings can't change them (the repo can't redirect itself).
 CHIEF_LOCAL_ONLY_SETTINGS="CHIEF_CFG_PLUGINS_TYPE CHIEF_CFG_PLUGINS_PATH CHIEF_CFG_PLUGINS_GIT_REPO CHIEF_CFG_PLUGINS_GIT_BRANCH CHIEF_CFG_PLUGINS_GIT_PATH CHIEF_CFG_USER"
+
+# A renamed setting keeps its value until chief.config-update rewrites the file.
+# A later layer that already sets the new name wins.
+function __chief_apply_config_renames() {
+  local line old new
+  while IFS= read -r line; do
+    [[ "$line" == *:* ]] || continue
+    old="${line%%:*}"
+    new="${line#*:}"
+    [[ -n "$old" && -n "$new" ]] || continue
+    [[ -n "${!new+x}" ]] && continue
+    [[ -n "${!old+x}" ]] || continue
+    printf -v "$new" '%s' "${!old}"
+  done < <(__chief_get_config_renames)
+}
 
 # Settings no layer set (not this host's config, the shared settings or yours) get the template's
 # default, so a missing line behaves like a fresh install instead of an empty value: Chief tests
@@ -1378,11 +1412,11 @@ __chief_load_remote_plugins() {
   # Options:
   #   --verbose - Display detailed loading information
   #   --force - Force update of plugins
-  #   --explicit - Explicit user request (always update regardless of CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE)
+  #   --explicit - Explicit user request (always update regardless of CHIEF_CFG_PLUGINS_CHECK_UPDATES)
   
   local good_to_load=false
-  local skip_autoupdate=false
   local explicit_request=false
+  local remote_rc=0
   
   # Check for explicit request flag
   for arg in "$@"; do
@@ -1391,43 +1425,39 @@ __chief_load_remote_plugins() {
       break
     fi
   done
-  
-  # Check for local changes when autoupdate is enabled (but not when --force is used)
-  if ${CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE} && [[ "$2" != "--force" ]] && __chief_check_plugins_local_changes; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes detected in plugins directory: ${CHIEF_CFG_PLUGINS_PATH}"
-    echo -e "${CHIEF_COLOR_CYAN}Local changes found in plugins directory. Auto-update is enabled but would overwrite your changes.${CHIEF_NO_COLOR}"
-    echo -e "${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}"
-    echo -e "  ${CHIEF_COLOR_GREEN}1.${CHIEF_NO_COLOR} Commit and push your changes first, then restart Chief"
-    echo -e "  ${CHIEF_COLOR_GREEN}2.${CHIEF_NO_COLOR} Temporarily disable auto-update to keep your changes"
-    echo -e "  ${CHIEF_COLOR_GREEN}3.${CHIEF_NO_COLOR} Force update anyway (${CHIEF_COLOR_RED}WILL LOSE YOUR CHANGES${CHIEF_NO_COLOR})"
-    echo
-    
-    if chief.etc_ask-yes-or-no "Temporarily disable PLUGINS_GIT_AUTOUPDATE to preserve your local changes?"; then
-      skip_autoupdate=true
-      echo -e "${CHIEF_COLOR_YELLOW}Auto-update disabled for this session. Your local changes are safe.${CHIEF_NO_COLOR}"
-      echo -e "${CHIEF_COLOR_CYAN}To commit your changes: cd ${CHIEF_CFG_PLUGINS_PATH} && git add . && git commit -m 'your message' && git push${CHIEF_NO_COLOR}"
-      echo -e "${CHIEF_COLOR_CYAN}To permanently enable auto-update again: set CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=true in your config${CHIEF_NO_COLOR}"
-    else
-      if chief.etc_ask-yes-or-no "Force update anyway? This will ${CHIEF_COLOR_RED}DISCARD ALL LOCAL CHANGES${CHIEF_NO_COLOR}!"; then
+
+  # chief.plugins-update (--explicit) and --force always update.
+  # Start-up only checks, and asks before it pulls. A match stays quiet.
+  if $explicit_request || [[ "$2" == "--force" ]]; then
+    good_to_load=true
+  elif ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
+    if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
+      if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
+You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
         good_to_load=true
-        echo -e "${CHIEF_COLOR_YELLOW}Force update: local changes will be lost.${CHIEF_NO_COLOR}"
-      else
-        skip_autoupdate=true
-        echo -e "${CHIEF_COLOR_GREEN}Update cancelled. Your local changes are preserved.${CHIEF_NO_COLOR}"
-        echo -e "${CHIEF_COLOR_CYAN}Please handle your local changes manually and restart Chief when ready.${CHIEF_NO_COLOR}"
+      fi
+    else
+      __chief_plugins_remote_current
+      remote_rc=$?
+      if [[ $remote_rc -eq 1 ]]; then
+        if __chief_check_plugins_local_changes; then
+          echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes in ${CHIEF_CFG_PLUGINS_PATH}."
+          echo -e "${CHIEF_COLOR_CYAN}Plugin updates are available. Updating now would discard those changes.${CHIEF_NO_COLOR}"
+          if chief.etc_ask-yes-or-no "Update anyway? This will ${CHIEF_COLOR_RED}DISCARD ALL LOCAL CHANGES${CHIEF_NO_COLOR}!"; then
+            good_to_load=true
+          else
+            echo -e "${CHIEF_COLOR_GREEN}Left the local changes in place.${CHIEF_NO_COLOR}"
+          fi
+        elif chief.etc_ask-yes-or-no "Plugin updates are available. Update now?"; then
+          good_to_load=true
+        fi
       fi
     fi
-  fi
-  
-  # If autoupdate is enabled and not skipped, or --force was used, or explicit request.
-  if ! $skip_autoupdate && (${CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE} || [[ "$2" == "--force" ]] || $explicit_request); then
-    good_to_load=true
-  # If the git path isn't set Or path doesn't exist Or it is empty.
-  elif [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH})" ]]; then
-    if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty/doesn't exist, do you want to run the update now?
-You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=true"; then
+  elif [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
+    if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
+You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
       good_to_load=true
-    fi  
+    fi
   fi
 
   if ${good_to_load}; then
@@ -1497,7 +1527,7 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
     # Check if plugins directory is empty.
     # Only show warning when verbose is enabled and hints are disabled
     if [[ $(__chief_get_plugins) == "" ]] && ! ${CHIEF_CFG_HINTS} && ${CHIEF_CFG_VERBOSE}; then
-      echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to auto-update (CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=false). Run ${CHIEF_COLOR_CYAN}chief.plugins-update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to check for updates (CHIEF_CFG_PLUGINS_CHECK_UPDATES=false). Run ${CHIEF_COLOR_CYAN}chief.plugins-update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
     fi
   fi
   __chief_discover_shared_secrets_file
@@ -2042,7 +2072,7 @@ function __chief_banner_indicator() {
       ;;
     plugins)
       # What's loaded (core + contrib + user) and what's turned off, then where user
-      # plugins come from. Auto-update off is a normal choice, so it isn't shown in red.
+      # plugins come from. Leaving the check off is a normal choice, so it is not shown in red.
       local on=0 off=0 source
       on=$(( $(__chief_list_count "$(__chief_get_core_plugins)") \
            + $(__chief_list_count "$(__chief_get_contrib_plugins enabled)") \
@@ -2050,8 +2080,8 @@ function __chief_banner_indicator() {
       off=$(( $(__chief_list_count "$(__chief_get_core_plugins_disabled)") \
             + $(__chief_list_count "$(__chief_plugin_normalize_disabled_list "${CHIEF_CFG_PLUGINS_DISABLED_USER:-}")") ))
       if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]]; then
-        if ${CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE:-false}; then
-          source="git, ${CHIEF_COLOR_GREEN}auto-update${CHIEF_NO_COLOR}"
+        if ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
+          source="git, ${CHIEF_COLOR_GREEN}check${CHIEF_NO_COLOR}"
         else
           source="git, manual update"
         fi
@@ -2222,7 +2252,7 @@ function __chief.hints_text() {
   if ${CHIEF_CFG_HINTS} || $show_hints; then
     local cmd_prefix=$(__chief_get_command_prefix)
     # If plugins are not set to auto-update, display a message.
-    if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! ${CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE}; then   
+    if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! ${CHIEF_CFG_PLUGINS_CHECK_UPDATES}; then   
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands."
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}plugins-update${CHIEF_NO_COLOR} to update/load plugins. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief."
     else
@@ -3687,7 +3717,12 @@ You can also manually update by running git pull in the Chief directory.
     return
   fi
 
-  __chief.banner
+  # Start-up already drew the banner. Stay silent when this checkout is current.
+  local startup=false
+  [[ "$1" == "--startup" ]] && startup=true
+  if ! $startup; then
+    __chief.banner
+  fi
   
   # Check for disconnected mode
   if __chief_is_disconnected_mode; then
@@ -3819,7 +3854,7 @@ You can also manually update by running git pull in the Chief directory.
   
   # Now check for updates on the current/correct branch
   __chief_spin "Checking for updates..." "__chief_check_for_updates" tmp_out
-  echo -e "${tmp_out}"
+  [[ -n "${tmp_out}" ]] && echo -e "${tmp_out}"
   if [[ ${tmp_out} == *"available"* ]]; then
     # chief.etc_ask-yes-or-no prints "Proceeding..." itself on yes.
     if chief.etc_ask-yes-or-no "Updates are available, update now?"; then
@@ -3923,7 +3958,9 @@ You can also manually update by running git pull in the Chief directory.
       echo -e "${CHIEF_COLOR_YELLOW}Update skipped.${CHIEF_NO_COLOR}"
     fi
   else
-    echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
+    if ! $startup; then
+      echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
+    fi
   fi
 }
 
@@ -4058,7 +4095,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   BASH_WARN                 Warn at start-up if Bash is older than 4.0 (true/false)
   HINTS                     Show/hide startup hints (true/false)
   VERBOSE                   Enable verbose output (true/false)
-  AUTOCHECK_UPDATES         Auto-check for updates (true/false)
+  CHECK_UPDATES         Check for Chief updates at start-up and ask before updating (true/false)
   UPDATE_BRANCH             Branch to track for updates (any valid Git branch) 
   CONFIG_SET_INTERACTIVE    Enable/disable confirmation prompts (true/false)
   CONFIG_UPDATE_BACKUP      Create backups during config updates (true/false)
@@ -4067,7 +4104,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   PLUGINS_GIT_BRANCH        Git branch to use (default: main)
   PLUGINS_PATH              Local plugin directory (also remote repo clone location)
   PLUGINS_GIT_PATH          [Remote only] Relative path within repo (empty = repo root)
-  PLUGINS_GIT_AUTOUPDATE    Auto-update remote plugins (true/false)
+  PLUGINS_CHECK_UPDATES    Check remote plugins at start-up and ask before updating (true/false)
   PLUGINS_DISABLED_CORE     Space-separated list of core plugins to skip (e.g. \"ssl secrets vault\");
   PLUGINS_DISABLED_USER     Space-separated list of user plugins to skip (e.g. \"lab workmac\");
   PLUGINS_ENABLED_CONTRIB   Space-separated list of contrib plugins to load (e.g. \"cg\"); use chief.plugin enable contrib.<name>
@@ -4102,7 +4139,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 - Most changes take effect immediately (Chief reloads after the change)
 - Applied only when a terminal starts, so they need a new terminal: PROMPT, COLORED_PROMPT,
   GIT_PROMPT, SHORT_PATH, COLORED_LS, plus the start-up-only BANNER, HINTS,
-  AUTOCHECK_UPDATES, BASH_WARN. SSH_LOAD_KEYS/SSH_KEYS_PATH: run chief.ssh_load-keys.
+  CHECK_UPDATES, BASH_WARN. SSH_LOAD_KEYS/SSH_KEYS_PATH: run chief.ssh_load-keys.
   SECRETS_LOAD/SECRETS_LOAD_NONINTERACTIVE: run chief.secrets_file-load.
   For these Chief skips the reload (it couldn't apply them) and prints a Note instead.
 - Reports previous and new values for each change
@@ -4350,7 +4387,7 @@ function __chief_config_layer_vars() {
 function __chief_config_reload_cant_apply() {
   case "$1" in
     CHIEF_CFG_PROMPT|CHIEF_CFG_COLORED_PROMPT|CHIEF_CFG_GIT_PROMPT|CHIEF_CFG_SHORT_PATH|CHIEF_CFG_COLORED_LS) return 0 ;;
-    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_AUTOCHECK_UPDATES|CHIEF_CFG_BASH_WARN) return 0 ;;
+    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN) return 0 ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
   esac
@@ -4366,7 +4403,7 @@ function __chief_config_restart_note() {
       note="$1 is applied when a terminal starts, so Chief didn't reload (it can't change this terminal; neither can chief.reload). Open a new terminal to see the change." ;;
     CHIEF_CFG_ALIAS)
       note="The new alias works now, but commands from a previous alias stay in this terminal. Open a new terminal for a clean set." ;;
-    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_AUTOCHECK_UPDATES|CHIEF_CFG_BASH_WARN)
+    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN)
       note="$1 only matters when a terminal starts, so no reload was needed. You'll see the change in the next new terminal." ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH)
       note="$1 is used when a terminal starts and by chief.reload, so no reload was done now. To load keys now, run: chief.ssh_load-keys" ;;
@@ -4386,6 +4423,8 @@ function __chief_get_config_renames() {
   # Define config renames (old_name:new_name)
   local -A renames=(
     ["CHIEF_CFG_RSA_KEYS_PATH"]="CHIEF_CFG_SSH_KEYS_PATH"
+    ["CHIEF_CFG_AUTOCHECK_UPDATES"]="CHIEF_CFG_CHECK_UPDATES"
+    ["CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE"]="CHIEF_CFG_PLUGINS_CHECK_UPDATES"
   )
   
   # Output the mappings
@@ -4634,6 +4673,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Find changes needed
   local changes_needed=false
+  local renamed_here=false
   local -a new_options=()
   local -a renamed_options=()
   local -a layer_options=()
@@ -4645,6 +4685,15 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         layer_options+=("$template_var")
         continue
       fi
+      # The rename list supplies this value. Don't also call it new.
+      renamed_here=false
+      for old_var in "${!renames[@]}"; do
+        if [[ "${renames[$old_var]}" == "$template_var" && -n "${user_vars[$old_var]:-}" ]]; then
+          renamed_here=true
+          break
+        fi
+      done
+      $renamed_here && continue
       new_options+=("$template_var")
       changes_needed=true
     fi
@@ -5302,7 +5351,7 @@ ${CHIEF_COLOR_MAGENTA}What Gets Reloaded:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_YELLOW}Not reloaded (open a new terminal instead):${CHIEF_NO_COLOR}
 - The prompt: CHIEF_CFG_PROMPT, COLORED_PROMPT, GIT_PROMPT, SHORT_PATH
 - ls colors: CHIEF_CFG_COLORED_LS
-- Start-up only: CHIEF_CFG_BANNER, HINTS, AUTOCHECK_UPDATES, BASH_WARN
+- Start-up only: CHIEF_CFG_BANNER, HINTS, CHECK_UPDATES, BASH_WARN
 - Commands from a previous CHIEF_CFG_ALIAS stay until a new terminal
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -5586,11 +5635,11 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}PLUGINS_GIT_REPO${CHIEF_NO_COLOR}     Git repository URL for remote plugins"
   echo -e "  ${CHIEF_COLOR_GREEN}PLUGINS_GIT_BRANCH${CHIEF_NO_COLOR}   Git branch to use (default: main)"
   echo -e "  ${CHIEF_COLOR_GREEN}PLUGINS_GIT_PATH${CHIEF_NO_COLOR}     Local path for remote plugin cache"
-  echo -e "  ${CHIEF_COLOR_GREEN}PLUGINS_GIT_AUTOUPDATE${CHIEF_NO_COLOR} Auto-update remote plugins (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PLUGINS_CHECK_UPDATES${CHIEF_NO_COLOR} Check remote plugins at start-up and ask before updating (true/false)"
   echo
   
   echo -e "${CHIEF_COLOR_CYAN}System & Security:${CHIEF_NO_COLOR}"
-  echo -e "  ${CHIEF_COLOR_GREEN}AUTOCHECK_UPDATES${CHIEF_NO_COLOR}    Auto-check for Chief updates (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}CHECK_UPDATES${CHIEF_NO_COLOR}    Check for Chief updates at start-up and ask before updating (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}SSH_KEYS_PATH${CHIEF_NO_COLOR}        Path to SSH keys directory (keys must end in .key)"
   echo -e "  ${CHIEF_COLOR_GREEN}ALIAS${CHIEF_NO_COLOR}                Custom alias for chief commands"
   echo
@@ -5598,14 +5647,14 @@ function __chief_show_configuration_help() {
   echo -e "${CHIEF_COLOR_CYAN}Current Settings:${CHIEF_NO_COLOR}"
   echo -e "  Prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT:-false}${CHIEF_NO_COLOR} | Git prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_GIT_PROMPT:-true}${CHIEF_NO_COLOR} | Multi-line: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_MULTILINE_PROMPT:-false}${CHIEF_NO_COLOR}"
   echo -e "  Short path: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_SHORT_PATH:-false}${CHIEF_NO_COLOR} | Hints: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_HINTS:-true}${CHIEF_NO_COLOR} | Banner: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_BANNER:-true}${CHIEF_NO_COLOR}"
-  echo -e "  Plugins type: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_TYPE:-local}${CHIEF_NO_COLOR} | Auto-update: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_AUTOCHECK_UPDATES:-false}${CHIEF_NO_COLOR}"
+  echo -e "  Plugins type: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_TYPE:-local}${CHIEF_NO_COLOR} | Update check: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_CHECK_UPDATES:-false}${CHIEF_NO_COLOR}"
   if [[ -n "$CHIEF_CFG_ALIAS" ]]; then
     echo -e "  Custom alias: ${CHIEF_COLOR_CYAN}$CHIEF_CFG_ALIAS${CHIEF_NO_COLOR}"
   fi
   if [[ "$CHIEF_CFG_PLUGINS_TYPE" == "remote" ]]; then
     echo -e "  Remote repo: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_GIT_REPO:-not set}${CHIEF_NO_COLOR}"
     echo -e "  Remote branch: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_GIT_BRANCH:-main}${CHIEF_NO_COLOR}"
-    echo -e "  Remote auto-update: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE:-false}${CHIEF_NO_COLOR}"
+    echo -e "  Plugin update check: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}${CHIEF_NO_COLOR}"
   fi
   echo
   

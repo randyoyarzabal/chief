@@ -335,7 +335,7 @@ test_missing_link_plugin() {
     # $1 = shell flag (-c or -ic), $2 = CHIEF_CFG_PLUGINS_DISABLED_USER value
     _load() {
         local cfg="$dir/config.sh"
-        printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_AUTOCHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_DISABLED_USER="%s"\n' "$plugins" "$2" > "$cfg"
+        printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_DISABLED_USER="%s"\n' "$plugins" "$2" > "$cfg"
         NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfg" \
             "$BASH" --norc --noprofile "$1" 'source "$CHIEF_PATH/chief.sh"; type -t zzok.hello >/dev/null && echo "ok-loaded"' 2>&1 </dev/null
     }

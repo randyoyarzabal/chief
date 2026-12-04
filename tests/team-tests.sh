@@ -78,13 +78,13 @@ write_cfg() { # <home> [user]
 CHIEF_CFG_BANNER=false
 CHIEF_CFG_HINTS=false
 CHIEF_CFG_SSH_LOAD_KEYS=false
-CHIEF_CFG_AUTOCHECK_UPDATES=false
+CHIEF_CFG_CHECK_UPDATES=false
 CHIEF_CFG_PLUGINS_TYPE="remote"
 CHIEF_CFG_PLUGINS_GIT_REPO="$BARE"
 CHIEF_CFG_PLUGINS_GIT_BRANCH="main"
 CHIEF_CFG_PLUGINS_GIT_PATH="$FOLDER"
 CHIEF_CFG_PLUGINS_PATH="$1/chief_plugins"
-CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=false
+CHIEF_CFG_PLUGINS_CHECK_UPDATES=false
 CHIEF_CFG_USER="${2-alice}"
 EOF
 }
@@ -156,7 +156,7 @@ check "config-set: says when the shared settings also set it (and take precedenc
 # must behave like a fresh install, not treat a missing on/off setting as "on".
 HOMEU="$WORK/home-u"; mkdir -p "$HOMEU"
 printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_PLUGINS_TYPE="local"\nCHIEF_CFG_PLUGINS_PATH=""\nCHIEF_CFG_SSH_KEYS_PATH="$HOME/.ssh"\n' > "$HOMEU/.chief_config.sh"
-out="$(start "$HOMEU" -ic 'echo "autocheck=[$CHIEF_CFG_AUTOCHECK_UPDATES] hints=[$CHIEF_CFG_HINTS] ls=[$CHIEF_CFG_COLORED_LS] multi=[$CHIEF_CFG_MULTILINE_PROMPT] banner=[$CHIEF_CFG_BANNER] sshload=[${CHIEF_CFG_SSH_LOAD_KEYS-unset}] repo=[${CHIEF_CFG_PLUGINS_GIT_REPO-unset}] user=[${CHIEF_CFG_USER-unset}]"')"
+out="$(start "$HOMEU" -ic 'echo "autocheck=[$CHIEF_CFG_CHECK_UPDATES] hints=[$CHIEF_CFG_HINTS] ls=[$CHIEF_CFG_COLORED_LS] multi=[$CHIEF_CFG_MULTILINE_PROMPT] banner=[$CHIEF_CFG_BANNER] sshload=[${CHIEF_CFG_SSH_LOAD_KEYS-unset}] repo=[${CHIEF_CFG_PLUGINS_GIT_REPO-unset}] user=[${CHIEF_CFG_USER-unset}]"')"
 check "Unset settings: on/off settings get the template's defaults (an update check doesn't turn on)" \
   "$( [[ "$out" == *"autocheck=[false] hints=[true] ls=[false] multi=[false] banner=[false]"* ]]; echo $?)" "$out"
 check "Unset settings: the repo location, CHIEF_CFG_USER and SSH_LOAD_KEYS stay unset" \

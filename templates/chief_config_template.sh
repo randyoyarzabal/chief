@@ -42,13 +42,11 @@ CHIEF_CFG_VERBOSE=false
 # If set to true, will display hints at start-up.
 CHIEF_CFG_HINTS=true
 
-# If set to true, will check and inform of updates available in GitHub at start-up.
-# Note: if there are any local changes, Chief will not detect any remote updates as
-# it assumes you are using a forked version. Also note, depending on GitHub's current stability,
-# this could take annoyingly long, so feel free to disable if it bothers you.
-# You can also check for updates manually with the command: 
+# If set to true, a new terminal checks for Chief updates and asks before pulling.
+# A current checkout stays quiet. Local changes skip the check.
+# You can also check by hand:
 # $> chief.update
-CHIEF_CFG_AUTOCHECK_UPDATES=false
+CHIEF_CFG_CHECK_UPDATES=false
 
 # UPDATE CONFIGURATION
 ####################################
@@ -106,11 +104,10 @@ CHIEF_CFG_PLUGINS_GIT_PATH=""
 # chief.shared-profile --personal); from then on Chief warns on hosts where it isn't set.
 CHIEF_CFG_USER=""
 
-# Load/update remote plugins when Chief starts.
-# If this is set to true, it will clone/update the remote repository when Chief starts.
-# If set to false, you will need to manually update the plugins with the command:
+# If set to true, a new terminal checks the remote plugins repo and asks before pulling.
+# A current clone stays quiet. You can also update by hand:
 # $> chief.plugins-update
-CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE="false"
+CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 
 # Plugins are loaded in alphabetical order, so you can control the order of loading by naming them accordingly.
 # If the directory does not exist, it will be created automatically.

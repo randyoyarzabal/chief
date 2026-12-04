@@ -73,7 +73,7 @@ fi
 run_load() {
   local cfg
   cfg="$(mktemp)"
-  printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_AUTOCHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\n' "$(mktemp -d)" >"$cfg"
+  printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\n' "$(mktemp -d)" >"$cfg"
   NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfg" CHIEF_TEST_BASH_VERSINFO_MAJOR=3 \
     bash --norc --noprofile "$1" '
       source "$CHIEF_PATH/chief.sh"

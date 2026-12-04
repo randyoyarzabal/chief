@@ -54,7 +54,7 @@ chief.config-set config_set_interactive false
 |---------|----------------------|
 | `PROMPT`, `COLORED_PROMPT`, `GIT_PROMPT`, `SHORT_PATH`, `COLORED_LS` | A new terminal (`chief.reload` doesn't re-apply them) |
 | `ALIAS` | Now, but a previous alias's commands stay until a new terminal |
-| `BANNER`, `HINTS`, `AUTOCHECK_UPDATES`, `BASH_WARN` | The next terminal you open (they only run at start-up) |
+| `BANNER`, `HINTS`, `CHECK_UPDATES`, `BASH_WARN` | The next terminal you open (they only run at start-up) |
 | `SSH_LOAD_KEYS`, `SSH_KEYS_PATH` | Start-up or `chief.reload`; run `chief.ssh_load-keys` to load keys now |
 
 ---
@@ -85,7 +85,7 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_SSH_LOAD_KEYS` | `false` | Load SSH keys into ssh-agent at start-up and on `chief.reload` |
 | `CHIEF_CFG_SSH_KEYS_PATH` | _unset_ (`~/.ssh`) | Optional: a different directory to load keys from |
 | `CHIEF_CFG_ALIAS` | _unset_ | Create short alias (e.g., `"cf"`) |
-| `CHIEF_CFG_AUTOCHECK_UPDATES` | `false` | Check for updates on startup |
+| `CHIEF_CFG_CHECK_UPDATES` | `false` | Check for Chief updates on startup and ask before updating. A current checkout stays quiet. |
 | `CHIEF_CFG_GIT_COMMIT_WARN_MB` | `50` | `chief.git_commit` warns before committing staged files larger than this many MB (skip the check with `-f`) |
 | `CHIEF_CFG_DEV_TOOLS` | `false` | Maintainers only: load the release commands (`chief.release_status`, `chief.release_prepare`, `chief.release_publish`). Takes effect only when Chief's own checkout is on the `dev` branch |
 | `CHIEF_CFG_UPDATE_BRANCH` | `"auto"` | Branch to update from. `auto`: whatever branch `$CHIEF_PATH` is checked out on (switch with `git -C ~/.chief switch dev` / `main`; tag or detached HEAD → `main`). A branch name pins it (⚠ non-main may be unstable) |
@@ -118,7 +118,7 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGINS_GIT_BRANCH` | Git branch to use (default: "main") |
 | `CHIEF_CFG_PLUGINS_PATH` | Local plugin directory (also remote repo clone location) |
 | `CHIEF_CFG_PLUGINS_GIT_PATH` | [Remote only] Relative path within repo containing plugins (empty = repo root) |
-| `CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE` | Auto-update plugins on startup (with local changes protection) |
+| `CHIEF_CFG_PLUGINS_CHECK_UPDATES` | Check the remote plugins repo on startup and ask before updating. A current clone stays quiet. |
 | `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
 | `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws openshift vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
 | `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `bc,lab` or `bc lab`). Empty = all user plugins enabled. |
@@ -253,7 +253,7 @@ CHIEF_CFG_PLUGINS_TYPE="remote"
 CHIEF_CFG_PLUGINS_GIT_REPO="git@github.com:yourusername/my-bash-plugins.git"
 
 # Auto-update on startup
-CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE="true"
+CHIEF_CFG_PLUGINS_CHECK_UPDATES="true"
 ```
 
 ---
@@ -363,7 +363,7 @@ Settings apply in this order, later ones winning: this host's `~/.chief_config.s
 - **Where the repo is** (`CHIEF_CFG_PLUGINS_TYPE`, `_PATH`, `_GIT_REPO`, `_GIT_BRANCH`, `_GIT_PATH`) and **`CHIEF_CFG_USER`** always come from each host's own config. The repo can't redirect itself. Other `CHIEF_CFG_PLUGINS_*` settings, such as the disabled-plugin lists, can be shared.
 - **`CHIEF_CFG_BASH_WARN`** is read before the shared settings apply (Chief checks the Bash version first), so set it in each host's own config.
 - `chief.config-set` warns when the setting you change is also set in the shared layers, since those take precedence.
-- **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_AUTOCHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
+- **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_CHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
 - `chief.config-update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
 
 ### Profile: a shared `~/.bash_profile`
@@ -551,7 +551,7 @@ chief.config-set plugins_git_repo "git@github.com:yourteam/existing-repo.git"
 chief.config-set plugins_git_branch "main"
 chief.config-set plugins_path "$HOME/team-repo"
 chief.config-set plugins_git_path "tools/bash-plugins"  # Relative path to plugin files
-chief.config-set plugins_git_autoupdate true
+chief.config-set plugins_check_updates true
 
 # Set to remote LAST - Chief will offer to update plugins when git config is ready
 chief.config-set plugins_type remote
@@ -642,7 +642,7 @@ git push -u origin main
 # Configure Chief for team repository
 chief.config-set plugins_git_repo "git@github.com:yourteam/team-bash-plugins.git"
 chief.config-set plugins_path "$HOME/team_plugins"
-chief.config-set plugins_git_autoupdate true
+chief.config-set plugins_check_updates true
 chief.config-set plugins_type remote
 
 # Team functions and vault are now available
@@ -756,7 +756,7 @@ chief.config-set banner false
 chief.config-set hints false
 chief.config-set prompt false
 chief.config-set config_set_interactive false
-chief.config-set plugins_git_autoupdate true
+chief.config-set plugins_check_updates true
 ```
 
 ### Team Lead Setup
@@ -765,8 +765,8 @@ chief.config-set plugins_git_autoupdate true
 # Full team collaboration features
 chief.config-set plugins_type "remote"
 chief.config-set plugins_git_repo "git@github.com:yourteam/plugins.git"
-chief.config-set plugins_git_autoupdate true
-chief.config-set autocheck_updates true
+chief.config-set plugins_check_updates true
+chief.config-set check_updates true
 ```
 
 ---

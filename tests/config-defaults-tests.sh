@@ -117,7 +117,7 @@ rm -rf "$CFGDIR"
 
 # Banner indicators: which, in what order, how many lines, and the compact style.
 banner_out() { # <env assignments...> -> banner text (no color)
-    env NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CFG_PLUGINS_TYPE=remote CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=false "$@" bash -c '
+    env NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CFG_PLUGINS_TYPE=remote CHIEF_CFG_PLUGINS_CHECK_UPDATES=false "$@" bash -c '
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1; __chief.banner' </dev/null 2>/dev/null
 }
 bcheck() { # <label> <0|1 result>
