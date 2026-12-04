@@ -1437,7 +1437,7 @@ You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATE
         good_to_load=true
       fi
     else
-      __chief_plugins_remote_current
+      __chief_spin "Checking plugins..." "__chief_plugins_remote_current"
       remote_rc=$?
       if [[ $remote_rc -eq 1 ]]; then
         if __chief_check_plugins_local_changes; then
