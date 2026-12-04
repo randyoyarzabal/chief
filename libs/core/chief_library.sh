@@ -1416,7 +1416,6 @@ __chief_load_remote_plugins() {
   
   local good_to_load=false
   local explicit_request=false
-  local remote_rc=0
   
   # Check for explicit request flag
   for arg in "$@"; do
@@ -1427,33 +1426,10 @@ __chief_load_remote_plugins() {
   done
 
   # chief.plugins-update (--explicit) and --force always update.
-  # Start-up only checks, and asks before it pulls. A match stays quiet.
+  # The start-up check runs later, after the banner (__chief_plugins_startup_check).
   if $explicit_request || [[ "$2" == "--force" ]]; then
     good_to_load=true
-  elif ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
-    if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
-      if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
-You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
-        good_to_load=true
-      fi
-    else
-      __chief_spin "Checking plugins..." "__chief_plugins_remote_current"
-      remote_rc=$?
-      if [[ $remote_rc -eq 1 ]]; then
-        if __chief_check_plugins_local_changes; then
-          echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes in ${CHIEF_CFG_PLUGINS_PATH}."
-          echo -e "${CHIEF_COLOR_CYAN}Plugin updates are available. Updating now would discard those changes.${CHIEF_NO_COLOR}"
-          if chief.etc_ask-yes-or-no "Update anyway? This will ${CHIEF_COLOR_RED}DISCARD ALL LOCAL CHANGES${CHIEF_NO_COLOR}!"; then
-            good_to_load=true
-          else
-            echo -e "${CHIEF_COLOR_GREEN}Left the local changes in place.${CHIEF_NO_COLOR}"
-          fi
-        elif chief.etc_ask-yes-or-no "Plugin updates are available. Update now?"; then
-          good_to_load=true
-        fi
-      fi
-    fi
-  elif [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
+  elif ! ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false} && { [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; }; then
     if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
 You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
       good_to_load=true
@@ -1534,6 +1510,37 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
 
   # Load plugins from the remote repository.
   __chief_load_plugins 'user' "$1"
+}
+
+# Start-up plugin check. Runs after the banner, next to Chief's own update check.
+# A current clone stays quiet. A difference asks before it pulls, then reloads plugins.
+__chief_plugins_startup_check() {
+  [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == "remote" ]] || return 0
+  ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false} || return 0
+  local remote_rc=0
+  if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
+    if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
+You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
+      __chief_load_remote_plugins "--verbose" "" "--explicit"
+    fi
+    return 0
+  fi
+  __chief_spin "Checking plugins..." "__chief_plugins_remote_current"
+  remote_rc=$?
+  if [[ $remote_rc -ne 1 ]]; then
+    return 0
+  fi
+  if __chief_check_plugins_local_changes; then
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes in ${CHIEF_CFG_PLUGINS_PATH}."
+    echo -e "${CHIEF_COLOR_CYAN}Plugin updates are available. Updating now would discard those changes.${CHIEF_NO_COLOR}"
+    if chief.etc_ask-yes-or-no "Update anyway? This will ${CHIEF_COLOR_RED}DISCARD ALL LOCAL CHANGES${CHIEF_NO_COLOR}!"; then
+      __chief_load_remote_plugins "--verbose" "--force" "--explicit"
+    else
+      echo -e "${CHIEF_COLOR_GREEN}Left the local changes in place.${CHIEF_NO_COLOR}"
+    fi
+  elif chief.etc_ask-yes-or-no "Plugin updates are available. Update now?"; then
+    __chief_load_remote_plugins "--verbose" "" "--explicit"
+  fi
 }
 
 # Returns 0 if the given plugin is disabled (should not load), 1 if enabled.

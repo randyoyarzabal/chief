@@ -105,8 +105,12 @@ if ${CHIEF_CFG_BANNER}; then
   __chief.hints_text --no-tracking
 fi
 
-# Check for updates. Quiet when this checkout is already current.
-if ${CHIEF_CFG_CHECK_UPDATES}; then
+# Both checks run after the banner, so the spinners read as Chief.
+# Quiet when that checkout is already current.
+if ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
+  __chief_plugins_startup_check
+fi
+if ${CHIEF_CFG_CHECK_UPDATES:-false}; then
   chief.update --startup
 fi
 
