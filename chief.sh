@@ -84,12 +84,6 @@ __chief_load_library
 # With a shared repo, CHIEF_CFG_USER is required: warn (interactive shells) if it's missing.
 __chief_user_check
 
-# Load SSH keys at start-up if enabled (CHIEF_CFG_SSH_LOAD_KEYS)
-if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
-  __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out
-  echo -e "${tmp_out}"
-fi
-
 # Load secrets at start-up if enabled (CHIEF_CFG_SECRETS_LOAD; for scripts and tools,
 # CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE). Before the banner, so its secrets indicator shows it.
 if declare -F __chief_secrets_autoload >/dev/null; then
@@ -105,8 +99,12 @@ if ${CHIEF_CFG_BANNER}; then
   __chief.hints_text --no-tracking
 fi
 
-# Both checks run after the banner, so the spinners read as Chief.
+# SSH keys and both update checks run after the banner, so the spinners read as Chief.
 # Quiet when that checkout is already current.
+if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+  __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out
+  [[ -n "${tmp_out}" ]] && echo -e "${tmp_out}"
+fi
 if ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
   __chief_plugins_startup_check
 fi
