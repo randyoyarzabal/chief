@@ -2125,17 +2125,12 @@ function __chief_banner_secrets() {
 }
 
 function __chief.banner {
-  # Which indicators, in order. Unset: the default list, and an explicit false on the
-  # old per-line switches still hides plugins or tracking. Set: that list is the whole
-  # choice, even when those old switches are false. Set but empty: logo and version only.
-  local list
-  if [[ -z "${CHIEF_CFG_BANNER_INDICATORS+x}" ]]; then
-    list="alias plugins tracking secrets"
-    [[ "${CHIEF_CFG_BANNER_SHOW_PLUGINS:-true}" == "false" ]] && list=" ${list} " && list="${list// plugins / }"
-    [[ "${CHIEF_CFG_BANNER_SHOW_TRACKING:-true}" == "false" ]] && list=" ${list} " && list="${list// tracking / }"
-  else
-    list="${CHIEF_CFG_BANNER_INDICATORS//,/ }"
-  fi
+  # Which indicators, in order. Unset: the default list. Set but empty: logo and version only.
+  local list="${CHIEF_CFG_BANNER_INDICATORS-alias plugins tracking secrets}"
+  list="${list//,/ }"
+  # Older configs: an explicit false on the per-line switches still hides that indicator.
+  [[ "${CHIEF_CFG_BANNER_SHOW_PLUGINS:-true}" == "false" ]] && list=" ${list} " && list="${list// plugins / }"
+  [[ "${CHIEF_CFG_BANNER_SHOW_TRACKING:-true}" == "false" ]] && list=" ${list} " && list="${list// tracking / }"
 
   # Up to 4 indicators, one per logo line; any beyond that share the last line, joined by " · ".
   local slots=() name text
