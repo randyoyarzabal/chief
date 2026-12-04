@@ -219,6 +219,27 @@ Enable with `chief.plugin enable contrib.cg`. Chief ships only the wrapper: it s
 - `cg.setup_customer_org`, `cg.create_customer_yaml`, `cg.get_customer_id`, `cg.cli`, `cg.console`, `cg.tag_history`, and more
 - `cg.reload` - Re-source the helper functions after pulling updates
 
+### Monitor inputs `ddc` (contrib, off by default)
+
+Enable with `chief.plugin enable contrib.ddc`. You number each external monitor. The numbers stay on that machine.
+
+- `ddc.setup` - Install the host tool, then number the monitors
+- `ddc.status` - Current input, brightness, contrast, and color
+- `ddc.input` - List, read, or switch one monitor
+- `ddc.sync` - Copy one monitor's brightness and color onto another
+- `ddc.help` - Commands, the tool each host uses, and which hosts are not supported
+
+Apple Silicon uses m1ddc. WSL, a Linux shell on Windows, uses winddcutil. Native Linux is not available yet.
+
+### Desk switch `kvm` (contrib, off by default)
+
+Enable with `chief.plugin enable contrib.kvm`. You name each computer, pick an Easy-Switch channel from 1 to 3, and say which monitors change. Enable `contrib.ddc` as well when a computer changes monitors.
+
+- `kvm.setup` - Install mxswitch, then save your names and channels
+- `kvm.status` - Show the saved map. It does not switch anything
+- `kvm.switch <name>` - Monitors first, then the mouse and keyboard. `kvm.<name>` does the same thing
+- `kvm.help` - Commands, the mxswitch credit, and the limits of a switch
+
 ### Python Plugin (4 functions)
 
 - `chief.python_create-ve` - Virtual environment creation and setup

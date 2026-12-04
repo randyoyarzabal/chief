@@ -177,6 +177,8 @@ chief.plugin status               # Contrib plugins are listed in their own sect
 | Plugin | What it does |
 |--------|--------------|
 | `cg` | Exposes the Chainguard customer-success helper functions as `cg.*` commands (each with `-?`/`--help`; list them with `cg.help`). Chief ships only the wrapper: it sources your local copy of the helper functions from `CHIEF_CFG_CG_HELPER_FUNCTIONS`. No location is assumed; set it once with `chief.config-set cg_helper_functions "/path/to/customer-success/scripts/.helper_functions.sh"`. |
+| `ddc` | External-monitor inputs. `chief.plugin enable contrib.ddc`, then `ddc.setup`. You number the monitors. Apple Silicon uses m1ddc. WSL uses winddcutil. `ddc.help` lists the commands. |
+| `kvm` | Switch the desk to a computer you name: monitors through `ddc`, then a Logitech Easy-Switch mouse and keyboard through mxswitch. `chief.plugin enable contrib.kvm`, then `kvm.setup`. `kvm.help` lists the commands and the limits. |
 
 ---
 

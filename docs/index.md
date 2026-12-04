@@ -205,7 +205,7 @@ Chief comes with **8 powerful plugins** providing **58+ functions** for your dai
 - `chief.aws_set-role` - Switch between AWS IAM roles
 - `chief.aws_export-creds` - Export AWS credentials to environment
 
-The AWS, OpenShift and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with `chief.plugin enable core.aws` (or `core.openshift`, `core.vault`). Optional **contrib** plugins (such as `cg`) ship with Chief and are also off until you run `chief.plugin enable contrib.<name>`.
+The AWS, OpenShift and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with `chief.plugin enable core.aws` (or `core.openshift`, `core.vault`). Optional **contrib** plugins (such as `cg`, `ddc`, and `kvm`) ship with Chief and are also off until you run `chief.plugin enable contrib.<name>`.
 
 ## Safety First: Dry-Run Examples
 

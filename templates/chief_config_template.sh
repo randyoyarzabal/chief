@@ -149,7 +149,7 @@ CHIEF_CFG_PLUGINS_DISABLED_CORE="aws openshift vault"
 CHIEF_CFG_PLUGINS_DISABLED_USER=""
 
 # Contrib plugins are shipped with Chief (libs/contrib/plugins) for specific teams or workflows.
-# Chief scans them on every load, but each is OFF until enabled (currently: cg).
+# Chief scans them on every load, but each is OFF until enabled (cg, ddc, kvm, and any added later).
 # Turn one on with: chief.plugin enable contrib.<name>   (off again: chief.plugin disable contrib.<name>)
 CHIEF_CFG_PLUGINS_ENABLED_CONTRIB=""
 
