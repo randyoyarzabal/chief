@@ -980,6 +980,9 @@ ${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
   m1ddc           Apple Silicon. https://github.com/waydabber/m1ddc by waydabber. Installed into ~/.local/bin.
   winddcutil      WSL. https://github.com/scottaxcell/winddcutil by scottaxcell. Downloaded into the Windows user profile. WSL runs that file.
 
+${CHIEF_COLOR_GREEN}Tested:${CHIEF_NO_COLOR}
+  macOS           Apple Silicon. Dell P2725QE and Dell S2725QC.
+
 ${CHIEF_COLOR_GREEN}Not used:${CHIEF_NO_COLOR}
   ddcutil         Linux, when the monitors are plugged into that machine. https://www.ddcutil.com/ by Sanford Rockowitz. Not available yet. Not offered on a Mac. In WSL it cannot see the monitors, because they are plugged into Windows.
 

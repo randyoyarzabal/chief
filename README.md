@@ -229,13 +229,13 @@ Enable with `chief.plugin enable contrib.ddc`. You number each external monitor.
 - `ddc.sync` - Copy one monitor's brightness and color onto another
 - `ddc.help` - Commands, the tool each host uses, and which hosts are not supported
 
-You need an external monitor with DDC/CI on. The built-in display is ignored. `ddc.setup` installs the tool for this host, detects those monitors, and asks you to number them. Apple Silicon gets m1ddc, which needs git and clang (`xcode-select --install`). WSL, a Linux shell on Windows, downloads winddcutil with curl. A monitor that does not answer is shown as no reply. Native Linux is not available yet.
+You need an external monitor with DDC/CI on. The built-in display is ignored. `ddc.setup` installs the tool for this host, detects those monitors, and asks you to number them. Apple Silicon gets m1ddc, which needs git and clang (`xcode-select --install`). WSL, a Linux shell on Windows, downloads winddcutil with curl. A monitor that does not answer is shown as no reply. Native Linux is not available yet. Fully tested on macOS with a Dell P2725QE and a Dell S2725QC.
 
 ### Desk switch `kvm` (contrib, off by default)
 
 Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each computer, which monitor inputs change, and whether an Easy-Switch mouse, keyboard, both, or neither should move. Enable `contrib.ddc` and run `ddc.setup` first when monitors change. `ddc.setup` installs the monitor tool for that host.
 
-Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). Have git first. A Mac also needs clang (`xcode-select --install`); setup then opens Input Monitoring. Windows and WSL need PowerShell. Answering none installs nothing.
+Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). Have git first. A Mac also needs clang (`xcode-select --install`); setup then opens Input Monitoring. Windows and WSL need PowerShell. Answering none installs nothing. Fully tested on macOS with a Logitech MX mouse, an MX Keys keyboard, a Dell P2725QE, and a Dell S2725QC. Switching the MX devices from WSL has not passed.
 
 - `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it. `kvm.setup --reset` warns, then deletes the saved computers only after yes
 - `kvm.status` - Show the saved map. It does not switch anything
