@@ -875,7 +875,7 @@ ${CHIEF_COLOR_GREEN}Prerequisites:${CHIEF_NO_COLOR}
   Input Monitoring  macOS, after setup installs mxswitch. Allow mxswitch and this terminal.
 
 ${CHIEF_COLOR_GREEN}Tested:${CHIEF_NO_COLOR}
-  macOS           Apple Silicon. Logitech MX mouse, MX Keys keyboard, Dell P2725QE, and Dell S2725QC. Switching the MX devices from WSL has not passed.
+  macOS           Apple Silicon. Logitech MX Keys S Combo for Mac (keyboard and mouse), Dell P2725QE, and Dell S2725QC. Switching the MX devices from WSL has not passed.
 
 ${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
   mxswitch        When you answer mouse, keyboard, or both. https://github.com/marcocosta97/mxswitch by marcocosta97, MIT. A Mac builds it into ~/.local/bin. Windows and WSL get mxswitch.ps1 in the Windows user profile. Answering none skips this.
