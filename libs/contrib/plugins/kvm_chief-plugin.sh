@@ -49,7 +49,18 @@ __kvm_ok() { printf '%b\n' "$(__kvm_c CHIEF_COLOR_GREEN)${CHIEF_SYMBOL_CHECK:-âœ
 __kvm_err() { printf '%b\n' "$(__kvm_c CHIEF_COLOR_RED)Error:$(__kvm_c CHIEF_NO_COLOR) $*" >&2; }
 
 __kvm_caveat() {
-  printf '%s\n' "These limits apply only when setup was told to move Easy-Switch devices. Run the switch on the computer that has those devices now. That computer tells them to leave. The computer you are switching to cannot call them over. The target has to be awake. A Logi Bolt receiver stays available while that computer is on. A Bluetooth computer needs to be on, with Bluetooth on. If the target is asleep, the device stays on that channel until you press its Easy-Switch button. A keyboard is often asleep, so press one key if it does not leave with the mouse. Windows has no extra permission for this. Quit Logi Options+ or the Logi Bolt app if a keypress is not enough, because that app can hold the keyboard. Each device is paired on its own, so a mouse and a keyboard need the same channel numbers. Choosing both moves every Easy-Switch device connected here. Choosing mouse moves the preferred device, usually the mouse. Choosing keyboard moves the device whose name contains the word you gave. macOS must allow Input Monitoring for mxswitch and for this terminal. See kvm.help."
+  printf '%s\n' "  Only when setup was told to move a mouse or keyboard."
+  printf '%s\n' "  Run the switch on the computer that has those devices now."
+  printf '%s\n' "  The computer you switch to cannot call them over. It has to be awake."
+  printf '%s\n' "  A Logi Bolt receiver stays available while that computer is on. Bluetooth has to be on."
+  printf '%s\n' "  If the target is asleep, press the Easy-Switch button on the device."
+  printf '%s\n' "  A keyboard is often asleep. Press one key if it stays behind."
+  printf '%s\n' "  Mouse and keyboard are paired separately. They need the same channel numbers."
+  printf '%s\n' "  both; moves every Easy-Switch device connected here."
+  printf '%s\n' "  mouse; moves the preferred device, usually the mouse."
+  printf '%s\n' "  keyboard; moves the device whose name contains the word you gave."
+  printf '%s\n' "  macOS; allow Input Monitoring for mxswitch and this terminal."
+  printf '%s\n' "  Windows; no extra permission. Quit Logi Options+ or Logi Bolt if a keypress is not enough."
 }
 
 # WSL is a Linux shell on Windows. uname reports Linux.
@@ -799,7 +810,11 @@ __kvm_command_help() {
   echo -e "${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} kvm.${name}
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Switch the desk to ${name}. Monitor changes: ${spec}. ${move} A monitor this computer has not numbered is left alone. $(__kvm_caveat)
+Switch the desk to ${name}.
+Monitor changes: ${spec}.
+${move}
+A monitor this computer has not numbered is left alone.
+See kvm.help for the limits.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -838,7 +853,10 @@ function kvm.help() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [command]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-List the kvm commands, or show one command's usage. kvm.help setup prints the same text as kvm.setup -?. Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup. Setup asks you to name each computer, whether monitor inputs change, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. There is no built-in list of computers, and a keyboard is not assumed. When you answer mouse, keyboard, or both, setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) for you. You need git first. A Mac also needs clang, from xcode-select --install, and then allows mxswitch and this terminal in Input Monitoring. Windows and WSL need PowerShell, which setup uses to run the copy it places in the Windows user profile. Answering none skips that install. When devices move, you give each computer an Easy-Switch channel from 1 to 3 and save the same map on every computer, because the channel is a slot on the device. Changing monitors needs contrib.ddc and ddc.setup first, and that command installs its own monitor tool. The command for a computer is kvm.<name>, and kvm.switch <name> does the same thing. Run kvm.setup again to rename one: Enter keeps the saved name, a new name keeps that computer's channel and monitor inputs, and - removes it. The old kvm.<name> command goes away. Tested on an Apple Silicon Mac and on WSL. WSL is a Linux shell on Windows. Native Linux copies the mxswitch script and has not been tested. The file still loads on those hosts.
+List the kvm commands, or show one command.
+Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup.
+kvm.help setup prints the same text as kvm.setup -?.
+The lists below name what setup installs and what a switch cannot do.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
@@ -904,7 +922,12 @@ function kvm.setup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--devices mouse|keyboard|both|none] [--name word] [--reset] [name=channel:changes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Ask which computers this desk switches to, which monitor inputs change for each, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. You choose the names. Nothing is assumed. With a terminal and no arguments, the questions are asked one at a time, and choosing a mouse or keyboard tells you that mxswitch will be installed. Enter leaves a monitor alone. A channel is a number from 1 to 3, and only when a device moves. Save the same channel map on every computer. With no terminal, pass --devices and one name=channel:changes for every computer. --devices none uses a channel of - and installs nothing. --devices keyboard also needs --name, a word from the keyboard product name. When the answer is mouse, keyboard, or both, setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT). You need git first. A Mac also needs clang, from xcode-select --install, and the install opens Input Monitoring. Windows and WSL need PowerShell. Safe to run again. Enter keeps a saved name, a new name renames that computer and keeps its channel and monitor inputs, and - removes it. The old kvm.<name> command goes away. kvm.setup --reset, or kvm.setup reset, warns and then asks before it deletes the saved computers. Yes deletes them. Enter or no leaves them. mxswitch stays installed. It needs a terminal so the warning can be shown. Native Linux copies the script and has not been tested. See kvm.help.
+Ask for each computer, whether monitor inputs change, and whether a mouse, keyboard, both, or neither moves.
+The name you type becomes kvm.<name>. Nothing is assumed.
+Enter; leaves a monitor alone. A channel from 1 to 3 is asked only when a device moves.
+Run it again to rename a computer. Enter; keeps the saved name. -; removes it.
+kvm.setup --reset warns, then deletes the saved computers only after yes. mxswitch stays installed.
+See kvm.help for what setup installs.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
@@ -1073,7 +1096,11 @@ function kvm.switch() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME ${who}
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Switch the desk to a computer you named in kvm.setup. The monitors change first. A monitor this computer has not numbered is left alone. Then the mouse, keyboard, both, or neither moves, whichever setup saved. kvm.<name> does the same thing. $(__kvm_caveat)
+Switch the desk to one computer you named in kvm.setup.
+Monitors change first. A monitor this computer has not numbered is left alone.
+Then the mouse, keyboard, both, or neither moves, whichever setup saved.
+kvm.<name> does the same thing.
+See kvm.help for the limits.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   name            A computer saved on this machine. The choices are listed below.

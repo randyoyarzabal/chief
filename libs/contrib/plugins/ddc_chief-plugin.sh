@@ -959,7 +959,10 @@ function ddc.help() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [command]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-List the ddc commands, or show one command's usage. ddc.help setup prints the same text as ddc.setup -?. Turn it on with chief.plugin enable contrib.ddc, then run ddc.setup. You need an external monitor with DDC/CI on. The built-in display is ignored. Setup installs the tool for this host, detects the external monitors it can see, and asks you to number them. A monitor that does not answer is shown as no reply. On an Apple Silicon Mac that is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), which ddc.setup installs. ddcutil is not offered there. On a Linux machine with the monitors plugged into it, the tool is ddcutil (https://www.ddcutil.com/, by Sanford Rockowitz); that path is not available yet. WSL is a Linux shell on Windows. ddcutil there cannot see the monitors, because they are plugged into Windows. Setup downloads winddcutil.exe (https://github.com/scottaxcell/winddcutil, by scottaxcell) into the Windows user profile, which WSL can run. An Intel Mac is told that m1ddc is for Apple Silicon. The file still loads on those hosts.
+List the ddc commands, or show one command.
+Turn it on with chief.plugin enable contrib.ddc, then run ddc.setup.
+ddc.help setup prints the same text as ddc.setup -?.
+The lists below name the monitor you need and the tool setup installs.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   command         setup, status, input, or sync. Omit it to list every command.
@@ -1012,7 +1015,12 @@ function ddc.setup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--build|--reset] [n=serial]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Look at this host, install the tool if it is missing, detect every external monitor this computer can see, and ask you to number them. You need a monitor with DDC/CI on. The built-in display is ignored. A monitor that does not answer is shown as no reply. On an Apple Silicon Mac the tool is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), installed when it is missing. ddcutil is not offered on a Mac. You type each number. A rotated monitor is labeled portrait. Enter keeps a number already saved for that serial. With no terminal, pass n=serial or n=name for every monitor. Numbers stay on this machine. Another machine runs ddc.setup and chooses its own. Safe to run again. ddc.setup --reset, or ddc.setup reset, warns and then asks before it deletes those numbers. Yes deletes them. Enter or no leaves them. The installed tool stays. It needs a terminal so the warning can be shown. If clang is missing, run xcode-select --install, then ddc.setup again. See ddc.help
+Install the tool for this host, detect external monitors, and ask you to number them.
+The built-in display is ignored. A line that says no reply is not answering.
+Enter; keeps a number already saved for that serial.
+Numbers stay on this machine.
+ddc.setup --reset warns, then deletes those numbers only after yes. The installed tool stays.
+See ddc.help for the tool each host uses.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   n=serial        Number for one monitor. The value is its serial, or a product name that matches one monitor.
