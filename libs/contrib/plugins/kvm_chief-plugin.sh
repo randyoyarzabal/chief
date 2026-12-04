@@ -52,7 +52,7 @@ __kvm_caveat() {
   printf '%s\n' "  Only when setup was told to move a mouse or keyboard."
   printf '%s\n' "  Run the switch on the computer that has those devices now."
   printf '%s\n' "  The computer you switch to cannot call them over. It has to be awake."
-  printf '%s\n' "  A Logi Bolt receiver stays available while that computer is on. Bluetooth has to be on."
+  printf '%s\n' "  A receiver stays available while that computer is on. Bluetooth has to be on."
   printf '%s\n' "  If the target is asleep, press the Easy-Switch button on the device."
   printf '%s\n' "  A keyboard is often asleep. Press one key if it stays behind."
   printf '%s\n' "  Mouse and keyboard are paired separately. They need the same channel numbers."
@@ -60,7 +60,8 @@ __kvm_caveat() {
   printf '%s\n' "  mouse; moves the preferred device, usually the mouse."
   printf '%s\n' "  keyboard; moves the device whose name contains the word you gave."
   printf '%s\n' "  macOS; allow Input Monitoring for mxswitch and this terminal."
-  printf '%s\n' "  Windows; no extra permission. Quit Logi Options+ or Logi Bolt if a keypress is not enough."
+  printf '%s\n' "  Windows; no extra permission. Setup copies mxswitch.ps1 and refreshes it when you run kvm.setup again."
+  printf '%s\n' "  Windows; a receiver's short and long reports are read together. You do not name the receiver."
 }
 
 # WSL is a Linux shell on Windows. uname reports Linux.
@@ -300,7 +301,18 @@ __kvm_choose_devices() {
   if [[ $KVM_DEVICES == none ]]; then
     __kvm_hint "No Easy-Switch tool will be installed."
   else
-    __kvm_hint "mxswitch will be installed so that device can move. A Mac then opens Input Monitoring."
+    case "$(__kvm_platform)" in
+      wsl|windows)
+        __kvm_hint "mxswitch will be copied into the Windows user profile."
+        __kvm_hint "The receiver is found when you switch. You do not name it."
+        ;;
+      mac)
+        __kvm_hint "mxswitch will be installed so that device can move. A Mac then opens Input Monitoring."
+        ;;
+      *)
+        __kvm_hint "mxswitch will be installed so that device can move."
+        ;;
+    esac
   fi
 }
 
@@ -617,8 +629,22 @@ __kvm_ps1() {
   esac
 }
 
+# The Windows script shipped with Chief. A downloaded mxswitch tree is only
+# the fallback, so onboarding does not depend on a patched clone.
+__kvm_windows_script() {
+  if [[ -n ${CHIEF_PATH:-} && -f ${CHIEF_PATH}/libs/contrib/share/mxswitch.ps1 ]]; then
+    printf '%s\n' "${CHIEF_PATH}/libs/contrib/share/mxswitch.ps1"
+    return 0
+  fi
+  if [[ -f ${KVM_SRC_DIR}/windows/mxswitch.ps1 ]]; then
+    printf '%s\n' "${KVM_SRC_DIR}/windows/mxswitch.ps1"
+    return 0
+  fi
+  return 1
+}
+
 __kvm_install() {
-  local platform dest
+  local platform dest src
   platform="$(__kvm_platform)"
   case "$platform" in
     mac|linux|wsl|windows) ;;
@@ -627,18 +653,22 @@ __kvm_install() {
       return 1
       ;;
   esac
-  if ! command -v git >/dev/null 2>&1; then
-    __kvm_err "git is not installed."
-    return 1
-  fi
-  if [[ $platform == mac ]] && ! command -v clang >/dev/null 2>&1; then
-    __kvm_err "clang is missing. Run: xcode-select --install"
-    return 1
-  fi
-  mkdir -p "$KVM_BIN_DIR" "$(dirname "$KVM_SRC_DIR")"
-  if [[ ! -d $KVM_SRC_DIR/.git ]]; then
-    git clone --depth 1 "$KVM_REPO" "$KVM_SRC_DIR" || return 1
-  fi
+  case "$platform" in
+    mac|linux)
+      if ! command -v git >/dev/null 2>&1; then
+        __kvm_err "git is not installed."
+        return 1
+      fi
+      if [[ $platform == mac ]] && ! command -v clang >/dev/null 2>&1; then
+        __kvm_err "clang is missing. Run: xcode-select --install"
+        return 1
+      fi
+      mkdir -p "$KVM_BIN_DIR" "$(dirname "$KVM_SRC_DIR")"
+      if [[ ! -d $KVM_SRC_DIR/.git ]]; then
+        git clone --depth 1 "$KVM_REPO" "$KVM_SRC_DIR" || return 1
+      fi
+      ;;
+  esac
   case "$platform" in
     mac)
       make -C "$KVM_SRC_DIR" || return 1
@@ -655,8 +685,12 @@ __kvm_install() {
         __kvm_err "Could not find the Windows user profile to store mxswitch.ps1."
         return 1
       }
+      src="$(__kvm_windows_script)" || {
+        __kvm_err "mxswitch.ps1 is not in this Chief install."
+        return 1
+      }
       mkdir -p "$(dirname "$dest")" || return 1
-      cp -f "$KVM_SRC_DIR/windows/mxswitch.ps1" "$dest" || return 1
+      cp -f "$src" "$dest" || return 1
       ;;
   esac
 }
@@ -868,9 +902,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_GREEN}Prerequisites:${CHIEF_NO_COLOR}
-  git             When a mouse or keyboard moves. Setup downloads mxswitch with it.
+  git             macOS and Linux, when a mouse or keyboard moves. Setup downloads mxswitch with it.
   clang           macOS, when a device moves. Run xcode-select --install. Setup does not install clang.
-  PowerShell      Windows and WSL, when a device moves. Setup runs mxswitch.ps1 with it.
+  PowerShell      Windows and WSL, when a device moves. Setup copies mxswitch.ps1 and runs it.
   ddc.setup       When monitors change. chief.plugin enable contrib.ddc, then ddc.setup. That command installs the monitor tool.
   Input Monitoring  macOS, after setup installs mxswitch. Allow mxswitch and this terminal.
 
@@ -878,7 +912,7 @@ ${CHIEF_COLOR_GREEN}Tested:${CHIEF_NO_COLOR}
   macOS           Apple Silicon. Logitech MX Keys S Combo for Mac (keyboard and mouse), Dell P2725QE, and Dell S2725QC. Switching the MX devices from WSL has not passed.
 
 ${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
-  mxswitch        When you answer mouse, keyboard, or both. https://github.com/marcocosta97/mxswitch by marcocosta97, MIT. A Mac builds it into ~/.local/bin. Windows and WSL get mxswitch.ps1 in the Windows user profile. Answering none skips this.
+  mxswitch        When you answer mouse, keyboard, or both. https://github.com/marcocosta97/mxswitch by marcocosta97, MIT. A Mac builds it into ~/.local/bin. Windows and WSL copy the script shipped with Chief into the Windows user profile. Answering none skips this.
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   kvm.setup       Ask for computers, monitor inputs, and which devices move. Run it again to rename a computer. kvm.setup --reset deletes the saved computers after a warning
@@ -1027,14 +1061,35 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
   if [[ ${KVM_DEVICES} != none ]]; then
-    if __kvm_tool_ready; then
-      __kvm_ok "mxswitch already installed"
-    elif __kvm_install; then
-      __kvm_ok "installed mxswitch"
-    else
-      __kvm_err "mxswitch was not installed. (see kvm.help)"
-      return 1
-    fi
+    case "$(__kvm_platform)" in
+      wsl|windows)
+        # Refresh the script on every setup so a later Chief update reaches
+        # this machine. Discovery stays in the script. Setup stores no receiver.
+        if __kvm_tool_ready; then
+          if __kvm_install; then
+            __kvm_ok "mxswitch is current"
+          else
+            __kvm_err "mxswitch was not installed. (see kvm.help)"
+            return 1
+          fi
+        elif __kvm_install; then
+          __kvm_ok "installed mxswitch"
+        else
+          __kvm_err "mxswitch was not installed. (see kvm.help)"
+          return 1
+        fi
+        ;;
+      *)
+        if __kvm_tool_ready; then
+          __kvm_ok "mxswitch already installed"
+        elif __kvm_install; then
+          __kvm_ok "installed mxswitch"
+        else
+          __kvm_err "mxswitch was not installed. (see kvm.help)"
+          return 1
+        fi
+        ;;
+    esac
   fi
   __kvm_number "${assigns[@]}" || return 1
   phrase="$(__kvm_devices_text)"
