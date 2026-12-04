@@ -1,6 +1,6 @@
 Git Prompt and Completion Tools
 Downloaded from: https://github.com/git/git/tree/master/contrib/completion
-as of: Jun. 2, 2025
+as of: Dec. 4, 2026
 
 To update manually:
 

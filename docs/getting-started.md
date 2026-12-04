@@ -193,16 +193,17 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional)"
 
 ### Safe for Everyone
 
-- **Zero Disruption** - Only affects Bash, won't interfere with existing setups
-- **Safe for Zsh Users** - Chief only affects your Bash shell environment
-- **Custom Prompts Safe** - Prompt customizations are disabled by default
-- **🔄 Easy Removal** - Clean uninstall available anytime
+- **Zsh and Oh My Zsh** - Chief loads only in Bash, so that setup stays as it is
+- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config-set PROMPT true`, or keep the one you have
+- **Easy removal** - `chief.uninstall` removes Chief and leaves the rest of your shell setup
+- **Dry-run** - Destructive commands take `--dry-run` or `-n`, so you can preview them first
+- **Opt-in extras** - AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ### Compatibility Notes
 
-> **Safe for Zsh Users:** Chief only affects your Bash shell environment. If you're currently using Zsh, Oh My Zsh, or any other shell, Chief won't interfere with your existing setup. It only activates when you explicitly run `bash` or switch to a Bash session.
+> **Other shells:** Chief loads from Bash. Zsh, Oh My Zsh, Fish, and your login shell stay as they are. Chief starts when that session is Bash.
 
-> **Using Oh My Bash or Custom Prompts?** Chief's prompt customizations are **disabled by default** (`CHIEF_CFG_PROMPT=false`). If you have Oh My Bash, Starship, or other prompt tools, keep this setting disabled to avoid conflicts.
+> **Your prompt:** Chief leaves it alone. Oh My Bash, Starship, or a prompt of your own stays in place. Chief's own prompt is off until you opt in: `chief.config-set PROMPT true`.
 
 ---
 

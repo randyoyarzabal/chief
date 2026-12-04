@@ -235,10 +235,11 @@ Off by default; enable with `chief.plugin enable core.aws`.
 
 ## Safe for Everyone
 
-- **Zsh/Oh My Zsh Users**: Chief won't touch your existing setup
-- **Custom Prompts**: Prompt features disabled by default
-- **Easy Removal**: Clean uninstall available anytime
-- **Dry-Run Safety**: Critical operations support `--dry-run` to preview changes safely
+- **Zsh and Oh My Zsh**: Chief loads only in Bash, so that setup stays as it is
+- **Oh My Bash, Starship, or your own prompt**: Chief leaves the prompt alone. Opt in to Chief's with `chief.config-set PROMPT true`, or keep the one you have
+- **Easy removal**: `chief.uninstall` removes Chief and leaves the rest of your shell setup
+- **Dry-run**: Destructive commands take `--dry-run` or `-n`, so you can preview them first
+- **Opt-in extras**: AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ## Bug Reports & Support
 

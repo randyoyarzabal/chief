@@ -73,7 +73,7 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config-set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
 | `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config-set default_editor_path "vim"` |
 | `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
-| `CHIEF_CFG_PROMPT` | `false` | Use Chief's custom prompt (keep disabled if using Oh My Bash/Starship) |
+| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so Oh My Bash, Starship, or your own prompt stays in place |
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
@@ -233,10 +233,10 @@ chief.config-set ssh_keys_path "$HOME/keys"
 
 ### Custom Prompt Features
 
-> **⚠ Important:** Only enable Chief's prompt if you're **not** using Oh My Bash, Starship, or other prompt customization tools. Chief's prompt is **disabled by default** to prevent conflicts.
+Chief leaves your prompt alone. Oh My Bash, Starship, or a prompt of your own stays in place until you opt in:
 
 ```bash
-# Enable git-aware prompt (only if not using other prompt tools)
+# Opt in to Chief's prompt
 CHIEF_CFG_PROMPT=true
 CHIEF_CFG_GIT_PROMPT=true
 
