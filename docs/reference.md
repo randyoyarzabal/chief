@@ -150,7 +150,7 @@ chief.config --shared|--personal [--code]
 # In shared files: is this host/login one of these? (no @ = host; login@host; wildcards * ?)
 chief.host_is <pattern> [pattern...]
 
-# In a shared profile: run a command at the end of start-up (after plugins load)
+# In a shared profile: queue a command for after the banner (once; not on chief.reload)
 chief.on_startup <command> [args...]
 ```
 

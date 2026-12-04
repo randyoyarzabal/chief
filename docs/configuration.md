@@ -372,9 +372,12 @@ Settings apply in this order, later ones winning: this host's `~/.chief_config.s
 
 - They run **once per shell, before plugins load**, so plugins see their exports (for example variables a plugin reads while loading). `chief.reload` doesn't re-run them.
 - Order: shared, then yours, then each host's `~/.bash_profile`. Lines after `source …/chief.sh` there can override both.
-- **Commands from plugins** aren't loaded yet at that point, so queue them with `chief.on_startup`. It runs at the end of start-up:
+- **Commands that should run after the banner** are not ready in the profile. The profile runs before plugins load and before the banner, so a plugin command or anything that prints (a forecast, a status line) would show up first. Queue it with `chief.on_startup`. Chief runs that queue once, at the end of start-up, after the banner, SSH keys, and the update checks. `chief.reload` does not run it again. An `if` around the call decides whether to queue it. One argument is shell code. Several arguments are one command.
   ```bash
   chief.on_startup my_plugin.connect --quiet
+  if [[ $- == *i* ]]; then
+    chief.on_startup "curl -s -m 3 'wttr.in/?0uq'"
+  fi
   ```
   For secrets you don't need this: set `CHIEF_CFG_SECRETS_LOAD` (see [Load secrets at start-up](#load-secrets-at-start-up)).
 - **Host- or login-specific lines** go in a `chief.host_is` block. See [Host and login checks](#host-and-login-checks) below.

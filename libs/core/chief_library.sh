@@ -1089,8 +1089,10 @@ function __chief_shared_file() {
 #   Only for one login (any host):       if chief.host_is 'deploy@*'; then ...; fi
 #   Everywhere EXCEPT some hosts:        if ! chief.host_is my-laptop; then ...; fi   (! negates)
 #   (No @ = a host name; with @ = login@host. Wildcards * ?. See chief.host_is -?)
-#   Commands from plugins (not loaded    chief.on_startup my_plugin.connect
-#   yet here), run at the end of start-up:
+#   After the banner:                    chief.on_startup "<shell code>"
+#     This file runs before the banner. chief.on_startup queues the command and Chief
+#     runs it once, after the banner, SSH keys, and the update checks. Not on chief.reload.
+#     An if around the call decides whether to queue it. One argument is shell code.
 #
 # This is code that runs as you on every host. Anyone who can push to the repo can change it.
 
@@ -1156,7 +1158,9 @@ ${CHIEF_COLOR_GREEN}When it runs:${CHIEF_NO_COLOR}
   Once per shell, before plugins load (so plugins see its exports), not on chief.reload.
   Order: shared, personal, then each host's ~/.bash_profile (which can override both).
   Host-specific lines: if chief.host_is <host>; then ...; fi
-  Commands from plugins: chief.on_startup <command> (runs at the end of start-up).
+  After the banner: chief.on_startup "<shell code>" queues a command. Chief runs it once,
+  after the banner, SSH keys, and the update checks. Not on chief.reload. An if around
+  the call decides whether to queue it.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --personal      Edit your own profile (team repo: users/<you>/) instead of the shared one
