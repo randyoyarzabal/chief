@@ -161,6 +161,24 @@ got="$(gitpath_counts "$DUPDIR/broken.sh")"
 if [[ "$got" == "1 active, 3 examples" ]] && grep -q '^CHIEF_CFG_PLUGINS_GIT_PATH="deep/folder"$' "$DUPDIR/broken.sh"; then
     echo -e "${GREEN}[PASS]${NC} config-update: repairs a config with duplicated settings, keeping the value"; PASS=$((PASS + 1))
 else echo -e "${RED}[FAIL]${NC} config-update didn't repair duplicates (got: $got)"; FAIL=$((FAIL + 1)); fi
+# A name the template no longer has is left out. A rename still moves to the new name.
+cat > "$DUPDIR/retired.sh" <<'EOF'
+CHIEF_CFG_BANNER=true
+CHIEF_CFG_AUTOCHECK_UPDATES=false
+#CHIEF_CFG_PLUGINS="${CHIEF_CFG_PLUGINS_GIT_PATH}/library/bash/chief"
+CHIEF_CFG_BANNER_SHOW_TRACKING=false
+CHIEF_CFG_BANNER_SHOW_PLUGINS=false
+EOF
+cfgupdate "$DUPDIR/retired.sh"
+if ! grep -Eq '^#?[[:space:]]*CHIEF_CFG_PLUGINS=' "$DUPDIR/retired.sh" \
+  && ! grep -Eq '^#?[[:space:]]*CHIEF_CFG_BANNER_SHOW_TRACKING=' "$DUPDIR/retired.sh" \
+  && ! grep -Eq '^#?[[:space:]]*CHIEF_CFG_BANNER_SHOW_PLUGINS=' "$DUPDIR/retired.sh" \
+  && ! grep -Eq '^#?[[:space:]]*CHIEF_CFG_AUTOCHECK_UPDATES=' "$DUPDIR/retired.sh" \
+  && ! grep -q 'Custom user variable' "$DUPDIR/retired.sh" \
+  && grep -q '^CHIEF_CFG_BANNER=true$' "$DUPDIR/retired.sh" \
+  && grep -q '^CHIEF_CFG_CHECK_UPDATES=false$' "$DUPDIR/retired.sh"; then
+    echo -e "${GREEN}[PASS]${NC} config-update: leaves out settings the template no longer has"; PASS=$((PASS + 1))
+else echo -e "${RED}[FAIL]${NC} config-update kept a retired setting"; FAIL=$((FAIL + 1)); fi
 rm -rf "$DUPDIR"
 
 echo "Passed: $PASS  Failed: $FAIL"

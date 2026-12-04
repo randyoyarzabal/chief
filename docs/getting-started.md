@@ -374,7 +374,8 @@ chief.config-set update_branch auto   # back to following the checkout
 
 - ✓ **Adds new features** - Automatically adds new configuration options
 - ✓ **Handles renames** - Seamlessly migrates renamed variables
-- ✓ **Preserves customizations** - Keeps all your existing settings
+- ✓ **Preserves customizations** - Keeps your values for settings the template still has
+- ✓ **Drops retired settings** - A `CHIEF_CFG_` name the template no longer has is left out
 - ✓ **Creates backup** - Makes timestamped backup before changes
 - ✓ **Validates syntax** - Ensures new config is valid before applying
 

@@ -29,7 +29,8 @@ CHIEF_CFG_BANNER_INDICATORS="alias plugins tracking secrets"
 CHIEF_CFG_BANNER_STYLE="full"
 
 # Older configs: CHIEF_CFG_BANNER_SHOW_PLUGINS=false / CHIEF_CFG_BANNER_SHOW_TRACKING=false
-# still hide those indicators; prefer CHIEF_CFG_BANNER_INDICATORS.
+# still hide those indicators until chief.config-update, which leaves those lines out.
+# Hide an indicator by taking its name out of CHIEF_CFG_BANNER_INDICATORS.
 
 # If set to true, will warn at start-up when Chief is loaded by Bash older than 4.0
 # (e.g. the macOS system bash, 3.2) and show how to install/use a newer one.

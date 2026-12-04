@@ -4563,7 +4563,8 @@ This reconciles your existing config with new features while preserving your cus
 ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Creates a timestamped backup only when changes are made (if backup enabled)
 - Adds any new configuration options from the template
-- Preserves all your existing settings and customizations  
+- Preserves your values for settings the template still has
+- Leaves out CHIEF_CFG_ settings the template no longer has
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
 - Reloads Chief with the updated configuration
@@ -4719,6 +4720,24 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
   done
 
+  # The template is the list of settings to keep. A CHIEF_CFG_ name it no longer
+  # has is left out. A rename source is handled above, so it is not listed here.
+  local -a retired_options=()
+  local user_var is_rename
+  for user_var in "${!user_vars[@]}"; do
+    [[ -n "${template_vars[$user_var]:-}" ]] && continue
+    is_rename=false
+    for old_var in "${!renames[@]}"; do
+      if [[ "$old_var" == "$user_var" ]]; then
+        is_rename=true
+        break
+      fi
+    done
+    $is_rename && continue
+    retired_options+=("$user_var")
+    changes_needed=true
+  done
+
   # Display what will be changed
   if [[ ${#new_options[@]} -gt 0 ]]; then
     echo -e "\n${CHIEF_COLOR_GREEN}New options to be added:${CHIEF_NO_COLOR}"
@@ -4728,6 +4747,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ${#renamed_options[@]} -gt 0 ]]; then
     echo -e "\n${CHIEF_COLOR_YELLOW}Options to be renamed:${CHIEF_NO_COLOR}"
     printf '  • %s\n' "${renamed_options[@]}"
+  fi
+
+  if [[ ${#retired_options[@]} -gt 0 ]]; then
+    echo -e "\n${CHIEF_COLOR_YELLOW}No longer in the template, so left out:${CHIEF_NO_COLOR}"
+    printf '  • %s\n' $(printf '%s\n' "${retired_options[@]}" | sort)
   fi
 
   if ! $changes_needed && ! $force_update; then
@@ -4842,28 +4866,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       echo
     done <<< "$template_options"
     
-    # Add any user variables not in template (custom additions)
-    for user_var in "${!user_vars[@]}"; do
-      if [[ -z "${template_vars[$user_var]:-}" ]]; then
-        # Skip if this was a renamed variable (old name)
-        local skip_old=false
-        for old_var in "${!renames[@]}"; do
-          if [[ "$old_var" == "$user_var" ]]; then
-            skip_old=true
-            break
-          fi
-        done
-        
-        if ! $skip_old; then
-          echo "# Custom user variable (not in template)"
-          local comment_prefix=""
-          [[ "${user_status[$user_var]}" == "commented" ]] && comment_prefix="#"
-          echo "${comment_prefix}${user_var}=${user_vars[$user_var]}"
-          echo
-        fi
-      fi
-    done
-    
   } > "$temp_config"
   
   # Validate the new config by checking syntax
@@ -4901,6 +4903,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   if [[ ${#renamed_options[@]} -gt 0 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Renamed ${#renamed_options[@]} configuration option(s)${CHIEF_NO_COLOR}"
+  fi
+  if [[ ${#retired_options[@]} -gt 0 ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Left out ${#retired_options[@]} setting(s) the template no longer has${CHIEF_NO_COLOR}"
   fi
 }
 

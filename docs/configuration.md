@@ -41,7 +41,7 @@ chief.config-set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts 
 chief.config-set --list
 
 # Update configuration with new template options (perfect for upgrades)
-chief.config-update                   # Add missing options, handle renames, preserve customizations
+chief.config-update                   # Add missing options, handle renames, drop retired settings
 chief.config-update --dry-run         # Preview changes without applying them
 
 # Disable interactive prompts globally
@@ -215,7 +215,7 @@ The banner keeps its size. Indicators fill the logo's lines (4 in the full style
 v3.2.1-dev [MacOS]
 ```
 
-Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators.
+Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config-update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
 
 ### SSH Key Auto-loading
 
