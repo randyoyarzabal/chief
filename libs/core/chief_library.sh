@@ -144,6 +144,11 @@ function __chief_load_library() {
   #   --verbose - Display detailed loading information
   
   # Optional keys: unset before re-sourcing config so removed/commented assignments do not stick.
+  # An interactive shell has job control on. Pipelines while loading (sorting plugin
+  # names, aliasing a file) make macOS bash print "child setpgid: Operation not
+  # permitted". Turn it off for this reload only, then put it back.
+  local __chief_monitor=false
+  [[ $- == *m* ]] && __chief_monitor=true && set +m
   unset CHIEF_CFG_ALIAS
   __chief_load_file ${CHIEF_CONFIG}
 
@@ -179,6 +184,7 @@ function __chief_load_library() {
 
   __chief_print_shared_secrets_summary "$1"
   __chief_framework_print "library reloaded." "$1"
+  $__chief_monitor && set -m
 }
 
 # Is CHIEF_CFG_UPDATE_BRANCH in auto mode? Empty or "auto" = follow the checkout.
@@ -3042,6 +3048,9 @@ function __chief_steps_exec() {
     local rcfile="${__CHIEF_STEPS_LOG}.rc"
     rm -f "$rcfile"
     pid="$(
+      # This subshell inherits job control. Without turning it off, macOS bash prints
+      # "child setpgid: Operation not permitted" when the command is backgrounded.
+      set +m
       { ${runner[@]+"${runner[@]}"} "$@" >>"$__CHIEF_STEPS_LOG" 2>&1 </dev/null; echo $? > "$rcfile"; } >/dev/null 2>&1 &
       echo $!
     )"
@@ -3083,6 +3092,7 @@ function __chief_spin() {
     __chief_steps_width
     __cs_msg="$(__chief_steps_fit "$__cs_msg" $((__CHIEF_STEPS_COLS - 6)))"
     __cs_pid="$(
+      set +m
       { eval "$__cs_cmd" >"$__cs_out" 2>&1; echo $? > "${__cs_out}.rc"; } >/dev/null 2>&1 &
       echo $!
     )"
@@ -3103,7 +3113,7 @@ function __chief_spin() {
     [[ "$__cs_rc" =~ ^[0-9]+$ ]] || __cs_rc=1
   else
     # A subshell, as in terminal mode: an "exit" in the command must not end the caller.
-    ( eval "$__cs_cmd" ) >"$__cs_out" 2>&1
+    ( set +m; eval "$__cs_cmd" ) >"$__cs_out" 2>&1
     __cs_rc=$?
   fi
   if [[ -n "$__cs_var" ]]; then
