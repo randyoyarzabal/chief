@@ -239,7 +239,7 @@ Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://
 
 - `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it. `kvm.setup --reset` warns, then deletes the saved computers only after yes
 - `kvm.status` - Show the saved map. It does not switch anything
-- `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing
+- `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing. `kvm.switch -?` lists the computers saved on this machine
 - `kvm.help` - Commands, the mxswitch credit, and the limits of a switch
 
 ### Python Plugin (4 functions)

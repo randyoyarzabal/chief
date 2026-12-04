@@ -1053,20 +1053,38 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 }
 
 function kvm.switch() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <name>
+  local joined="" name channel example="laptop" who="<name>" saved=""
+  if __kvm_load; then
+    for name in "${KVM_ORDER[@]}"; do
+      joined+="${joined:+|}${name}"
+    done
+    who="<${joined}>"
+    example="${KVM_ORDER[0]}"
+    saved="${CHIEF_COLOR_GREEN}Saved on this machine:${CHIEF_NO_COLOR} $(__kvm_devices_text)"$'\n'
+    saved+="${CHIEF_COLOR_GREEN}Computers:${CHIEF_NO_COLOR}"$'\n'
+    for name in "${KVM_ORDER[@]}"; do
+      channel="${KVM_CHANNEL[$name]}"
+      [[ $channel == "-" ]] && channel="none"
+      saved+="$(printf '  kvm.switch %-12s channel %s, %s' "$name" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")")"$'\n'
+    done
+  else
+    saved="${CHIEF_COLOR_GREEN}Computers:${CHIEF_NO_COLOR}"$'\n'"  None saved yet. Run kvm.setup"$'\n'
+  fi
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME ${who}
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Switch the desk to a computer you named in kvm.setup. The monitors change first. A monitor this computer has not numbered is left alone. Then the mouse, keyboard, both, or neither moves, whichever setup saved. kvm.<name> does the same thing. $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  name            A computer from kvm.setup.
+  name            A computer saved on this machine. The choices are listed below.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  kvm.switch laptop
-"
+  kvm.switch ${example}
+
+${saved}"
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
     echo -e "${USAGE}"
     return 0
