@@ -237,7 +237,7 @@ Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each compu
 
 Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). Have git first. A Mac also needs clang (`xcode-select --install`); setup then opens Input Monitoring. Windows and WSL need PowerShell. Answering none installs nothing.
 
-- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves
+- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it
 - `kvm.status` - Show the saved map. It does not switch anything
 - `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing
 - `kvm.help` - Commands, the mxswitch credit, and the limits of a switch
