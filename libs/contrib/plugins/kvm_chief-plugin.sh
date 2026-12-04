@@ -35,6 +35,8 @@ fi
 # and kvm.switch <name> both run that computer. Running kvm.setup again
 # repeats those questions. Enter keeps a saved name. A new name renames
 # that computer and keeps its channel and monitor inputs. - removes it.
+# kvm.setup --reset deletes the saved computers after a warning and a yes.
+# mxswitch stays installed.
 
 KVM_BIN_DIR="${HOME}/.local/bin"
 KVM_SRC_DIR="${HOME}/.local/src/mxswitch"
@@ -289,6 +291,34 @@ __kvm_choose_devices() {
   else
     __kvm_hint "mxswitch will be installed so that device can move. A Mac then opens Input Monitoring."
   fi
+}
+
+# Delete the saved computers only after a warning and an explicit yes.
+__kvm_confirm_reset() {
+  local answer
+  if [[ ! -f $KVM_CONFIG ]]; then
+    printf '%s\n' "No computers are saved on this machine."
+    return 0
+  fi
+  if ! { : >/dev/tty; } 2>/dev/null; then
+    __kvm_err "No terminal, so the warning cannot be shown. Run kvm.setup --reset from a terminal."
+    return 1
+  fi
+  printf '%b\n' "$(__kvm_c CHIEF_COLOR_YELLOW)Warning:$(__kvm_c CHIEF_NO_COLOR) This deletes the computers, channels, and monitor inputs saved on this machine." >/dev/tty
+  __kvm_hint "kvm.<name> for those computers goes away. mxswitch stays installed."
+  __kvm_choice Yes "deletes that saved setup."
+  __kvm_choice No "leaves it."
+  if ! answer="$(__kvm_ask_yes "Delete the saved setup" "no")"; then
+    __kvm_err "Stopped before anything was deleted."
+    return 1
+  fi
+  if [[ $answer != yes ]]; then
+    __kvm_hint "Left the saved setup in place."
+    return 0
+  fi
+  rm -f "$KVM_CONFIG"
+  __kvm_define_hosts
+  __kvm_ok "Saved computers deleted. Run kvm.setup to name them again."
 }
 
 __kvm_ask_yes() {
@@ -830,7 +860,7 @@ ${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
   mxswitch        When you answer mouse, keyboard, or both. https://github.com/marcocosta97/mxswitch by marcocosta97, MIT. A Mac builds it into ~/.local/bin. Windows and WSL get mxswitch.ps1 in the Windows user profile. Answering none skips this.
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
-  kvm.setup       Ask for computers, monitor inputs, and which devices move. Run it again to rename a computer
+  kvm.setup       Ask for computers, monitor inputs, and which devices move. Run it again to rename a computer. kvm.setup --reset deletes the saved computers after a warning
   kvm.status      Show the saved devices, channels, and monitor changes
   kvm.switch      Switch to one computer you named
 
@@ -856,7 +886,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 0
   fi
   case "$arg" in
-    setup) kvm.setup -? ;;
+    setup|reset) kvm.setup -? ;;
     status) kvm.status -? ;;
     switch) kvm.switch -? ;;
     *)
@@ -871,20 +901,22 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 }
 
 function kvm.setup() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--devices mouse|keyboard|both|none] [--name word] [name=channel:changes]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--devices mouse|keyboard|both|none] [--name word] [--reset] [name=channel:changes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Ask which computers this desk switches to, which monitor inputs change for each, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. You choose the names. Nothing is assumed. With a terminal and no arguments, the questions are asked one at a time, and choosing a mouse or keyboard tells you that mxswitch will be installed. Enter leaves a monitor alone. A channel is a number from 1 to 3, and only when a device moves. Save the same channel map on every computer. With no terminal, pass --devices and one name=channel:changes for every computer. --devices none uses a channel of - and installs nothing. --devices keyboard also needs --name, a word from the keyboard product name. When the answer is mouse, keyboard, or both, setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT). You need git first. A Mac also needs clang, from xcode-select --install, and the install opens Input Monitoring. Windows and WSL need PowerShell. Safe to run again. Enter keeps a saved name, a new name renames that computer and keeps its channel and monitor inputs, and - removes it. The old kvm.<name> command goes away. Native Linux copies the script and has not been tested. See kvm.help.
+Ask which computers this desk switches to, which monitor inputs change for each, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. You choose the names. Nothing is assumed. With a terminal and no arguments, the questions are asked one at a time, and choosing a mouse or keyboard tells you that mxswitch will be installed. Enter leaves a monitor alone. A channel is a number from 1 to 3, and only when a device moves. Save the same channel map on every computer. With no terminal, pass --devices and one name=channel:changes for every computer. --devices none uses a channel of - and installs nothing. --devices keyboard also needs --name, a word from the keyboard product name. When the answer is mouse, keyboard, or both, setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT). You need git first. A Mac also needs clang, from xcode-select --install, and the install opens Input Monitoring. Windows and WSL need PowerShell. Safe to run again. Enter keeps a saved name, a new name renames that computer and keeps its channel and monitor inputs, and - removes it. The old kvm.<name> command goes away. kvm.setup --reset, or kvm.setup reset, warns and then asks before it deletes the saved computers. Yes deletes them. Enter or no leaves them. mxswitch stays installed. It needs a terminal so the warning can be shown. Native Linux copies the script and has not been tested. See kvm.help.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   name=channel:changes    A name, then =, then 1, 2, 3, or - , then :, then monitor=input pairs separated by commas, or - when the monitors stay put.
+  reset                   Same as --reset
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --devices KIND  mouse, keyboard, both, or none
   --name WORD     A word in the keyboard product name. Required with --devices keyboard
+  --reset         Delete the saved computers. Warns first and requires yes. mxswitch stays installed
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -892,12 +924,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp
   kvm.setup --devices none laptop=-:1=usbc
   kvm.setup --devices keyboard --name Keys laptop=1:1=hdmi
+  kvm.setup --reset
+  kvm.setup reset
 "
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
     echo -e "${USAGE}"
     return 0
   fi
-  local arg phrase name devices="" filter=""
+  local arg phrase name devices="" filter="" reset=false
   local -a assigns=()
   while [[ $# -gt 0 ]]; do
     arg="$1"
@@ -905,6 +939,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       '-?'|--help)
         echo -e "${USAGE}"
         return 0
+        ;;
+      --reset|reset)
+        reset=true
+        shift
         ;;
       --devices)
         devices="${2:-}"
@@ -933,6 +971,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
     esac
   done
+  if $reset; then
+    if [[ -n $devices || -n $filter || ${#assigns[@]} -gt 0 ]]; then
+      __kvm_err "--reset does not take other options."
+      return 1
+    fi
+    __kvm_confirm_reset
+    return
+  fi
   if [[ ${#assigns[@]} -eq 0 && -r /dev/tty ]]; then
     printf '%b\n' "$(__kvm_c CHIEF_COLOR_CYAN)Setting up kvm$(__kvm_c CHIEF_NO_COLOR)" >/dev/tty
   fi

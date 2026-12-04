@@ -223,7 +223,7 @@ Enable with `chief.plugin enable contrib.cg`. Chief ships only the wrapper: it s
 
 Enable with `chief.plugin enable contrib.ddc`. You number each external monitor. The numbers stay on that machine.
 
-- `ddc.setup` - Install the host tool, then number the monitors
+- `ddc.setup` - Install the host tool, then number the monitors. `ddc.setup --reset` warns, then deletes the saved numbers only after yes
 - `ddc.status` - Current input, brightness, contrast, and color
 - `ddc.input` - List, read, or switch one monitor
 - `ddc.sync` - Copy one monitor's brightness and color onto another
@@ -237,7 +237,7 @@ Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each compu
 
 Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). Have git first. A Mac also needs clang (`xcode-select --install`); setup then opens Input Monitoring. Windows and WSL need PowerShell. Answering none installs nothing.
 
-- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it
+- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it. `kvm.setup --reset` warns, then deletes the saved computers only after yes
 - `kvm.status` - Show the saved map. It does not switch anything
 - `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing
 - `kvm.help` - Commands, the mxswitch credit, and the limits of a switch

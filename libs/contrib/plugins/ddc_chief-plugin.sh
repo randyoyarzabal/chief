@@ -29,7 +29,8 @@ fi
 #
 # Switches the input on each external monitor, and can copy brightness and color
 # from one numbered monitor onto another. You choose the numbers. They stay on
-# this machine only (~/.config/ddc/monitors.conf).
+# this machine only (~/.config/ddc/monitors.conf). ddc.setup --reset deletes
+# those numbers after a warning and a yes. The installed tool stays.
 # Apple Silicon uses m1ddc. WSL is a Linux shell on Windows, so setup downloads
 # winddcutil.exe, a Windows program, which WSL can run.
 
@@ -802,6 +803,45 @@ __ddc_ask_number() {
   done
 }
 
+# Delete the saved numbers only after a warning and an explicit yes.
+__ddc_confirm_reset() {
+  local answer
+  if [[ ! -f $DDC_CONFIG ]]; then
+    printf '%s\n' "No monitor numbers are saved on this machine."
+    return 0
+  fi
+  if ! { : >/dev/tty; } 2>/dev/null; then
+    __ddc_err "No terminal, so the warning cannot be shown. Run ddc.setup --reset from a terminal."
+    return 1
+  fi
+  printf '%b\n' "$(__ddc_c CHIEF_COLOR_YELLOW)Warning:$(__ddc_c CHIEF_NO_COLOR) This deletes the monitor numbers saved on this machine." >/dev/tty
+  printf '%s\n' "  The installed tool stays." >/dev/tty
+  printf '%b\n' "  $(__ddc_c CHIEF_COLOR_CYAN)Yes$(__ddc_c CHIEF_NO_COLOR); deletes the saved numbers." >/dev/tty
+  printf '%b\n' "  $(__ddc_c CHIEF_COLOR_CYAN)No$(__ddc_c CHIEF_NO_COLOR); leaves them." >/dev/tty
+  while true; do
+    printf '%b' "  $(__ddc_c CHIEF_COLOR_BLUE)Delete the saved monitor numbers$(__ddc_c CHIEF_NO_COLOR) $(__ddc_c CHIEF_COLOR_CYAN)[no]$(__ddc_c CHIEF_NO_COLOR): " >/dev/tty
+    if ! IFS= read -r answer </dev/tty; then
+      printf '\n' >/dev/tty
+      return 1
+    fi
+    [[ -z $answer ]] && answer="no"
+    answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
+    case "$answer" in
+      y|yes)
+        rm -f "$DDC_CONFIG"
+        __ddc_load_config || true
+        __ddc_ok "Saved monitor numbers deleted. Run ddc.setup to number them again."
+        return 0
+        ;;
+      n|no)
+        printf '%s\n' "  Left the saved numbers in place." >/dev/tty
+        return 0
+        ;;
+      *) printf '%s\n' "  Type yes or no." >/dev/tty ;;
+    esac
+  done
+}
+
 # Save DDC_CONFIG from the monitors connected right now.
 # With arguments, each one is n=serial or n=name. With none, ask on the terminal.
 __ddc_number_monitors() {
@@ -941,7 +981,7 @@ ${CHIEF_COLOR_GREEN}Not used:${CHIEF_NO_COLOR}
   ddcutil         Linux, when the monitors are plugged into that machine. https://www.ddcutil.com/ by Sanford Rockowitz. Not available yet. Not offered on a Mac. In WSL it cannot see the monitors, because they are plugged into Windows.
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
-  ddc.setup       Install the tool, detect external monitors, then you number them
+  ddc.setup       Install the tool, detect external monitors, then you number them. ddc.setup --reset deletes the saved numbers after a warning
   ddc.status      Show the current input, brightness, contrast, and color
   ddc.input       Read or switch one monitor, or list the inputs it accepts
   ddc.sync        Copy monitor 1's brightness, contrast, and color onto the others
@@ -957,7 +997,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 0
   fi
   case "$arg" in
-    setup) ddc.setup -? ;;
+    setup|reset) ddc.setup -? ;;
     status) ddc.status -? ;;
     input) ddc.input -? ;;
     sync) ddc.sync -? ;;
@@ -969,24 +1009,28 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 }
 
 function ddc.setup() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--build] [n=serial]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--build|--reset] [n=serial]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Look at this host, install the tool if it is missing, detect every external monitor this computer can see, and ask you to number them. You need a monitor with DDC/CI on. The built-in display is ignored. A monitor that does not answer is shown as no reply. On an Apple Silicon Mac the tool is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), installed when it is missing. ddcutil is not offered on a Mac. You type each number. A rotated monitor is labeled portrait. Enter keeps a number already saved for that serial. With no terminal, pass n=serial or n=name for every monitor. Numbers stay on this machine. Another machine runs ddc.setup and chooses its own. Safe to run again. If clang is missing, run xcode-select --install, then ddc.setup again. See ddc.help
+Look at this host, install the tool if it is missing, detect every external monitor this computer can see, and ask you to number them. You need a monitor with DDC/CI on. The built-in display is ignored. A monitor that does not answer is shown as no reply. On an Apple Silicon Mac the tool is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), installed when it is missing. ddcutil is not offered on a Mac. You type each number. A rotated monitor is labeled portrait. Enter keeps a number already saved for that serial. With no terminal, pass n=serial or n=name for every monitor. Numbers stay on this machine. Another machine runs ddc.setup and chooses its own. Safe to run again. ddc.setup --reset, or ddc.setup reset, warns and then asks before it deletes those numbers. Yes deletes them. Enter or no leaves them. The installed tool stays. It needs a terminal so the warning can be shown. If clang is missing, run xcode-select --install, then ddc.setup again. See ddc.help
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   n=serial        Number for one monitor. The value is its serial, or a product name that matches one monitor.
+  reset           Same as --reset
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --build         Clone and build m1ddc again even when it is already installed
+  --reset         Delete the saved monitor numbers. Warns first and requires yes. The installed tool stays
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   ddc.setup
   ddc.setup 1=ABC123 2=DEF456
   ddc.setup --build
+  ddc.setup --reset
+  ddc.setup reset
 "
-  local build=false arg
+  local build=false reset=false arg
   local -a assigns=()
   while [[ $# -gt 0 ]]; do
     arg="$1"
@@ -996,6 +1040,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         return 0
         ;;
       --build) build=true ;;
+      --reset|reset) reset=true ;;
       *=*) assigns+=("$arg") ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2
@@ -1005,6 +1050,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     esac
     shift
   done
+  if $reset; then
+    if $build || [[ ${#assigns[@]} -gt 0 ]]; then
+      __ddc_err "--reset does not take other options."
+      return 1
+    fi
+    __ddc_confirm_reset
+    return
+  fi
   if ! __ddc_use_backend; then
     return 1
   fi
