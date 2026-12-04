@@ -42,7 +42,7 @@ KVM_BIN_DIR="${HOME}/.local/bin"
 KVM_SRC_DIR="${HOME}/.local/src/mxswitch"
 KVM_CONFIG="${HOME}/.config/kvm/channels.conf"
 KVM_REPO="https://github.com/marcocosta97/mxswitch.git"
-KVM_RESERVED="help setup status switch test"
+KVM_RESERVED="help setup status switch"
 
 __kvm_c() { printf '%s' "${!1:-}"; }
 __kvm_ok() { printf '%b\n' "$(__kvm_c CHIEF_COLOR_GREEN)${CHIEF_SYMBOL_CHECK:-✓}$(__kvm_c CHIEF_NO_COLOR) $*"; }
@@ -708,52 +708,6 @@ __kvm_tool_ready() {
   esac
 }
 
-# Read feature 0x1814 function 0 only. Never pass a channel.
-__kvm_probe_mx() {
-  local ps1 bin
-  local -a args=()
-  case "$(__kvm_platform)" in
-    wsl|windows)
-      __kvm_install || return 1
-      ps1="$(__kvm_ps1)" || {
-        __kvm_err "mxswitch.ps1 is not installed. Run kvm.setup"
-        return 1
-      }
-      [[ -f $ps1 ]] || {
-        __kvm_err "mxswitch.ps1 is not installed. Run kvm.setup"
-        return 1
-      }
-      if command -v powershell.exe >/dev/null 2>&1; then
-        bin="powershell.exe"
-      elif command -v powershell >/dev/null 2>&1; then
-        bin="powershell"
-      else
-        __kvm_err "PowerShell is not available. (see kvm.help)"
-        return 1
-      fi
-      if [[ $(__kvm_platform) == wsl ]]; then
-        ps1="$(wslpath -w "$ps1")" || return 1
-      fi
-      args=(-NoProfile -ExecutionPolicy Bypass -File "$ps1" -Verbose -All -Info)
-      "$bin" "${args[@]}"
-      return $?
-      ;;
-    mac|linux)
-      bin="$KVM_BIN_DIR/mxswitch"
-      [[ -x $bin ]] || {
-        __kvm_err "mxswitch is not installed. Run kvm.setup"
-        return 1
-      }
-      "$bin" --verbose --all --info
-      return $?
-      ;;
-    *)
-      __kvm_err "This host cannot look for an Easy-Switch device. (see kvm.help)"
-      return 1
-      ;;
-  esac
-}
-
 __kvm_switch_mx() {
   local channel="$1" ps1 out rc bin
   local -a args=()
@@ -942,7 +896,7 @@ ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  command         setup, status, switch, test, or a computer you named. Omit it to list every command.
+  command         setup, status, switch, or a computer you named. Omit it to list every command.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -955,7 +909,9 @@ ${CHIEF_COLOR_GREEN}Prerequisites:${CHIEF_NO_COLOR}
   Input Monitoring  macOS, after setup installs mxswitch. Allow mxswitch and this terminal.
 
 ${CHIEF_COLOR_GREEN}Tested:${CHIEF_NO_COLOR}
-  macOS           Apple Silicon. Logitech MX Keys S Combo for Mac (keyboard and mouse), Dell P2725QE, and Dell S2725QC. Switching the MX devices from WSL has not passed.
+  macOS           Apple Silicon. Logitech MX Keys S Combo for Mac (keyboard and mouse), Dell P2725QE, and Dell S2725QC.
+  WSL             The same keyboard, mouse, and monitors. The MX devices switch from Windows through WSL.
+  Linux           Native Linux has not been tested.
 
 ${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
   mxswitch        When you answer mouse, keyboard, or both. https://github.com/marcocosta97/mxswitch by marcocosta97, MIT. A Mac builds it into ~/.local/bin. Windows and WSL copy the script shipped with Chief into the Windows user profile. Answering none skips this.
@@ -964,7 +920,6 @@ ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   kvm.setup       Ask for computers, monitor inputs, and which devices move. Run it again to rename a computer. kvm.setup --reset deletes the saved computers after a warning
   kvm.status      Show the saved devices, channels, and monitor changes
   kvm.switch      Switch to one computer you named
-  kvm.test        Look for Easy-Switch devices on this computer. Does not switch
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.help
@@ -972,7 +927,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp
   kvm.setup --devices none laptop=-:1=usbc
   kvm.switch laptop
-  kvm.test
 "
   local arg="${1:-}" listed channel
   if [[ -z $arg || $arg == "-?" || $arg == "--help" ]]; then
@@ -1179,34 +1133,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     [[ $channel == "-" ]] && channel="none"
     printf '%s  channel %s  %s\n' "$name" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")"
   done
-}
-
-function kvm.test() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
-
-${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Look for Easy-Switch devices on this computer.
-On Windows and WSL this copies the script shipped with Chief, then asks what it can see.
-Nothing moves. No channel is sent.
-See kvm.help for the limits.
-
-${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  -?, --help      Show this help
-
-${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  kvm.test
-"
-  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
-    return 0
-  fi
-  if [[ $# -ne 0 ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $1" >&2
-    echo -e "${USAGE}"
-    return 1
-  fi
-  printf '%s\n' "Checking Easy-Switch devices. This does not switch."
-  __kvm_probe_mx
 }
 
 function kvm.switch() {
