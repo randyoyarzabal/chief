@@ -4670,14 +4670,16 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     printf '  • %s\n' "${renamed_options[@]}"
   fi
 
-  if [[ ${#layer_options[@]} -gt 0 ]]; then
-    echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.config --shared), so not needed here:${CHIEF_NO_COLOR}"
-    printf '  • %s\n' $(printf '%s\n' "${layer_options[@]}" | sort)
-  fi
-
   if ! $changes_needed && ! $force_update; then
     echo -e "\n${CHIEF_COLOR_GREEN}✓ Your configuration is already up-to-date!${CHIEF_NO_COLOR}"
     return 0
+  fi
+
+  # Only while something else is changing. An up-to-date host whose copy of a
+  # shared setting is empty would otherwise list that setting on every run.
+  if [[ ${#layer_options[@]} -gt 0 ]]; then
+    echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.config --shared), so not needed here:${CHIEF_NO_COLOR}"
+    printf '  • %s\n' $(printf '%s\n' "${layer_options[@]}" | sort)
   fi
 
   if $dry_run; then
