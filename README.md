@@ -229,13 +229,15 @@ Enable with `chief.plugin enable contrib.ddc`. You number each external monitor.
 - `ddc.sync` - Copy one monitor's brightness and color onto another
 - `ddc.help` - Commands, the tool each host uses, and which hosts are not supported
 
-Apple Silicon uses m1ddc. WSL, a Linux shell on Windows, uses winddcutil. Native Linux is not available yet.
+`ddc.setup` installs the tool for this host. Apple Silicon gets m1ddc, which needs git and clang (`xcode-select --install`). WSL, a Linux shell on Windows, downloads winddcutil with curl. Native Linux is not available yet.
 
 ### Desk switch `kvm` (contrib, off by default)
 
-Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each computer, which monitor inputs change, and whether an Easy-Switch mouse, keyboard, both, or neither should move. Enable `contrib.ddc` and run `ddc.setup` first when monitors change.
+Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each computer, which monitor inputs change, and whether an Easy-Switch mouse, keyboard, both, or neither should move. Enable `contrib.ddc` and run `ddc.setup` first when monitors change. `ddc.setup` installs the monitor tool for that host.
 
-- `kvm.setup` - Ask for computers, inputs, and devices, then save that on this machine
+Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). Have git first. A Mac also needs clang (`xcode-select --install`); setup then opens Input Monitoring. Windows and WSL need PowerShell. Answering none installs nothing.
+
+- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves
 - `kvm.status` - Show the saved map. It does not switch anything
 - `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing
 - `kvm.help` - Commands, the mxswitch credit, and the limits of a switch

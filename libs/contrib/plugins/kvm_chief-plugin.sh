@@ -264,6 +264,11 @@ __kvm_choose_devices() {
   else
     KVM_FILTER=""
   fi
+  if [[ $KVM_DEVICES == none ]]; then
+    printf '%s\n' "No Easy-Switch tool will be installed." >/dev/tty
+  else
+    printf '%s\n' "Setup will install mxswitch for that device (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT). You need git. A Mac also needs clang, from xcode-select --install. Windows and WSL need PowerShell. On a Mac, the install opens Input Monitoring so you can allow mxswitch and this terminal." >/dev/tty
+  fi
 }
 
 __kvm_ask_yes() {
@@ -754,7 +759,7 @@ function kvm.help() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [command]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-List the kvm commands, or show one command's usage. kvm.help setup prints the same text as kvm.setup -?. Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup. Setup asks you to name each computer. It asks whether to switch monitor inputs, and whether to move a Logitech Easy-Switch mouse, keyboard, both, or neither. There is no built-in list of computers, and a keyboard is not assumed. When devices move, you give each computer an Easy-Switch channel from 1 to 3 and save the same map on every computer, because the channel is a slot on the device. The command for a computer is kvm.<name>, and kvm.switch <name> does the same thing. mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) is installed only when a mouse or keyboard moves. Tested on an Apple Silicon Mac and on WSL. WSL is a Linux shell on Windows. Native Linux copies the mxswitch script and has not been tested. The file still loads on those hosts.
+List the kvm commands, or show one command's usage. kvm.help setup prints the same text as kvm.setup -?. Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup. Setup asks you to name each computer, whether monitor inputs change, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. There is no built-in list of computers, and a keyboard is not assumed. When you answer mouse, keyboard, or both, setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) for you. You need git first. A Mac also needs clang, from xcode-select --install, and then allows mxswitch and this terminal in Input Monitoring. Windows and WSL need PowerShell, which setup uses to run the copy it places in the Windows user profile. Answering none skips that install. When devices move, you give each computer an Easy-Switch channel from 1 to 3 and save the same map on every computer, because the channel is a slot on the device. Changing monitors needs contrib.ddc and ddc.setup first, and that command installs its own monitor tool. The command for a computer is kvm.<name>, and kvm.switch <name> does the same thing. Tested on an Apple Silicon Mac and on WSL. WSL is a Linux shell on Windows. Native Linux copies the mxswitch script and has not been tested. The file still loads on those hosts.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
@@ -765,12 +770,15 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
-${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
-  mxswitch        Only when a mouse or keyboard moves. macOS, Windows, and WSL. https://github.com/marcocosta97/mxswitch by marcocosta97. kvm.setup installs it.
-  ddc.input       The ddc contrib plugin, when a computer changes monitors. chief.plugin enable contrib.ddc, then ddc.setup.
-  clang           macOS, to build mxswitch. xcode-select --install
-  PowerShell      Windows and WSL, when a device moves. Setup stores mxswitch.ps1 in the Windows user profile, which WSL runs.
-  Input Monitoring  macOS, when a device moves. System Settings, Privacy & Security. Allow mxswitch and this terminal.
+${CHIEF_COLOR_GREEN}Prerequisites:${CHIEF_NO_COLOR}
+  git             When a mouse or keyboard moves. Setup downloads mxswitch with it.
+  clang           macOS, when a device moves. Run xcode-select --install. Setup does not install clang.
+  PowerShell      Windows and WSL, when a device moves. Setup runs mxswitch.ps1 with it.
+  ddc.setup       When monitors change. chief.plugin enable contrib.ddc, then ddc.setup. That command installs the monitor tool.
+  Input Monitoring  macOS, after setup installs mxswitch. Allow mxswitch and this terminal.
+
+${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
+  mxswitch        When you answer mouse, keyboard, or both. https://github.com/marcocosta97/mxswitch by marcocosta97, MIT. A Mac builds it into ~/.local/bin. Windows and WSL get mxswitch.ps1 in the Windows user profile. Answering none skips this.
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   kvm.setup       Ask for computers, monitor inputs, and which devices move
@@ -817,7 +825,7 @@ function kvm.setup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--devices mouse|keyboard|both|none] [--name word] [name=channel:changes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Ask which computers this desk switches to, which monitor inputs change for each, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. You choose the names. Nothing is assumed. With a terminal and no arguments, the questions are asked one at a time. Enter leaves a monitor alone. A channel is a number from 1 to 3, and only when a device moves. Save the same channel map on every computer. With no terminal, pass --devices and one name=channel:changes for every computer. --devices none uses a channel of -. --devices keyboard also needs --name, a word from the keyboard product name. mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) is installed only when a mouse or keyboard moves. Safe to run again. On a Mac, that install opens Input Monitoring if this binary is not allowed yet. Native Linux copies the script and has not been tested. See kvm.help.
+Ask which computers this desk switches to, which monitor inputs change for each, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. You choose the names. Nothing is assumed. With a terminal and no arguments, the questions are asked one at a time, and choosing a mouse or keyboard tells you that mxswitch will be installed. Enter leaves a monitor alone. A channel is a number from 1 to 3, and only when a device moves. Save the same channel map on every computer. With no terminal, pass --devices and one name=channel:changes for every computer. --devices none uses a channel of - and installs nothing. --devices keyboard also needs --name, a word from the keyboard product name. When the answer is mouse, keyboard, or both, setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT). You need git first. A Mac also needs clang, from xcode-select --install, and the install opens Input Monitoring. Windows and WSL need PowerShell. Safe to run again. Native Linux copies the script and has not been tested. See kvm.help.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
