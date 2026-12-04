@@ -200,10 +200,19 @@ __kvm_saved_input() {
   return 1
 }
 
+__kvm_head() {
+  printf '\n%b\n' "$(__kvm_c CHIEF_COLOR_YELLOW)$1$(__kvm_c CHIEF_NO_COLOR)" >/dev/tty
+}
+
+__kvm_hint() {
+  printf '%s\n' "  $1" >/dev/tty
+}
+
 __kvm_ask() {
-  local prompt="$1" default="${2:-}" answer
-  [[ -n $default ]] && prompt+=" [${default}]"
-  printf '%s' "${prompt}: " >/dev/tty
+  local prompt="$1" default="${2:-}" answer shown
+  shown="  $(__kvm_c CHIEF_COLOR_BLUE)${prompt}$(__kvm_c CHIEF_NO_COLOR)"
+  [[ -n $default ]] && shown+=" $(__kvm_c CHIEF_COLOR_CYAN)[${default}]$(__kvm_c CHIEF_NO_COLOR)"
+  printf '%b' "${shown}: " >/dev/tty
   if ! IFS= read -r answer </dev/tty; then
     printf '\n' >/dev/tty
     return 1
@@ -237,9 +246,11 @@ __kvm_choose_devices() {
     __kvm_err "No terminal. Pass --devices mouse, keyboard, both, or none."
     return 1
   fi
-  printf '%s\n' "There is no built-in list of computers. You name each one. Setup also asks which monitor inputs change, and whether a Logitech Easy-Switch mouse or keyboard should move. A keyboard is optional." >/dev/tty
+  __kvm_head "Mouse and keyboard"
+  __kvm_hint "A Logitech MX mouse or keyboard can follow you to another computer."
+  __kvm_hint "mouse, keyboard, both, or none. none leaves them where they are."
   while true; do
-    if ! answer="$(__kvm_ask "Easy-Switch devices to move: mouse, keyboard, both, or none" "$previous")"; then
+    if ! answer="$(__kvm_ask "Which ones move" "$previous")"; then
       __kvm_err "Stopped before the devices were chosen."
       return 1
     fi
@@ -248,12 +259,12 @@ __kvm_choose_devices() {
       KVM_DEVICES="$answer"
       break
     fi
-    printf '%s\n' "Type mouse, keyboard, both, or none." >/dev/tty
+    __kvm_hint "Type mouse, keyboard, both, or none."
     previous=""
   done
   if [[ $KVM_DEVICES == keyboard ]]; then
     while true; do
-      if ! answer="$(__kvm_ask "A word from the keyboard product name, such as Keys" "${KVM_FILTER:-}")"; then
+      if ! answer="$(__kvm_ask "A word in the keyboard product name, such as Keys" "${KVM_FILTER:-}")"; then
         __kvm_err "Stopped before the keyboard was named."
         return 1
       fi
@@ -261,15 +272,15 @@ __kvm_choose_devices() {
         KVM_FILTER="$answer"
         break
       fi
-      printf '%s\n' "Type a word that appears in the keyboard name." >/dev/tty
+      __kvm_hint "Type a word that appears in the keyboard name."
     done
   else
     KVM_FILTER=""
   fi
   if [[ $KVM_DEVICES == none ]]; then
-    printf '%s\n' "No Easy-Switch tool will be installed." >/dev/tty
+    __kvm_hint "No Easy-Switch tool will be installed."
   else
-    printf '%s\n' "Setup will install mxswitch for that device (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT). You need git. A Mac also needs clang, from xcode-select --install. Windows and WSL need PowerShell. On a Mac, the install opens Input Monitoring so you can allow mxswitch and this terminal." >/dev/tty
+    __kvm_hint "mxswitch will be installed so that device can move. A Mac then opens Input Monitoring."
   fi
 }
 
@@ -389,7 +400,10 @@ __kvm_number() {
     __kvm_err "No computers given, and this is not a terminal. Pass them: kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp"
     return 1
   fi
-  if ! monitors="$(__kvm_ask_yes "Switch monitor inputs" "yes")"; then
+  __kvm_head "Monitors"
+  __kvm_hint "Yes asks, after each computer name, which input a monitor should switch to."
+  __kvm_hint "No leaves every monitor on its current input."
+  if ! monitors="$(__kvm_ask_yes "Change monitor inputs" "yes")"; then
     __kvm_err "Stopped before the monitors were chosen."
     return 1
   fi
@@ -398,19 +412,22 @@ __kvm_number() {
       __kvm_err "No monitors are numbered yet. Turn on ddc with chief.plugin enable contrib.ddc, run ddc.setup, then kvm.setup again."
       return 1
     fi
-    printf '%s\n' "Using the monitors ddc.setup detected. For each computer, each one asks for an input: usbc, hdmi, hdmi2, dp, or a number. Enter leaves that monitor alone." >/dev/tty
+    __kvm_hint "The monitors ddc.setup numbered will be asked after you type a computer name."
   fi
   __kvm_reset
   KVM_DEVICES="$devices_now"
   KVM_FILTER="$filter_now"
+  __kvm_head "Computers"
   if [[ ${#previous[@]} -gt 0 ]]; then
-    printf '%s\n' "These computers are already saved. The name becomes kvm.<name>. Enter keeps that name. Type a new name to rename it; the channel and monitor inputs stay. Type - to remove it. After these, an empty name finishes the list." >/dev/tty
+    __kvm_hint "Enter keeps the computer name in brackets. Type a different name to rename it. - removes it."
   else
-    printf '%s\n' "Name each computer. The name becomes kvm.<name>. Letters and digits, starting with a letter. An empty name finishes the list." >/dev/tty
+    __kvm_hint "Type one computer on this desk, such as laptop. That becomes the command kvm.laptop."
+    __kvm_hint "This is not a monitor input. Letters and digits, starting with a letter."
+    __kvm_hint "Enter with nothing typed when every computer is listed."
   fi
   for row in "${previous[@]}"; do
     while true; do
-      if ! name="$(__kvm_ask "Name. Enter keeps it, a new name renames it, - removes it" "$row")"; then
+      if ! name="$(__kvm_ask "Computer name" "$row")"; then
         __kvm_err "Stopped before the list was saved."
         return 1
       fi
@@ -418,11 +435,11 @@ __kvm_number() {
         break
       fi
       if ! __kvm_name_ok "$name"; then
-        printf '%s\n' "Use letters and digits, starting with a letter. help, setup, status, and switch are reserved." >/dev/tty
+        __kvm_hint "That is not a computer name. Use letters and digits, starting with a letter. help, setup, status, and switch are reserved."
         continue
       fi
       if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
-        printf '%s\n' "${name} is already in this list." >/dev/tty
+        __kvm_hint "${name} is already in this list."
         continue
       fi
       __kvm_add_interactive "$name" "${prev_channel[$row]:-}" "${prev_actions[$row]:-}" "$monitors" || return 1
@@ -430,17 +447,17 @@ __kvm_number() {
     done
   done
   while true; do
-    if ! name="$(__kvm_ask "Name, or Enter to finish" "")"; then
+    if ! name="$(__kvm_ask "Computer name, such as laptop. Enter when the list is done" "")"; then
       __kvm_err "Stopped before the list was saved."
       return 1
     fi
     [[ -z $name ]] && break
     if ! __kvm_name_ok "$name"; then
-      printf '%s\n' "Use letters and digits, starting with a letter. help, setup, status, and switch are reserved." >/dev/tty
+      __kvm_hint "That is not a computer name. Use letters and digits, starting with a letter. help, setup, status, and switch are reserved."
       continue
     fi
     if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
-      printf '%s\n' "${name} is already in this list." >/dev/tty
+      __kvm_hint "${name} is already in this list."
       continue
     fi
     __kvm_add_interactive "$name" "" "" "$monitors" || return 1
@@ -469,29 +486,31 @@ __kvm_add_interactive() {
   else
     [[ $def_ch == "-" ]] && def_ch=""
     while true; do
-      if ! channel="$(__kvm_ask "Channel for ${name}, a number from 1 to 3" "$def_ch")"; then
+      if ! channel="$(__kvm_ask "Easy-Switch channel for ${name}. A number from 1 to 3" "$def_ch")"; then
         __kvm_err "Stopped before the list was saved."
         return 1
       fi
       if [[ $channel == 1 || $channel == 2 || $channel == 3 ]]; then
         if [[ -n ${used[$channel]:-} ]]; then
-          printf '%s\n' "${channel} is already ${used[$channel]}. Pick another channel." >/dev/tty
+          __kvm_hint "${channel} is already ${used[$channel]}. Pick another channel."
           def_ch=""
           continue
         fi
         break
       fi
-      printf '%s\n' "Enter a number from 1 to 3." >/dev/tty
+      __kvm_hint "Enter a number from 1 to 3."
     done
   fi
   if [[ $monitors == yes ]]; then
     actions=""
+    __kvm_hint "Inputs for ${name}. This is the port on the monitor, not another computer name."
+    __kvm_hint "usbc, hdmi, hdmi2, or dp. Enter leaves that monitor alone."
     for i in "${!KVM_MON_ID[@]}"; do
       mon="${KVM_MON_ID[$i]}"
       saved=""
       saved="$(__kvm_saved_input "$def_act" "$mon" 2>/dev/null || true)"
       while true; do
-        if ! input="$(__kvm_ask "Input for monitor ${mon} ${KVM_MON_NAME[$i]} on ${name}. Enter leaves it alone" "$saved")"; then
+        if ! input="$(__kvm_ask "Monitor ${mon} ${KVM_MON_NAME[$i]} input for ${name}" "$saved")"; then
           __kvm_err "Stopped before the list was saved."
           return 1
         fi
@@ -502,7 +521,7 @@ __kvm_add_interactive() {
           actions+="${actions:+ }${mon}=${chosen#1=}"
           break
         fi
-        printf '%s\n' "Use usbc, hdmi, hdmi2, dp, or a number. Enter leaves this monitor alone." >/dev/tty
+        __kvm_hint "Use usbc, hdmi, hdmi2, dp, or a number. Enter leaves this monitor alone."
         saved=""
       done
     done
@@ -903,6 +922,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
     esac
   done
+  if [[ ${#assigns[@]} -eq 0 && -r /dev/tty ]]; then
+    printf '%b\n' "$(__kvm_c CHIEF_COLOR_CYAN)Setting up kvm$(__kvm_c CHIEF_NO_COLOR)" >/dev/tty
+  fi
   if [[ -n $devices ]]; then
     devices="$(printf '%s' "$devices" | tr '[:upper:]' '[:lower:]')"
     if ! __kvm_devices_ok "$devices"; then
