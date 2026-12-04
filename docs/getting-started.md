@@ -24,17 +24,17 @@ description: "Installation, setup, and first steps with Chief"
 
 ## Installation
 
-### Quick Install (Recommended)
+### One host
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 ```
 
-**That's it!** Restart your terminal and start using Chief. One machine needs nothing else.
+**That's it.** Restart your terminal.
 
-### Optional: the same setup on every host
+### The same Chief on every host
 
-When a git repo should carry your plugins, settings, and start-up profile, onboard each machine with one of these.
+This is the setup that travels. Plugins, Chief settings, and the start-up profile live in a git repo you already have. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
 **This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root.
 

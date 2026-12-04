@@ -11,9 +11,9 @@ permalink: /
 
 [![GitHub release](https://img.shields.io/badge/Download-Release%20v3.2.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
 
-Chief is a lightweight, powerful Bash library system that helps you organize your shell environment through a plugin-based architecture. Think of it as a package manager for your bash functions, aliases, and tools.
+Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
-## Quick Install
+## One host
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
@@ -21,7 +21,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 For the development version (may be unstable), use `refs/heads/dev` instead of `refs/heads/main`.
 
-**That's it!** Restart your terminal and start using Chief.
+**That's it.** Restart your terminal.
 
 ### Disconnected Installation
 
@@ -32,9 +32,9 @@ For environments without git connectivity:
 ./tools/install.sh --local
 ```
 
-### Optional: the same setup on every host
+## The same Chief on every host
 
-The install above is the whole setup for one machine. When a git repo should carry your plugins, settings, and start-up profile, onboard each machine with one of these.
+This is the setup that travels. Plugins, Chief settings, and the start-up profile live in a git repo you already have. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
 **This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root.
 
@@ -88,9 +88,9 @@ chief.plugin mytools
 
 ## Key Features
 
+- **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
 - **Vault System** - Encrypt sensitive environment variables
-- **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities
-- **Remote Plugin Sync** - Share plugins across teams via Git 
+- **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
 - **Git-Aware Prompts** - Beautiful, intelligent terminal prompts
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups

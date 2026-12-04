@@ -262,11 +262,11 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="true"
 
 ### One person, several machines
 
-One machine is the install. When you want that same setup on your other machines, a shared repo carries it:
+One command covers a single machine. The shared repo is what makes the next machine the same Chief: plugins, settings, start-up profile, and the opt-in features you enable once, such as contrib `kvm` and `ddc`.
 
-- **Personal workflows**: Your plugins and vault sync from laptop → server → development environments
-- **Consistent setup**: Same functions, aliases, and secrets everywhere you use Chief
-- **Zero reconfiguration**: Once set up, Chief works identically on all your systems
+- **Personal workflows**: Your plugins, settings, and profile sync from laptop to server to the next machine
+- **Opt-in features travel**: Turn one on in the shared settings and every host that uses the repo has it
+- **One machine can differ**: `chief.host_is` keeps a line on the host it belongs to
 
 ```bash
 # Your personal setup works the same everywhere:
@@ -314,7 +314,7 @@ chief.whereis my_function      # Find any function instantly
 
 ## Shared repo: the same Chief everywhere
 
-One machine is the install in [Getting Started](getting-started.html). This section is the option for carrying that setup in a git repo you already have: plugins, settings, start-up code, and secrets, on every host.
+One command covers a single machine ([Getting Started](getting-started.html)). This is the setup that travels: plugins, settings, start-up code, secrets, and the opt-in features you enable, on every host.
 
 ### TLDR
 
