@@ -208,6 +208,12 @@ __kvm_hint() {
   printf '%s\n' "  $1" >/dev/tty
 }
 
+__kvm_choice() {
+  local word="$1"
+  shift
+  printf '%b\n' "  $(__kvm_c CHIEF_COLOR_CYAN)${word}$(__kvm_c CHIEF_NO_COLOR); $*" >/dev/tty
+}
+
 __kvm_ask() {
   local prompt="$1" default="${2:-}" answer shown
   shown="  $(__kvm_c CHIEF_COLOR_BLUE)${prompt}$(__kvm_c CHIEF_NO_COLOR)"
@@ -248,7 +254,8 @@ __kvm_choose_devices() {
   fi
   __kvm_head "Mouse and keyboard"
   __kvm_hint "A Logitech MX mouse or keyboard can follow you to another computer."
-  __kvm_hint "mouse, keyboard, both, or none. none leaves them where they are."
+  __kvm_hint "mouse, keyboard, both, or none."
+  __kvm_choice none "leaves them where they are."
   while true; do
     if ! answer="$(__kvm_ask "Which ones move" "$previous")"; then
       __kvm_err "Stopped before the devices were chosen."
@@ -401,8 +408,8 @@ __kvm_number() {
     return 1
   fi
   __kvm_head "Monitors"
-  __kvm_hint "Yes asks, after each computer name, which input a monitor should switch to."
-  __kvm_hint "No leaves every monitor on its current input."
+  __kvm_choice Yes "asks, after each computer name, which input a monitor should switch to."
+  __kvm_choice No "leaves every monitor on its current input."
   if ! monitors="$(__kvm_ask_yes "Change monitor inputs" "yes")"; then
     __kvm_err "Stopped before the monitors were chosen."
     return 1
@@ -419,11 +426,13 @@ __kvm_number() {
   KVM_FILTER="$filter_now"
   __kvm_head "Computers"
   if [[ ${#previous[@]} -gt 0 ]]; then
-    __kvm_hint "Enter keeps the computer name in brackets. Type a different name to rename it. - removes it."
+    __kvm_choice Enter "keeps the computer name in brackets."
+    __kvm_hint "Type a different name to rename it."
+    __kvm_choice - "removes it."
   else
     __kvm_hint "Type one computer on this desk, such as laptop. That becomes the command kvm.laptop."
     __kvm_hint "This is not a monitor input. Letters and digits, starting with a letter."
-    __kvm_hint "Enter with nothing typed when every computer is listed."
+    __kvm_choice Enter "finishes the list when nothing is typed."
   fi
   for row in "${previous[@]}"; do
     while true; do
@@ -504,7 +513,8 @@ __kvm_add_interactive() {
   if [[ $monitors == yes ]]; then
     actions=""
     __kvm_hint "Inputs for ${name}. This is the port on the monitor, not another computer name."
-    __kvm_hint "usbc, hdmi, hdmi2, or dp. Enter leaves that monitor alone."
+    __kvm_hint "usbc, hdmi, hdmi2, or dp."
+    __kvm_choice Enter "leaves that monitor alone."
     for i in "${!KVM_MON_ID[@]}"; do
       mon="${KVM_MON_ID[$i]}"
       saved=""
@@ -521,7 +531,8 @@ __kvm_add_interactive() {
           actions+="${actions:+ }${mon}=${chosen#1=}"
           break
         fi
-        __kvm_hint "Use usbc, hdmi, hdmi2, dp, or a number. Enter leaves this monitor alone."
+        __kvm_hint "Use usbc, hdmi, hdmi2, dp, or a number."
+        __kvm_choice Enter "leaves this monitor alone."
         saved=""
       done
     done

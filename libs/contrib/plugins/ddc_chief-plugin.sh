@@ -833,7 +833,8 @@ __ddc_number_monitors() {
 
   local count="${#DDC_FOUND_SERIAL[@]}" word="monitors"
   [[ $count -eq 1 ]] && word="monitor"
-  printf '%s\n' "Setup detected ${count} external ${word} on this computer. DDC/CI needs to be on. A line that says no reply is not answering. Give each one a number. Enter keeps the number it already has." >/dev/tty
+  printf '%s\n' "Setup detected ${count} external ${word} on this computer. DDC/CI needs to be on. A line that says no reply is not answering. Give each one a number." >/dev/tty
+  printf '%b\n' "  $(__ddc_c CHIEF_COLOR_CYAN)Enter$(__ddc_c CHIEF_NO_COLOR); keeps the number it already has." >/dev/tty
   DDC_ASSIGN=()
   for i in "${!DDC_FOUND_SERIAL[@]}"; do
     detail="${DDC_FOUND_SERIAL[$i]}"
