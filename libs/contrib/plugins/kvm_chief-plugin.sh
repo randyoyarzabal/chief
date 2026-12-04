@@ -27,11 +27,12 @@ fi
 # CONTRIB plugin: shipped with Chief and scanned on every load, but OFF by default.
 # Turn it on with:  chief.plugin enable contrib.kvm    (off again: chief.plugin disable contrib.kvm)
 #
-# Switches a desk to one computer: the monitors through the ddc plugin, then the
-# Logitech Easy-Switch mouse and keyboard. You name each computer and choose its
-# channel. The map stays on this machine (~/.config/kvm/channels.conf). Save the
-# same map on every computer, because the channel is a slot on the device.
-# After setup, kvm.<name> and kvm.switch <name> both run that computer.
+# Switches a desk to computers you name. Setup asks which monitor inputs change,
+# and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move.
+# Nothing here assumes a particular computer or that a keyboard is present.
+# The answers stay on this machine (~/.config/kvm/channels.conf). When devices
+# move, save the same channel map on every computer. After setup, kvm.<name>
+# and kvm.switch <name> both run that computer.
 
 KVM_BIN_DIR="${HOME}/.local/bin"
 KVM_SRC_DIR="${HOME}/.local/src/mxswitch"
@@ -44,7 +45,7 @@ __kvm_ok() { printf '%b\n' "$(__kvm_c CHIEF_COLOR_GREEN)${CHIEF_SYMBOL_CHECK:-âœ
 __kvm_err() { printf '%b\n' "$(__kvm_c CHIEF_COLOR_RED)Error:$(__kvm_c CHIEF_NO_COLOR) $*" >&2; }
 
 __kvm_caveat() {
-  printf '%s\n' "Run this on the computer that has the mouse and keyboard now. That computer tells the devices to leave. The computer you are switching to cannot call them over. The target has to be awake. A Logi Bolt receiver stays available while that computer is on. A Bluetooth computer needs to be on, with Bluetooth on. If the target is asleep, the device stays on that channel until you press its Easy-Switch button. A keyboard is often asleep, so press one key if it does not leave with the mouse. Windows has no extra permission for this. Quit Logi Options+ or the Logi Bolt app if a keypress is not enough, because that app can hold the keyboard. Each device is paired on its own, so the mouse and the keyboard need the same channel numbers. This moves every Easy-Switch device connected here. macOS must allow Input Monitoring for mxswitch and for this terminal. See kvm.help."
+  printf '%s\n' "These limits apply only when setup was told to move Easy-Switch devices. Run the switch on the computer that has those devices now. That computer tells them to leave. The computer you are switching to cannot call them over. The target has to be awake. A Logi Bolt receiver stays available while that computer is on. A Bluetooth computer needs to be on, with Bluetooth on. If the target is asleep, the device stays on that channel until you press its Easy-Switch button. A keyboard is often asleep, so press one key if it does not leave with the mouse. Windows has no extra permission for this. Quit Logi Options+ or the Logi Bolt app if a keypress is not enough, because that app can hold the keyboard. Each device is paired on its own, so a mouse and a keyboard need the same channel numbers. Choosing both moves every Easy-Switch device connected here. Choosing mouse moves the preferred device, usually the mouse. Choosing keyboard moves the device whose name contains the word you gave. macOS must allow Input Monitoring for mxswitch and for this terminal. See kvm.help."
 }
 
 # WSL is a Linux shell on Windows. uname reports Linux.
@@ -82,26 +83,46 @@ __kvm_reset() {
   KVM_ORDER=()
 }
 
-# 0 when the file has at least one computer. A two-column line is an older file
-# that still needs monitor changes (actions stored as ?). "-" means devices only.
+__kvm_devices_ok() {
+  case "$1" in
+    mouse|keyboard|both|none) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# 0 when the file has at least one computer.
+# @devices is mouse, keyboard, both, or none. A missing line means both.
+# "-" as the channel means no Easy-Switch device. "-" as the changes means no monitors.
 __kvm_load() {
   __kvm_reset
+  KVM_DEVICES=""
+  KVM_FILTER=""
   [[ -f $KVM_CONFIG ]] || return 1
   local name channel actions
   while IFS=$'\t' read -r name channel actions || [[ -n ${name:-} ]]; do
     [[ -z ${name:-} || $name == \#* ]] && continue
+    if [[ $name == @devices ]]; then
+      __kvm_devices_ok "$channel" && KVM_DEVICES="$channel"
+      continue
+    fi
+    if [[ $name == @filter ]]; then
+      KVM_FILTER="$channel"
+      continue
+    fi
     __kvm_name_ok "$name" || continue
-    [[ $channel == 1 || $channel == 2 || $channel == 3 ]] || continue
-    if [[ -z ${actions+x} ]]; then
-      actions="?"
-    elif [[ -z $actions ]]; then
+    [[ $channel == 1 || $channel == 2 || $channel == 3 || $channel == "-" ]] || continue
+    if [[ -z ${actions:-} ]]; then
       actions="?"
     fi
     KVM_CHANNEL[$name]="$channel"
     KVM_ACTIONS[$name]="$actions"
     KVM_ORDER+=("$name")
   done < "$KVM_CONFIG"
-  [[ ${#KVM_ORDER[@]} -gt 0 ]]
+  [[ ${#KVM_ORDER[@]} -gt 0 ]] || return 1
+  if [[ -z ${KVM_DEVICES:-} ]]; then
+    KVM_DEVICES="both"
+  fi
+  return 0
 }
 
 __kvm_write() {
@@ -110,7 +131,11 @@ __kvm_write() {
   tmp="$(mktemp "${KVM_CONFIG}.XXXXXX")" || return 1
   {
     printf '%s\n' "# Written by kvm.setup on this machine. Re-run kvm.setup to change it."
-    printf '%s\n' "# name, channel, monitor changes. You choose these. Use the same map on every computer."
+    printf '%s\n' "# @devices is mouse, keyboard, both, or none. Then name, channel, monitor changes."
+    printf '%s\n' "@devices"$'\t'"${KVM_DEVICES}"
+    if [[ -n ${KVM_FILTER:-} ]]; then
+      printf '%s\n' "@filter"$'\t'"${KVM_FILTER}"
+    fi
     for name in "${KVM_ORDER[@]}"; do
       printf '%s\n' "${name}"$'\t'"${KVM_CHANNEL[$name]}"$'\t'"${KVM_ACTIONS[$name]}"
     done
@@ -126,8 +151,16 @@ __kvm_actions_text() {
   local spec="$1"
   case "$spec" in
     "?") printf '%s\n' "not set yet" ;;
-    "-") printf '%s\n' "mouse and keyboard only" ;;
+    "-") printf '%s\n' "monitors left alone" ;;
     *) printf '%s\n' "$spec" ;;
+  esac
+}
+
+__kvm_devices_text() {
+  case "${KVM_DEVICES:-}" in
+    keyboard) printf '%s\n' "keyboard (${KVM_FILTER:-no name})" ;;
+    mouse|both|none) printf '%s\n' "$KVM_DEVICES" ;;
+    *) printf '%s\n' "not set" ;;
   esac
 }
 
@@ -153,6 +186,18 @@ __kvm_normalize_actions() {
   printf '%s\n' "$out"
 }
 
+__kvm_saved_input() {
+  local spec="$1" mon="$2" pair
+  [[ $spec == "-" || $spec == "?" || -z $spec ]] && return 1
+  for pair in $spec; do
+    if [[ ${pair%%=*} == "$mon" ]]; then
+      printf '%s\n' "${pair#*=}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 __kvm_ask() {
   local prompt="$1" default="${2:-}" answer
   [[ -n $default ]] && prompt+=" [${default}]"
@@ -168,6 +213,74 @@ __kvm_ask() {
   printf '%s\n' "$answer"
 }
 
+__kvm_load_monitors() {
+  local i
+  KVM_MON_ID=()
+  KVM_MON_NAME=()
+  declare -F __ddc_load_config >/dev/null 2>&1 || return 1
+  __ddc_load_config || return 1
+  for i in "${!DDC_ID[@]}"; do
+    KVM_MON_ID+=("${DDC_ID[$i]}")
+    KVM_MON_NAME+=("${DDC_NAME[$i]}")
+  done
+  [[ ${#KVM_MON_ID[@]} -gt 0 ]]
+}
+
+__kvm_choose_devices() {
+  local answer previous=""
+  __kvm_load || true
+  previous="${KVM_DEVICES:-}"
+  KVM_FILTER="${KVM_FILTER:-}"
+  if [[ ! -r /dev/tty ]]; then
+    __kvm_err "No terminal. Pass --devices mouse, keyboard, both, or none."
+    return 1
+  fi
+  printf '%s\n' "There is no built-in list of computers. You name each one. Setup also asks which monitor inputs change, and whether a Logitech Easy-Switch mouse or keyboard should move. A keyboard is optional." >/dev/tty
+  while true; do
+    if ! answer="$(__kvm_ask "Easy-Switch devices to move: mouse, keyboard, both, or none" "$previous")"; then
+      __kvm_err "Stopped before the devices were chosen."
+      return 1
+    fi
+    answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
+    if __kvm_devices_ok "$answer"; then
+      KVM_DEVICES="$answer"
+      break
+    fi
+    printf '%s\n' "Type mouse, keyboard, both, or none." >/dev/tty
+    previous=""
+  done
+  if [[ $KVM_DEVICES == keyboard ]]; then
+    while true; do
+      if ! answer="$(__kvm_ask "A word from the keyboard product name, such as Keys" "${KVM_FILTER:-}")"; then
+        __kvm_err "Stopped before the keyboard was named."
+        return 1
+      fi
+      if [[ -n $answer && $answer != *$'\t'* ]]; then
+        KVM_FILTER="$answer"
+        break
+      fi
+      printf '%s\n' "Type a word that appears in the keyboard name." >/dev/tty
+    done
+  else
+    KVM_FILTER=""
+  fi
+}
+
+__kvm_ask_yes() {
+  local prompt="$1" default="${2:-}" answer
+  while true; do
+    if ! answer="$(__kvm_ask "$prompt" "$default")"; then
+      return 1
+    fi
+    answer="$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')"
+    case "$answer" in
+      y|yes) printf '%s\n' yes; return 0 ;;
+      n|no) printf '%s\n' no; return 0 ;;
+      *) printf '%s\n' "Type yes or no." >/dev/tty ;;
+    esac
+  done
+}
+
 __kvm_define_hosts() {
   local name old
   for old in ${KVM_DEFINED:-}; do
@@ -181,23 +294,63 @@ __kvm_define_hosts() {
   done
 }
 
+__kvm_store_host() {
+  local name="$1" channel="$2" actions="$3"
+  if [[ ${KVM_DEVICES} == none ]]; then
+    [[ $channel == "-" ]] || {
+      __kvm_err "${name} has no Easy-Switch channel. Use ${name}=-:changes, or - when no monitor changes."
+      return 1
+    }
+  else
+    [[ $channel == 1 || $channel == 2 || $channel == 3 ]] || {
+      __kvm_err "Channel for ${name} is a number from 1 to 3."
+      return 1
+    }
+    if [[ -n ${used[$channel]:-} ]]; then
+      __kvm_err "Channel ${channel} is used more than once."
+      return 1
+    fi
+    used[$channel]="$name"
+  fi
+  if [[ ${KVM_DEVICES} == none && $actions == "-" ]]; then
+    __kvm_err "${name} changes no monitors and moves no devices."
+    return 1
+  fi
+  KVM_CHANNEL[$name]="$channel"
+  KVM_ACTIONS[$name]="$actions"
+  KVM_ORDER+=("$name")
+}
+
 __kvm_number() {
   local -a previous=()
   local -A used=()
   local -A prev_channel=()
   local -A prev_actions=()
-  local name channel actions token rest row def_ch def_act
+  local name channel actions token rest row def_ch def_act monitors i mon input saved chosen
+  local devices_now="${KVM_DEVICES:-}" filter_now="${KVM_FILTER:-}"
   __kvm_load || true
   previous=("${KVM_ORDER[@]}")
   for name in "${previous[@]}"; do
     prev_channel[$name]="${KVM_CHANNEL[$name]}"
     prev_actions[$name]="${KVM_ACTIONS[$name]}"
   done
+  KVM_DEVICES="$devices_now"
+  KVM_FILTER="$filter_now"
+  if ! __kvm_devices_ok "${KVM_DEVICES:-}"; then
+    __kvm_err "Say which devices to move: --devices mouse, keyboard, both, or none."
+    return 1
+  fi
+  if [[ ${KVM_DEVICES} == keyboard && -z ${KVM_FILTER:-} ]]; then
+    __kvm_err "A keyboard needs a word from its product name: --name Keys"
+    return 1
+  fi
   if [[ $# -gt 0 ]]; then
     __kvm_reset
+    KVM_DEVICES="$devices_now"
+    KVM_FILTER="$filter_now"
     for token in "$@"; do
-      if [[ ! $token =~ ^([a-z][a-z0-9]*)=([123]):(.*)$ ]]; then
-        __kvm_err "Bad assignment '${token}'. Use name=channel:changes, for example laptop=1:1=usbc,2=usbc. A channel is 1, 2, or 3. Use name=channel:- to move only the mouse and keyboard."
+      if [[ ! $token =~ ^([a-z][a-z0-9]*)=(-|[123]):(.*)$ ]]; then
+        __kvm_err "Bad assignment '${token}'. Use name=channel:changes, for example laptop=1:1=usbc,2=hdmi. With --devices none, use laptop=-:1=usbc. Use - after the colon when monitors stay put."
         return 1
       fi
       name="${BASH_REMATCH[1]}"
@@ -211,76 +364,46 @@ __kvm_number() {
         __kvm_err "${name} is assigned more than once."
         return 1
       fi
-      if [[ -n ${used[$channel]:-} ]]; then
-        __kvm_err "Channel ${channel} is used more than once."
-        return 1
-      fi
       if ! actions="$(__kvm_normalize_actions "$rest")"; then
-        __kvm_err "Monitor changes for ${name} should look like 1=usbc,2=hdmi, or - for the mouse and keyboard only."
+        __kvm_err "Monitor changes for ${name} should look like 1=usbc,2=hdmi, or - when the monitors stay put."
         return 1
       fi
-      KVM_CHANNEL[$name]="$channel"
-      KVM_ACTIONS[$name]="$actions"
-      KVM_ORDER+=("$name")
-      used[$channel]="$name"
+      __kvm_store_host "$name" "$channel" "$actions" || return 1
     done
+    [[ ${#KVM_ORDER[@]} -gt 0 ]] || {
+      __kvm_err "No computers given."
+      return 1
+    }
     __kvm_write || return 1
     __kvm_define_hosts
     return 0
   fi
   if [[ ! -r /dev/tty ]]; then
-    __kvm_err "No computers given, and this is not a terminal. Pass them: kvm.setup laptop=1:1=usbc,2=usbc desktop=2:1=hdmi"
+    __kvm_err "No computers given, and this is not a terminal. Pass them: kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp"
     return 1
   fi
+  if ! monitors="$(__kvm_ask_yes "Switch monitor inputs" "yes")"; then
+    __kvm_err "Stopped before the monitors were chosen."
+    return 1
+  fi
+  if [[ $monitors == yes ]]; then
+    if ! __kvm_load_monitors; then
+      __kvm_err "No monitors are numbered yet. Turn on ddc with chief.plugin enable contrib.ddc, run ddc.setup, then kvm.setup again."
+      return 1
+    fi
+    printf '%s\n' "For each computer, each numbered monitor asks for an input. usbc, hdmi, hdmi2, dp, or a number. Enter leaves that monitor alone." >/dev/tty
+  fi
   __kvm_reset
-  printf '%s\n' "Name each computer. The name becomes kvm.<name>. Use letters and digits, and start with a letter. The channel is a number from 1 to 3. Enter keeps a value this machine already has. Type - as the name to drop a saved computer. An empty name finishes the list. Save the same map on every computer." >/dev/tty
+  KVM_DEVICES="$devices_now"
+  KVM_FILTER="$filter_now"
+  printf '%s\n' "Name each computer. The name becomes kvm.<name>. Letters and digits, starting with a letter. An empty name finishes the list." >/dev/tty
   for row in "${previous[@]}"; do
     if ! name="$(__kvm_ask "Name" "$row")"; then
       __kvm_err "Stopped before the list was saved."
       return 1
     fi
     [[ $name == "-" ]] && continue
-    if ! __kvm_name_ok "$name"; then
-      __kvm_err "Name '${name}' must start with a letter and use only letters and digits, and it cannot be help, setup, status, or switch."
-      return 1
-    fi
-    if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
-      __kvm_err "${name} is already in this list."
-      return 1
-    fi
-    def_ch="${prev_channel[$row]}"
-    def_act="${prev_actions[$row]}"
-    [[ $def_act == "?" ]] && def_act=""
-    while true; do
-      if ! channel="$(__kvm_ask "Channel for ${name}, a number from 1 to 3" "$def_ch")"; then
-        __kvm_err "Stopped before the list was saved."
-        return 1
-      fi
-      if [[ $channel == 1 || $channel == 2 || $channel == 3 ]]; then
-        if [[ -n ${used[$channel]:-} ]]; then
-          printf '%s\n' "${channel} is already ${used[$channel]}. Pick another channel." >/dev/tty
-          def_ch=""
-          continue
-        fi
-        break
-      fi
-      printf '%s\n' "Enter a number from 1 to 3." >/dev/tty
-    done
-    while true; do
-      if ! actions="$(__kvm_ask "Monitor changes for ${name}. Type monitor=input separated by spaces, for example 1=usbc 2=hdmi. Use - for the mouse and keyboard only" "$def_act")"; then
-        __kvm_err "Stopped before the list was saved."
-        return 1
-      fi
-      if actions="$(__kvm_normalize_actions "$actions")"; then
-        break
-      fi
-      printf '%s\n' "Use monitor=input separated by spaces, or - for the mouse and keyboard only." >/dev/tty
-      def_act=""
-    done
-    KVM_CHANNEL[$name]="$channel"
-    KVM_ACTIONS[$name]="$actions"
-    KVM_ORDER+=("$name")
-    used[$channel]="$name"
+    __kvm_add_interactive "$name" "${prev_channel[$row]:-}" "${prev_actions[$row]:-}" "$monitors" || return 1
   done
   while true; do
     if ! name="$(__kvm_ask "Name, or Enter to finish" "")"; then
@@ -296,34 +419,7 @@ __kvm_number() {
       printf '%s\n' "${name} is already in this list." >/dev/tty
       continue
     fi
-    while true; do
-      if ! channel="$(__kvm_ask "Channel for ${name}, a number from 1 to 3" "")"; then
-        __kvm_err "Stopped before the list was saved."
-        return 1
-      fi
-      if [[ $channel == 1 || $channel == 2 || $channel == 3 ]]; then
-        if [[ -n ${used[$channel]:-} ]]; then
-          printf '%s\n' "${channel} is already ${used[$channel]}. Pick another channel." >/dev/tty
-          continue
-        fi
-        break
-      fi
-      printf '%s\n' "Enter a number from 1 to 3." >/dev/tty
-    done
-    while true; do
-      if ! actions="$(__kvm_ask "Monitor changes for ${name}. Type monitor=input separated by spaces, for example 1=usbc 2=hdmi. Use - for the mouse and keyboard only" "")"; then
-        __kvm_err "Stopped before the list was saved."
-        return 1
-      fi
-      if actions="$(__kvm_normalize_actions "$actions")"; then
-        break
-      fi
-      printf '%s\n' "Use monitor=input separated by spaces, or - for the mouse and keyboard only." >/dev/tty
-    done
-    KVM_CHANNEL[$name]="$channel"
-    KVM_ACTIONS[$name]="$actions"
-    KVM_ORDER+=("$name")
-    used[$channel]="$name"
+    __kvm_add_interactive "$name" "" "" "$monitors" || return 1
   done
   if [[ ${#KVM_ORDER[@]} -eq 0 ]]; then
     __kvm_err "No computers saved. Run kvm.setup again."
@@ -331,6 +427,66 @@ __kvm_number() {
   fi
   __kvm_write || return 1
   __kvm_define_hosts
+}
+
+__kvm_add_interactive() {
+  local name="$1" def_ch="$2" def_act="$3" monitors="$4"
+  local channel actions input saved i mon chosen=""
+  if ! __kvm_name_ok "$name"; then
+    __kvm_err "Name '${name}' must start with a letter and use only letters and digits, and it cannot be help, setup, status, or switch."
+    return 1
+  fi
+  if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
+    __kvm_err "${name} is already in this list."
+    return 1
+  fi
+  if [[ ${KVM_DEVICES} == none ]]; then
+    channel="-"
+  else
+    [[ $def_ch == "-" ]] && def_ch=""
+    while true; do
+      if ! channel="$(__kvm_ask "Channel for ${name}, a number from 1 to 3" "$def_ch")"; then
+        __kvm_err "Stopped before the list was saved."
+        return 1
+      fi
+      if [[ $channel == 1 || $channel == 2 || $channel == 3 ]]; then
+        if [[ -n ${used[$channel]:-} ]]; then
+          printf '%s\n' "${channel} is already ${used[$channel]}. Pick another channel." >/dev/tty
+          def_ch=""
+          continue
+        fi
+        break
+      fi
+      printf '%s\n' "Enter a number from 1 to 3." >/dev/tty
+    done
+  fi
+  if [[ $monitors == yes ]]; then
+    actions=""
+    for i in "${!KVM_MON_ID[@]}"; do
+      mon="${KVM_MON_ID[$i]}"
+      saved=""
+      saved="$(__kvm_saved_input "$def_act" "$mon" 2>/dev/null || true)"
+      while true; do
+        if ! input="$(__kvm_ask "Input for monitor ${mon} ${KVM_MON_NAME[$i]} on ${name}. Enter leaves it alone" "$saved")"; then
+          __kvm_err "Stopped before the list was saved."
+          return 1
+        fi
+        if [[ -z $input || $input == "-" ]]; then
+          break
+        fi
+        if chosen="$(__kvm_normalize_actions "1=${input}")"; then
+          actions+="${actions:+ }${mon}=${chosen#1=}"
+          break
+        fi
+        printf '%s\n' "Use usbc, hdmi, hdmi2, dp, or a number. Enter leaves this monitor alone." >/dev/tty
+        saved=""
+      done
+    done
+    [[ -n $actions ]] || actions="-"
+  else
+    actions="-"
+  fi
+  __kvm_store_host "$name" "$channel" "$actions"
 }
 
 __kvm_ps1() {
@@ -425,6 +581,22 @@ __kvm_tool_ready() {
 
 __kvm_switch_mx() {
   local channel="$1" ps1 out rc bin
+  local -a args=()
+  case "${KVM_DEVICES:-}" in
+    none) return 0 ;;
+    both) ;;
+    mouse) ;;
+    keyboard)
+      [[ -n ${KVM_FILTER:-} ]] || {
+        __kvm_err "No keyboard name saved. Run kvm.setup"
+        return 1
+      }
+      ;;
+    *)
+      __kvm_err "No devices saved. Run kvm.setup"
+      return 1
+      ;;
+  esac
   case "$(__kvm_platform)" in
     mac|linux)
       bin="$KVM_BIN_DIR/mxswitch"
@@ -432,7 +604,12 @@ __kvm_switch_mx() {
         __kvm_err "mxswitch is not installed. Run kvm.setup"
         return 1
       }
-      out="$("$bin" --all "$channel" 2>&1)"
+      case "$KVM_DEVICES" in
+        both) args=(--all "$channel") ;;
+        mouse) args=("$channel") ;;
+        keyboard) args=(--name "$KVM_FILTER" "$channel") ;;
+      esac
+      out="$("$bin" "${args[@]}" 2>&1)"
       rc=$?
       ;;
     wsl|windows)
@@ -455,7 +632,13 @@ __kvm_switch_mx() {
       if [[ $(__kvm_platform) == wsl ]]; then
         ps1="$(wslpath -w "$ps1")" || return 1
       fi
-      out="$("$bin" -NoProfile -ExecutionPolicy Bypass -File "$ps1" -All -Channel "$channel" 2>&1)"
+      args=(-NoProfile -ExecutionPolicy Bypass -File "$ps1")
+      case "$KVM_DEVICES" in
+        both) args+=(-All -Channel "$channel") ;;
+        mouse) args+=(-Channel "$channel") ;;
+        keyboard) args+=(-Name "$KVM_FILTER" -Channel "$channel") ;;
+      esac
+      out="$("$bin" "${args[@]}" 2>&1)"
       rc=$?
       ;;
     *)
@@ -483,11 +666,12 @@ __kvm_monitor_here() {
   __ddc_find "$mon"
 }
 
-# Switch the saved monitors, then move every Easy-Switch device to this computer's channel.
-# A monitor this computer has not numbered is left alone. The devices still move.
+# Monitors first, when this computer has any. Then the devices setup was told to move.
+# A monitor this computer has not numbered is left alone.
 __kvm_go() {
-  local name="$1" rc=0 spec pair mon input
+  local name="$1" rc=0 spec pair mon input channel
   spec="${KVM_ACTIONS[$name]:-}"
+  channel="${KVM_CHANNEL[$name]:-}"
   if [[ -z $spec || $spec == "?" ]]; then
     __kvm_err "No monitor changes saved for ${name}. Run kvm.setup"
     return 1
@@ -503,23 +687,35 @@ __kvm_go() {
       fi
       ddc.input "$mon" "$input" || rc=1
     done
+  elif [[ ${KVM_DEVICES:-} == none ]]; then
+    __kvm_err "${name} changes no monitors and moves no devices. Run kvm.setup"
+    return 1
   fi
-  if [[ -z ${KVM_CHANNEL[$name]:-} ]]; then
+  if [[ ${KVM_DEVICES:-} == none ]]; then
+    return "$rc"
+  fi
+  if [[ $channel != 1 && $channel != 2 && $channel != 3 ]]; then
     __kvm_err "No channel saved for ${name}. Run kvm.setup"
     return 1
   fi
-  __kvm_switch_mx "${KVM_CHANNEL[$name]}" || rc=1
+  __kvm_switch_mx "$channel" || rc=1
   return "$rc"
 }
 
 __kvm_command_help() {
-  local name="$1" spec channel
+  local name="$1" spec channel move
   channel="${KVM_CHANNEL[$name]:-}"
   spec="$(__kvm_actions_text "${KVM_ACTIONS[$name]:-?}")"
+  if [[ ${KVM_DEVICES:-} == none ]]; then
+    move="No Easy-Switch devices move."
+    channel="none"
+  else
+    move="Easy-Switch devices: $(__kvm_devices_text). Channel ${channel:-not set}."
+  fi
   echo -e "${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} kvm.${name}
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Switch the desk to ${name}. Channel ${channel:-not set}. Monitor changes: ${spec}. A monitor this computer has not numbered is left alone, and the Easy-Switch devices still move. $(__kvm_caveat)
+Switch the desk to ${name}. Monitor changes: ${spec}. ${move} A monitor this computer has not numbered is left alone. $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -558,7 +754,7 @@ function kvm.help() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [command]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-List the kvm commands, or show one command's usage. kvm.help setup prints the same text as kvm.setup -?. Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup. Setup installs mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) and then you name each computer, give it an Easy-Switch channel from 1 to 3, and say which monitors change. You choose the names and the channels. Save the same map on every computer, because the channel is a slot on the device. The command for a computer is kvm.<name>, and kvm.switch <name> does the same thing. Tested on an Apple Silicon Mac and on WSL. WSL is a Linux shell on Windows. Native Linux copies the mxswitch script and has not been tested. The file still loads on those hosts.
+List the kvm commands, or show one command's usage. kvm.help setup prints the same text as kvm.setup -?. Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup. Setup asks you to name each computer. It asks whether to switch monitor inputs, and whether to move a Logitech Easy-Switch mouse, keyboard, both, or neither. There is no built-in list of computers, and a keyboard is not assumed. When devices move, you give each computer an Easy-Switch channel from 1 to 3 and save the same map on every computer, because the channel is a slot on the device. The command for a computer is kvm.<name>, and kvm.switch <name> does the same thing. mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) is installed only when a mouse or keyboard moves. Tested on an Apple Silicon Mac and on WSL. WSL is a Linux shell on Windows. Native Linux copies the mxswitch script and has not been tested. The file still loads on those hosts.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
@@ -570,30 +766,34 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
-  mxswitch        macOS, Windows, and WSL. https://github.com/marcocosta97/mxswitch by marcocosta97. kvm.setup installs it.
-  ddc.input       The ddc contrib plugin, when a computer changes monitors. chief.plugin enable contrib.ddc
+  mxswitch        Only when a mouse or keyboard moves. macOS, Windows, and WSL. https://github.com/marcocosta97/mxswitch by marcocosta97. kvm.setup installs it.
+  ddc.input       The ddc contrib plugin, when a computer changes monitors. chief.plugin enable contrib.ddc, then ddc.setup.
   clang           macOS, to build mxswitch. xcode-select --install
-  PowerShell      Windows and WSL. Setup stores mxswitch.ps1 in the Windows user profile, which WSL runs.
-  Input Monitoring  macOS. System Settings, Privacy & Security. Allow mxswitch and this terminal.
+  PowerShell      Windows and WSL, when a device moves. Setup stores mxswitch.ps1 in the Windows user profile, which WSL runs.
+  Input Monitoring  macOS, when a device moves. System Settings, Privacy & Security. Allow mxswitch and this terminal.
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
-  kvm.setup       Install mxswitch, then you name each computer and its channel
-  kvm.status      Show the channel and monitor changes saved for each computer
+  kvm.setup       Ask for computers, monitor inputs, and which devices move
+  kvm.status      Show the saved devices, channels, and monitor changes
   kvm.switch      Switch to one computer you named
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.help
   kvm.setup
-  kvm.setup laptop=1:1=usbc,2=usbc desktop=2:1=hdmi
+  kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp
+  kvm.setup --devices none laptop=-:1=usbc
   kvm.switch laptop
 "
-  local arg="${1:-}" listed
+  local arg="${1:-}" listed channel
   if [[ -z $arg || $arg == "-?" || $arg == "--help" ]]; then
     echo -e "${USAGE}"
     if __kvm_load; then
+      echo -e "${CHIEF_COLOR_GREEN}Saved on this machine:${CHIEF_NO_COLOR} $(__kvm_devices_text)"
       echo -e "${CHIEF_COLOR_GREEN}Computers:${CHIEF_NO_COLOR}"
       for listed in "${KVM_ORDER[@]}"; do
-        printf '  kvm.%-12s channel %s, %s\n' "${listed}" "${KVM_CHANNEL[$listed]}" "$(__kvm_actions_text "${KVM_ACTIONS[$listed]}")"
+        channel="${KVM_CHANNEL[$listed]}"
+        [[ $channel == "-" ]] && channel="none"
+        printf '  kvm.%-12s channel %s, %s\n' "${listed}" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$listed]}")"
       done
     fi
     return 0
@@ -614,37 +814,61 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 }
 
 function kvm.setup() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [name=channel:changes]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--devices mouse|keyboard|both|none] [--name word] [name=channel:changes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Install mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT), then ask you to name each computer. The channel is 1, 2, or 3. You type each one. Enter keeps a value already saved for that computer. Monitor changes look like 1=usbc 2=hdmi. A monitor this computer has not numbered is left alone later, when you switch. Use - when that computer should move only the mouse and keyboard. With no terminal, pass name=channel:changes for every computer. The map is saved on this machine. Save the same map on the other computers. Safe to run again. On a Mac, setup opens Input Monitoring if this binary is not allowed yet. Native Linux copies the script and has not been tested. See kvm.help.
+Ask which computers this desk switches to, which monitor inputs change for each, and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move. You choose the names. Nothing is assumed. With a terminal and no arguments, the questions are asked one at a time. Enter leaves a monitor alone. A channel is a number from 1 to 3, and only when a device moves. Save the same channel map on every computer. With no terminal, pass --devices and one name=channel:changes for every computer. --devices none uses a channel of -. --devices keyboard also needs --name, a word from the keyboard product name. mxswitch (https://github.com/marcocosta97/mxswitch, by marcocosta97, MIT) is installed only when a mouse or keyboard moves. Safe to run again. On a Mac, that install opens Input Monitoring if this binary is not allowed yet. Native Linux copies the script and has not been tested. See kvm.help.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  name=channel:changes    A name, then =, then 1, 2, or 3, then :, then monitor=input pairs separated by commas, or -.
+  name=channel:changes    A name, then =, then 1, 2, 3, or - , then :, then monitor=input pairs separated by commas, or - when the monitors stay put.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --devices KIND  mouse, keyboard, both, or none
+  --name WORD     A word in the keyboard product name. Required with --devices keyboard
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.setup
-  kvm.setup laptop=1:1=usbc,2=usbc desktop=2:1=hdmi
+  kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp
+  kvm.setup --devices none laptop=-:1=usbc
+  kvm.setup --devices keyboard --name Keys laptop=1:1=hdmi
 "
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
     echo -e "${USAGE}"
     return 0
   fi
-  local arg phrase name
+  local arg phrase name devices="" filter=""
   local -a assigns=()
-  for arg in "$@"; do
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
     case "$arg" in
       '-?'|--help)
         echo -e "${USAGE}"
         return 0
         ;;
-      *=*) assigns+=("$arg") ;;
+      --devices)
+        devices="${2:-}"
+        shift 2 || true
+        ;;
+      --devices=*)
+        devices="${arg#--devices=}"
+        shift
+        ;;
+      --name)
+        filter="${2:-}"
+        shift 2 || true
+        ;;
+      --name=*)
+        filter="${arg#--name=}"
+        shift
+        ;;
+      *=*)
+        assigns+=("$arg")
+        shift
+        ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2
         echo -e "${USAGE}"
@@ -652,10 +876,28 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
     esac
   done
-  if __kvm_tool_ready; then
-    __kvm_ok "mxswitch already installed"
+  if [[ -n $devices ]]; then
+    devices="$(printf '%s' "$devices" | tr '[:upper:]' '[:lower:]')"
+    if ! __kvm_devices_ok "$devices"; then
+      __kvm_err "--devices is mouse, keyboard, both, or none."
+      return 1
+    fi
+    KVM_DEVICES="$devices"
+    KVM_FILTER="$filter"
+  elif [[ ${#assigns[@]} -gt 0 ]]; then
+    __kvm_err "Pass --devices mouse, keyboard, both, or none."
+    return 1
   else
-    if __kvm_install; then
+    __kvm_choose_devices || return 1
+  fi
+  if [[ ${KVM_DEVICES} == keyboard && -z ${KVM_FILTER:-} ]]; then
+    __kvm_err "A keyboard needs --name, a word from its product name."
+    return 1
+  fi
+  if [[ ${KVM_DEVICES} != none ]]; then
+    if __kvm_tool_ready; then
+      __kvm_ok "mxswitch already installed"
+    elif __kvm_install; then
       __kvm_ok "installed mxswitch"
     else
       __kvm_err "mxswitch was not installed. (see kvm.help)"
@@ -663,9 +905,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
   fi
   __kvm_number "${assigns[@]}" || return 1
-  phrase=""
+  phrase="$(__kvm_devices_text)"
   for name in "${KVM_ORDER[@]}"; do
-    phrase+="${phrase:+, }${name} ${KVM_CHANNEL[$name]}"
+    phrase+="; ${name} ${KVM_CHANNEL[$name]}"
   done
   __kvm_ok "$phrase"
 }
@@ -674,7 +916,7 @@ function kvm.status() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Show the Easy-Switch channel and the monitor changes saved for each computer you named. This does not switch anything. Run kvm.setup to change them.
+Show the devices, channels, and monitor changes saved for each computer you named. This does not switch anything. Run kvm.setup to change them.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -695,9 +937,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     __kvm_err "No computers saved on this machine. Run kvm.setup"
     return 1
   fi
-  local name
+  local name channel
+  printf '%s\n' "devices: $(__kvm_devices_text)"
   for name in "${KVM_ORDER[@]}"; do
-    printf '%s  channel %s  %s\n' "$name" "${KVM_CHANNEL[$name]}" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")"
+    channel="${KVM_CHANNEL[$name]}"
+    [[ $channel == "-" ]] && channel="none"
+    printf '%s  channel %s  %s\n' "$name" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")"
   done
 }
 
@@ -705,7 +950,7 @@ function kvm.switch() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <name>
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Switch the desk to a computer you named in kvm.setup. The monitors change first. A monitor this computer has not numbered is left alone. Then every Easy-Switch device on this computer moves to that computer's channel. kvm.<name> does the same thing. $(__kvm_caveat)
+Switch the desk to a computer you named in kvm.setup. The monitors change first. A monitor this computer has not numbered is left alone. Then the mouse, keyboard, both, or neither moves, whichever setup saved. kvm.<name> does the same thing. $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   name            A computer from kvm.setup.

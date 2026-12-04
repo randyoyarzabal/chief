@@ -233,11 +233,11 @@ Apple Silicon uses m1ddc. WSL, a Linux shell on Windows, uses winddcutil. Native
 
 ### Desk switch `kvm` (contrib, off by default)
 
-Enable with `chief.plugin enable contrib.kvm`. You name each computer, pick an Easy-Switch channel from 1 to 3, and say which monitors change. Enable `contrib.ddc` as well when a computer changes monitors.
+Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each computer, which monitor inputs change, and whether an Easy-Switch mouse, keyboard, both, or neither should move. Enable `contrib.ddc` and run `ddc.setup` first when monitors change.
 
-- `kvm.setup` - Install mxswitch, then save your names and channels
+- `kvm.setup` - Ask for computers, inputs, and devices, then save that on this machine
 - `kvm.status` - Show the saved map. It does not switch anything
-- `kvm.switch <name>` - Monitors first, then the mouse and keyboard. `kvm.<name>` does the same thing
+- `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing
 - `kvm.help` - Commands, the mxswitch credit, and the limits of a switch
 
 ### Python Plugin (4 functions)
