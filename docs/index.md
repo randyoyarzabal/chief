@@ -23,16 +23,6 @@ For the development version (may be unstable), use `refs/heads/dev` instead of `
 
 **That's it!** Restart your terminal and start using Chief.
 
-**Already have a shared plugins repo** (your plugins, settings, profile and secrets)? Install and adopt it in one step, even when the plugins live deep inside the repo:
-
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo ssh://git@git.example.com:2222/team/common.git \
-  --repo-path path/to/plugins
-```
-
-Add `--user <name>` for a team repo (one with `users/` folders). On a host that already has Chief: `chief.plugins-repo <git-url> --path <folder>`. See [Portable Setup](#quick-start-portable-setup) below. (`--repo` is new in v3.2.1; until that's released, use the `dev` install URL as above.)
-
 ### Disconnected Installation
 
 For environments without git connectivity:
@@ -42,54 +32,43 @@ For environments without git connectivity:
 ./tools/install.sh --local
 ```
 
-## Quick Start: Portable Setup
+### Optional: the same setup on every host
 
-**Real-world example**: keep your plugins, settings, start-up profile and encrypted secrets in one git repo, and get the same Chief on every host: laptop, servers, CI.
+The install above is the whole setup for one machine. When a git repo should carry your plugins, settings, and start-up profile, onboard each machine with one of these.
 
-### New host: one command
+**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root.
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git \
-  --repo-path bash/plugins        # where the plugins live in the repo; leave out for the repo root
+  --repo-path bash/plugins
 ```
 
-This installs Chief, clones the repo, points the new config at it and reports what it found. Open a new terminal and it's all there. Other options: `--repo-branch <b>`, `--repo-dir <clone-dir>` (default `~/chief_plugins`), and `--user <name>` for a team repo (below). `--repo` is new in v3.2.1; until that's released, use the `dev` install URL as above.
-
-### Host that already has Chief
+**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
 chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
-### Then, once per host (optional)
+A plugins folder that is not already a clone of that repo is moved to `<dir>_backup_<timestamp>` first. Running it again with the same repo, path, and user reports **Already using …** and changes nothing.
+
+**Once, if the repo has no shared files yet** (on a host that already uses it):
 
 ```bash
-chief.secrets_password-save       # save the secrets password once, so new shells don't prompt
-chief.config-set secrets_load true  # load every secrets file that exists in each new terminal
+chief.shared-profile      # start-up code for every host; offers to commit and push
+chief.config --shared     # Chief settings for every host; offers to commit and push
 ```
 
-### What goes in the repo
+Open a new terminal. A team repo (its plugins folder has a `users/` folder) adds `--user <name>` to either command, the same name on every host. One person, one repo, skips `--user`. (`--repo` is new in v3.2.1; until that release, the install line uses the dev branch.)
 
 | In the plugins folder | What it is |
 |---|---|
-| `*_chief-plugin.sh` | your plugins (functions, aliases) |
-| `.chief_shared-config.sh` | Chief settings for every host (`chief.config --shared`) |
-| `.chief_shared-profile.sh` | start-up code, like a shared `~/.bash_profile` (`chief.shared-profile`) |
-| `.chief_shared-secrets` | encrypted secrets (`chief.secrets_file-edit --shared`) |
+| `*_chief-plugin.sh` | your plugins |
+| `.chief_shared-config.sh` | Chief settings for every host |
+| `.chief_shared-profile.sh` | start-up code, a shared `~/.bash_profile` |
+| `.chief_shared-secrets` | encrypted secrets, when you want them (`chief.secrets_file-edit --shared`) |
 
-Host- or login-specific lines go inside those files with `chief.host_is`, for example `if chief.host_is my-laptop; then ...; fi` or `if chief.host_is 'deploy@*'; then ...; fi`; negate with `!`: `if ! chief.host_is my-laptop; then ...; fi`.
-
-**Sharing the repo with a team?** Each person gets a `users/<name>/` folder for their own settings, profile and secrets (the `--personal` commands create it), and sets `CHIEF_CFG_USER` to that name on each host they use (`--user <name>` when onboarding). A repo only you use doesn't need either.
-
-See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere) for the details, and [Secrets and Vault Configuration](configuration.html#secrets-and-vault-configuration) for secrets.
-
-### Result
-
-- ✓ **Same plugins everywhere**: Functions, aliases, and tools sync across laptop, server, CI/CD
-- ✓ **Encrypted secrets**: Secrets files travel with your setup (shared + personal)
-- ✓ **Zero reconfiguration**: New systems work identically after this setup
-- ✓ **Version controlled**: Track changes to your shell environment
+A line that should differ on one machine goes in `if chief.host_is my-laptop; then ...; fi`. The rest is in [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ## 30-Second Demo
 

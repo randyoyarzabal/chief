@@ -355,6 +355,8 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 > **Note:** This installation only affects your Bash environment. Your current shell (Zsh, Fish, etc.) and any custom configurations remain completely untouched.
 
+To carry a git repo's plugins, settings, and start-up profile: a host with no Chief uses `install.sh --repo <url> --repo-path <folder>`. A host that already has Chief uses `chief.plugins-repo <url> --path <folder>`. Create the shared files once with `chief.shared-profile` and `chief.config --shared`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+
 ### Method 2: Manual Install
 
 ```bash

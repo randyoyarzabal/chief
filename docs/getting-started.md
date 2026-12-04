@@ -30,28 +30,41 @@ description: "Installation, setup, and first steps with Chief"
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 ```
 
-**That's it!** Restart your terminal and start using Chief.
+**That's it!** Restart your terminal and start using Chief. One machine needs nothing else.
 
-### New host? Adopt your shared repo in the same step
+### Optional: the same setup on every host
 
-If you keep a shared plugins repo (plugins, settings, start-up profile and secrets), point the installer at it. It installs Chief, clones the repo, writes a config that uses it, and (in a team repo) sets your Chief identity, so the new host matches your others from the first terminal:
+When a git repo should carry your plugins, settings, and start-up profile, onboard each machine with one of these.
+
+**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root.
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo ssh://git@git.example.com:2222/team/common.git \
-  --repo-path path/to/plugins
+  --repo git@github.com:yourusername/my-plugins.git \
+  --repo-path bash/plugins
 ```
 
-For a team repo, add `--user alice`.
+**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
+
+```bash
+chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+```
+
+**Once, if the repo has no shared files yet** (on a host that already uses it):
+
+```bash
+chief.shared-profile      # start-up code for every host; offers to commit and push
+chief.config --shared     # Chief settings for every host; offers to commit and push
+```
 
 | Option | Meaning |
 |--------|---------|
-| `--repo URL` | Your shared plugins repo |
+| `--repo URL` | Your git repo |
 | `--repo-path DIR` | The folder inside the repo that holds the plugins and shared files (it can be deep; default: the repo root) |
-| `--user NAME` | Your Chief identity, the same on every host even when your login differs. Needed when the repo is a team repo (its plugins folder has a `users/` folder); asked for when there's a terminal |
+| `--user NAME` | Your Chief identity, the same on every host even when your login differs. For a team repo (its plugins folder has a `users/` folder). A repo only you use skips this |
 | `--repo-branch B` / `--repo-dir DIR` | Branch to use / where to clone it (default `~/chief_plugins`) |
 
-Chief is already installed? Run `chief.plugins-repo <git-url> --path <folder> [--user <name>]` instead. Then open a new terminal, and save your secrets passwords on this host once with `chief.secrets_password-save`. More in [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere). (`--repo` is new in v3.2.1; until that's released, use the `dev` install URL as above.)
+Open a new terminal. A team repo adds `--user <name>` to either command, the same name on every host. More in [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere). (`--repo` is new in v3.2.1; until that release, the install line uses the dev branch.)
 
 ### Alternative Installation Methods
 

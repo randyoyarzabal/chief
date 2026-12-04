@@ -260,9 +260,9 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="true"
 
 ## Multi-System Setup
 
-### Primary Use Case: Single User, Multiple Systems
+### One person, several machines
 
-Chief is primarily designed as a **single-user system** that follows you across multiple environments:
+One machine is the install. When you want that same setup on your other machines, a shared repo carries it:
 
 - **Personal workflows**: Your plugins and vault sync from laptop → server → development environments
 - **Consistent setup**: Same functions, aliases, and secrets everywhere you use Chief
@@ -279,18 +279,18 @@ Chief is primarily designed as a **single-user system** that follows you across 
 
 **Real-world example**: Set up Chief with remote plugins and vault that follows you across all systems.
 
-#### One-Time Setup (any new system)
+#### Onboard a host
 
 ```bash
-# New host: install Chief and adopt your repo in one step (see Getting Started)
+# This host has no Chief
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo git@github.com:yourusername/my-plugins.git --repo-path bash/plugins --user you
+  --repo git@github.com:yourusername/my-plugins.git --repo-path bash/plugins
 
-# Chief already installed: the same, from inside Chief
-chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins --user you
+# This host already has Chief (switches it onto the shared settings and profile)
+chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
-Either one clones the repo, points this host's config at it (`CHIEF_CFG_PLUGINS_TYPE=remote` and the `CHIEF_CFG_PLUGINS_*` settings), and sets `CHIEF_CFG_USER`. Your shared settings, profile and secrets then apply from the next terminal. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
+Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.shared-profile` and `chief.config --shared` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
 
 For detailed secrets and vault setup, see: [Secrets and Vault Configuration](configuration.html#secrets-and-vault-configuration)
 
@@ -314,7 +314,27 @@ chief.whereis my_function      # Find any function instantly
 
 ## Shared repo: the same Chief everywhere
 
-Point every host (and every account) at one shared plugins repo, and you get the same environment everywhere: plugins, settings, start-up code and secrets, for you and for your team.
+One machine is the install in [Getting Started](getting-started.html). This section is the option for carrying that setup in a git repo you already have: plugins, settings, start-up code, and secrets, on every host.
+
+### TLDR
+
+```bash
+# This host has no Chief. Leave --repo-path out when the files sit at the repo root.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git \
+  --repo-path bash/plugins
+
+# This host already has Chief. Switches it onto the shared settings and profile.
+chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+
+# Once, if the repo has no shared files yet
+chief.shared-profile
+chief.config --shared
+```
+
+Add `--user <name>` for a team repo. Open a new terminal.
+
+Point every host at that repo and you get the same environment everywhere.
 
 ### Solo or team
 
@@ -342,10 +362,12 @@ Everything lives in the repo's plugins folder (`CHIEF_CFG_PLUGINS_GIT_PATH`, whi
 ### Onboarding a host
 
 ```bash
-# New host (installs Chief too)
-install.sh --repo <git-url> --repo-path <folder> [--user <name>]
-# Host that already has Chief
-chief.plugins-repo <git-url> --path <folder> [--user <name>]
+# This host has no Chief
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
+  --repo <git-url> --repo-path <folder>
+
+# This host already has Chief
+chief.plugins-repo <git-url> --path <folder>
 ```
 
 `--user` is for a team repo (one with `users/` folders); leave it out for a repo only you use.
