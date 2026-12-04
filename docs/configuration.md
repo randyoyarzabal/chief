@@ -177,7 +177,7 @@ chief.plugin status               # Contrib plugins are listed in their own sect
 | Plugin | What it does |
 |--------|--------------|
 | `cg` | Exposes the Chainguard customer-success helper functions as `cg.*` commands (each with `-?`/`--help`; list them with `cg.help`). Chief ships only the wrapper: it sources your local copy of the helper functions from `CHIEF_CFG_CG_HELPER_FUNCTIONS`. No location is assumed; set it once with `chief.config-set cg_helper_functions "/path/to/customer-success/scripts/.helper_functions.sh"`. |
-| `ddc` | External-monitor inputs. `chief.plugin enable contrib.ddc`, then `ddc.setup`, which installs the host tool (m1ddc on Apple Silicon, winddcutil on WSL) and asks you to number the monitors. `ddc.help` lists the prerequisites. |
+| `ddc` | External-monitor inputs. Needs a monitor with DDC/CI on. `chief.plugin enable contrib.ddc`, then `ddc.setup`, which installs the host tool (m1ddc on Apple Silicon, winddcutil on WSL), detects the external monitors, and asks you to number them. `ddc.help` lists the prerequisites. |
 | `kvm` | Switch the desk to computers you name. `kvm.setup` asks which monitor inputs change and whether an Easy-Switch mouse, keyboard, both, or neither moves. Answering mouse, keyboard, or both installs mxswitch. You need git first, clang on a Mac, and PowerShell on Windows or WSL. Answering none installs nothing. `chief.plugin enable contrib.kvm`, then `kvm.setup`. `kvm.help` lists the prerequisites. |
 
 ---

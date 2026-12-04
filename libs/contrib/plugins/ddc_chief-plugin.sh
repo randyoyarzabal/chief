@@ -812,7 +812,7 @@ __ddc_number_monitors() {
   __ddc_discover
   if [[ ${#DDC_FOUND_SERIAL[@]} -eq 0 ]]; then
     why="$__DDC_REASON"
-    __DDC_REASON="${why:-No external monitors found. Connect one and run ddc.setup again.}"
+    __DDC_REASON="${why:-No external DDC monitors found. Connect one with DDC/CI on, then run ddc.setup again.}"
     return 1
   fi
   if [[ $# -gt 0 ]]; then
@@ -831,7 +831,9 @@ __ddc_number_monitors() {
     done
   fi
 
-  printf '%s\n' "Give each monitor a number. Enter keeps the number it already has." >/dev/tty
+  local count="${#DDC_FOUND_SERIAL[@]}" word="monitors"
+  [[ $count -eq 1 ]] && word="monitor"
+  printf '%s\n' "Setup detected ${count} external ${word} on this computer. DDC/CI needs to be on. A line that says no reply is not answering. Give each one a number. Enter keeps the number it already has." >/dev/tty
   DDC_ASSIGN=()
   for i in "${!DDC_FOUND_SERIAL[@]}"; do
     detail="${DDC_FOUND_SERIAL[$i]}"
@@ -916,7 +918,7 @@ function ddc.help() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [command]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-List the ddc commands, or show one command's usage. ddc.help setup prints the same text as ddc.setup -?. Turn it on with chief.plugin enable contrib.ddc, then run ddc.setup. Setup looks at this host and uses the tool that can see its monitors. On an Apple Silicon Mac that is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), which ddc.setup installs. ddcutil is not offered there. On a Linux machine with the monitors plugged into it, the tool is ddcutil (https://www.ddcutil.com/, by Sanford Rockowitz); that path is not available yet. WSL is a Linux shell on Windows. ddcutil there cannot see the monitors, because they are plugged into Windows. Setup downloads winddcutil.exe (https://github.com/scottaxcell/winddcutil, by scottaxcell) into the Windows user profile, which WSL can run. An Intel Mac is told that m1ddc is for Apple Silicon. The file still loads on those hosts.
+List the ddc commands, or show one command's usage. ddc.help setup prints the same text as ddc.setup -?. Turn it on with chief.plugin enable contrib.ddc, then run ddc.setup. You need an external monitor with DDC/CI on. The built-in display is ignored. Setup installs the tool for this host, detects the external monitors it can see, and asks you to number them. A monitor that does not answer is shown as no reply. On an Apple Silicon Mac that is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), which ddc.setup installs. ddcutil is not offered there. On a Linux machine with the monitors plugged into it, the tool is ddcutil (https://www.ddcutil.com/, by Sanford Rockowitz); that path is not available yet. WSL is a Linux shell on Windows. ddcutil there cannot see the monitors, because they are plugged into Windows. Setup downloads winddcutil.exe (https://github.com/scottaxcell/winddcutil, by scottaxcell) into the Windows user profile, which WSL can run. An Intel Mac is told that m1ddc is for Apple Silicon. The file still loads on those hosts.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   command         setup, status, input, or sync. Omit it to list every command.
@@ -924,13 +926,21 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
-${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
-  m1ddc           Apple Silicon. https://github.com/waydabber/m1ddc by waydabber. ddc.setup installs it into ~/.local/bin.
-  ddcutil         Linux, when the monitors are plugged into that machine. https://www.ddcutil.com/ by Sanford Rockowitz. Not offered on a Mac. In WSL it cannot see the monitors, because they are plugged into Windows.
-  winddcutil      WSL. https://github.com/scottaxcell/winddcutil by scottaxcell. ddc.setup downloads winddcutil.exe into %USERPROFILE%\\AppData\\Local\\ddc. WSL runs that file.
+${CHIEF_COLOR_GREEN}Prerequisites:${CHIEF_NO_COLOR}
+  DDC/CI monitor  An external monitor with DDC/CI on. The built-in display is ignored. ddc.setup detects the ones this computer can see.
+  git             Apple Silicon, to download m1ddc.
+  clang           Apple Silicon. Run xcode-select --install. Setup does not install clang.
+  curl            WSL, to download winddcutil.exe.
+
+${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
+  m1ddc           Apple Silicon. https://github.com/waydabber/m1ddc by waydabber. Installed into ~/.local/bin.
+  winddcutil      WSL. https://github.com/scottaxcell/winddcutil by scottaxcell. Downloaded into the Windows user profile. WSL runs that file.
+
+${CHIEF_COLOR_GREEN}Not used:${CHIEF_NO_COLOR}
+  ddcutil         Linux, when the monitors are plugged into that machine. https://www.ddcutil.com/ by Sanford Rockowitz. Not available yet. Not offered on a Mac. In WSL it cannot see the monitors, because they are plugged into Windows.
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
-  ddc.setup       Install m1ddc, then you number each external monitor
+  ddc.setup       Install the tool, detect external monitors, then you number them
   ddc.status      Show the current input, brightness, contrast, and color
   ddc.input       Read or switch one monitor, or list the inputs it accepts
   ddc.sync        Copy monitor 1's brightness, contrast, and color onto the others
@@ -961,7 +971,7 @@ function ddc.setup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--build] [n=serial]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Look at this host, then ask you to number every external monitor it can see. On an Apple Silicon Mac the tool is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), installed when it is missing. ddcutil is not offered on a Mac. You type each number. A rotated monitor is labeled portrait. Enter keeps a number already saved for that serial. With no terminal, pass n=serial or n=name for every monitor. Numbers stay on this machine. Another machine runs ddc.setup and chooses its own. Safe to run again. If clang is missing, run xcode-select --install, then ddc.setup again. See ddc.help
+Look at this host, install the tool if it is missing, detect every external monitor this computer can see, and ask you to number them. You need a monitor with DDC/CI on. The built-in display is ignored. A monitor that does not answer is shown as no reply. On an Apple Silicon Mac the tool is m1ddc (https://github.com/waydabber/m1ddc, by waydabber), installed when it is missing. ddcutil is not offered on a Mac. You type each number. A rotated monitor is labeled portrait. Enter keeps a number already saved for that serial. With no terminal, pass n=serial or n=name for every monitor. Numbers stay on this machine. Another machine runs ddc.setup and chooses its own. Safe to run again. If clang is missing, run xcode-select --install, then ddc.setup again. See ddc.help
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   n=serial        Number for one monitor. The value is its serial, or a product name that matches one monitor.

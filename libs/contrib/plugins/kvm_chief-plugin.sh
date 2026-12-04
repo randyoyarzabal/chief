@@ -396,7 +396,7 @@ __kvm_number() {
       __kvm_err "No monitors are numbered yet. Turn on ddc with chief.plugin enable contrib.ddc, run ddc.setup, then kvm.setup again."
       return 1
     fi
-    printf '%s\n' "For each computer, each numbered monitor asks for an input. usbc, hdmi, hdmi2, dp, or a number. Enter leaves that monitor alone." >/dev/tty
+    printf '%s\n' "Using the monitors ddc.setup detected. For each computer, each one asks for an input: usbc, hdmi, hdmi2, dp, or a number. Enter leaves that monitor alone." >/dev/tty
   fi
   __kvm_reset
   KVM_DEVICES="$devices_now"
