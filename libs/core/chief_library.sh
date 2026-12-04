@@ -149,6 +149,9 @@ function __chief_load_library() {
   # permitted". Turn it off for this reload only, then put it back.
   local __chief_monitor=false
   [[ $- == *m* ]] && __chief_monitor=true && set +m
+  # chief.sh sets this. A caller that sourced the library directly did not, and
+  # reloading then tried to source an empty path.
+  [[ -n ${CHIEF_LIBRARY:-} ]] || CHIEF_LIBRARY="${CHIEF_PATH}/libs/core/chief_library.sh"
   unset CHIEF_CFG_ALIAS
   __chief_load_file ${CHIEF_CONFIG}
 
@@ -186,7 +189,11 @@ function __chief_load_library() {
 
   __chief_print_shared_secrets_summary "$1"
   __chief_framework_print "library reloaded." "$1"
-  $__chief_monitor && set -m
+  # Job control was already off in a non-interactive shell. Restoring it only
+  # when this reload turned it off keeps a successful reload from returning failure.
+  if $__chief_monitor; then
+    set -m
+  fi
 }
 
 # Is CHIEF_CFG_UPDATE_BRANCH in auto mode? Empty or "auto" = follow the checkout.
