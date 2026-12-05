@@ -87,13 +87,14 @@ ${CHIEF_COLOR_BLUE}Source:${CHIEF_NO_COLOR} ${fn}() in ${CG_HELPER_FUNCTIONS}"
 
 function cg.reset_login() {
   __cg_call reset_login "" \
-"Log out of chainctl, log back in as your Google federated identity (\$CGR_GOOGLE_IDENTITY),
-and reconfigure Docker credentials for it." "$@"
+"Log out of chainctl, log back in through Google (your federated identity, \$CGR_GOOGLE_IDENTITY),
+and reconfigure Docker credentials. One login covers every Chainguard audience." "$@"
 }
 
 function cg.check_auth() {
   __cg_call check_auth "" \
-"Check that chainctl is logged in as \$CGR_GOOGLE_IDENTITY; if not, log out and back in as it.
+"Check that chainctl is logged in as \$CGR_GOOGLE_IDENTITY; if not, log out and back in as it,
+then fail if the new login is still a different identity.
 Fails with setup instructions if CGR_GOOGLE_IDENTITY is not set." "$@"
 }
 
@@ -117,7 +118,9 @@ Exists only after the org is added to support.tf and provisioning has run." "$@"
 
 function cg.cli() {
   __cg_call cli "<customer_domain>" \
-"Log in to chainctl (and apk.cgr.dev, Docker) as the customer's support identity." "$@"
+"Log in to chainctl and Docker as the customer's support identity, on every audience in
+\$CGR_SUPPORT_AUDIENCES (default: console API, cgr.dev, apk.cgr.dev, libraries.cgr.dev).
+Each audience is its own browser login, and lapses after about an hour." "$@"
 }
 
 function cg.console() {
