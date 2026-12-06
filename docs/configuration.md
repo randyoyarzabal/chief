@@ -122,8 +122,7 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
 | `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws openshift vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
 | `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `bc,lab` or `bc lab`). Empty = all user plugins enabled. |
-| `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `cg`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
-| `CHIEF_CFG_CG_HELPER_FUNCTIONS` | [`cg` contrib plugin] Path to `.helper_functions.sh` in your local clone of the customer-success repo. No default; set it with `chief.config-set cg_helper_functions "<path>"`. |
+| `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `ddc`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
 
 ### Enabling and disabling plugins
 
@@ -169,14 +168,15 @@ chief.plugin status                  # Shows what's on and off
 Chief also ships optional plugins for specific teams or workflows in `libs/contrib/plugins/`. Chief scans that directory on every load, but **every contrib plugin is off by default**, so it has no effect until you turn it on:
 
 ```bash
-chief.plugin enable contrib.cg    # Turn on (adds it to CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
-chief.plugin disable contrib.cg   # Turn off again
-chief.plugin status               # Contrib plugins are listed in their own section
+chief.plugin enable contrib.ddc    # Turn on (adds it to CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
+chief.plugin disable contrib.ddc   # Turn off again
+chief.plugin status                # Contrib plugins are listed in their own section
 ```
+
+Chief does not ship `cg`. Copy that package into your plugins repo. On a host that uses it, put the helper-file path in `~/.config/cg/helper-path`.
 
 | Plugin | What it does |
 |--------|--------------|
-| `cg` | Exposes the Chainguard customer-success helper functions as `cg.*` commands (each with `-?`/`--help`; list them with `cg.help`). Chief ships only the wrapper: it sources your local copy of the helper functions from `CHIEF_CFG_CG_HELPER_FUNCTIONS`. No location is assumed; set it once with `chief.config-set cg_helper_functions "/path/to/customer-success/scripts/.helper_functions.sh"`. |
 | `ddc` | External-monitor inputs. Needs a monitor with DDC/CI on. `chief.plugin enable contrib.ddc`, then `ddc.setup`, which installs the host tool (m1ddc on Apple Silicon, winddcutil on WSL), detects the external monitors, and asks you to number them. `ddc.setup --reset` warns, then deletes those numbers only after yes. `ddc.help` lists the prerequisites. |
 | `kvm` | Switch the desk to computers you name. `kvm.setup` asks which monitor inputs change and whether an Easy-Switch mouse, keyboard, both, or neither moves. Answering mouse, keyboard, or both installs mxswitch. A Mac needs git and clang. Linux needs git. Windows and WSL need PowerShell; setup copies the script shipped with Chief and refreshes it on the next `kvm.setup`. A receiver is discovered from its short and long reports. You do not name it. Answering none installs nothing. `chief.plugin enable contrib.kvm`, then `kvm.setup`. Run `kvm.setup` again to rename a computer. `kvm.setup --reset` warns, then deletes the saved computers only after yes. `kvm.help` lists the prerequisites. |
 
@@ -287,7 +287,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
   --repo git@github.com:yourusername/my-plugins.git --repo-path bash/plugins
 
 # This host already has Chief (switches it onto the shared settings and profile)
-chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
 Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.shared-profile` and `chief.config --shared` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
@@ -304,7 +304,7 @@ For detailed secrets and vault setup, see: [Secrets and Vault Configuration](con
 #### Daily Workflow
 
 ```bash
-chief.plugins-update           # Get latest team plugins
+chief.plugin update           # Get latest team plugins
 chief.secrets_file-load          # Load secrets when needed
 chief.plugin mytools           # Edit/create plugins
 chief.whereis my_function      # Find any function instantly
@@ -325,7 +325,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
   --repo-path bash/plugins
 
 # This host already has Chief. Switches it onto the shared settings and profile.
-chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 
 # Once, if the repo has no shared files yet
 chief.shared-profile
@@ -367,12 +367,12 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
   --repo <git-url> --repo-path <folder>
 
 # This host already has Chief
-chief.plugins-repo <git-url> --path <folder>
+chief.plugin repo <git-url> --path <folder>
 ```
 
 `--user` is for a team repo (one with `users/` folders); leave it out for a repo only you use.
 
-`chief.plugins-repo` is **idempotent**: the same URL/path/user again prints **Already using …** and skips config writes. If the clone directory has local files but is not already a clone of that URL, those files are backed up to `<dir>_backup_<timestamp>` first (same idea as `chief.plugins-update`). Config updates use a temp file + `cp` so shells with `noclobber` still work (macOS, Linux, WSL).
+`chief.plugin repo` is **idempotent**: the same URL/path/user again prints **Already using …** and skips config writes. If the clone directory has local files but is not already a clone of that URL, those files are backed up to `<dir>_backup_<timestamp>` first (same idea as `chief.plugin update`). Config updates use a temp file + `cp` so shells with `noclobber` still work (macOS, Linux, WSL).
 
 Then open a new terminal. On each host, save your secrets passwords once with `chief.secrets_password-save` so they don't prompt.
 
@@ -822,7 +822,7 @@ cd "$CHIEF_CFG_PLUGINS_PATH"
 git status
 
 # Force update plugins
-chief.plugins-update --force
+chief.plugin update --force
 
 # Reset plugin repository
 rm -rf "$CHIEF_CFG_PLUGINS_PATH"

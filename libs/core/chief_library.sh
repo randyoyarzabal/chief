@@ -236,13 +236,13 @@ function __chief_load_dev_tools() {
   # Developer usage: Sources libs/dev/plugins/*_chief-plugin.sh only when __chief_dev_tools_state
   # is "active". Users (main branch, release archives, switch off) never get these functions.
   [[ "$(__chief_dev_tools_state)" == active ]] || return 0
-  local plugin names=""
-  for plugin in "${CHIEF_PLUGINS_DEV}/"*"${CHIEF_PLUGIN_SUFFIX}"; do
-    [[ -f "$plugin" ]] || continue
+  local plugin names="" base
+  while IFS= read -r plugin; do
+    [[ -n "$plugin" && -f "$plugin" ]] || continue
     __chief_load_file "$plugin"
-    plugin="${plugin##*/}"
-    names+="${names:+, }${CHIEF_COLOR_MAGENTA}${plugin%%_*}${CHIEF_NO_COLOR}"
-  done
+    base="${plugin##*/}"
+    names+="${names:+, }${CHIEF_COLOR_MAGENTA}${base%%_*}${CHIEF_NO_COLOR}"
+  done < <(__chief_plugin_files "${CHIEF_PLUGINS_DEV}")
   [[ -n "$names" ]] && __chief_framework_print "dev: ${names}" "$1"
   return 0
 }
@@ -997,7 +997,7 @@ function __chief_repo_offer_commit() {
   fi
   if __chief_confirm "Commit and push ${rel} to the shared repo now?"; then
     if git -C "$top" add -- "$file" && git -C "$top" commit -q -m "$msg" -- "$file" && git -C "$top" push -q; then
-      echo -e "${CHIEF_COLOR_GREEN}Pushed${CHIEF_NO_COLOR} ${rel}. Other hosts get it with chief.plugins-update."
+      echo -e "${CHIEF_COLOR_GREEN}Pushed${CHIEF_NO_COLOR} ${rel}. Other hosts get it with chief.plugin update."
     else
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Commit or push failed (see git's message above). The change is saved locally in ${top}." >&2
       return 1
@@ -1064,7 +1064,7 @@ function __chief_shared_file() {
   local shared_name="$1" personal_name="$2" personal="$3" kind="$4" dir user_dir file who made="" d
   dir="$(__chief_shared_dir)"
   if [[ -z "$dir" || ! -d "$dir" ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No shared plugins folder here. Point Chief at your repo first: chief.plugins-repo <git-url> --path <folder>" >&2
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No shared plugins folder here. Point Chief at your repo first: chief.plugin repo <git-url> --path <folder>" >&2
     return 1
   fi
   if [[ "$personal" == "true" ]]; then
@@ -1210,8 +1210,8 @@ function __chief_shared_config_edit() {
   __chief_repo_offer_commit "$file" "config: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) settings" "$edited"
 }
 
-function chief.plugins-repo() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <git-url> [--path <folder>] [--user <name>] [--branch <branch>] [--dir <clone-dir>]
+function __chief_plugin_repo() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin repo <git-url> [--path <folder>] [--user <name>] [--branch <branch>] [--dir <clone-dir>]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Adopt a shared plugins repo on this host in one step: clone it, point Chief at it, set your
@@ -1232,8 +1232,11 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
                   If that folder already has local plugins (and isn't a clone of this
                   repo), it is moved aside to <dir>_backup_<timestamp> before cloning.
 
-${CHIEF_COLOR_YELLOW}Example:${CHIEF_NO_COLOR}
-  $FUNCNAME ssh://git@git.example.com:2222/team/common.git --path path/to/plugins --user alice
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin repo ssh://git@git.example.com:2222/team/common.git --path path/to/plugins --user alice
 "
   local url="" path="" user="" branch="" dir="" user_flag=false branch_flag=false
   while [[ $# -gt 0 ]]; do
@@ -1275,7 +1278,7 @@ ${CHIEF_COLOR_YELLOW}Example:${CHIEF_NO_COLOR}
   fi
 
   # Clone, or reuse an existing clone of the same repo. A non-empty local
-  # plugins folder (not that clone) is moved aside first — same as plugins-update.
+  # plugins folder (not that clone) is moved aside first — same as chief.plugin update.
   local cloned_now=false
   if [[ -d "$dir/.git" ]]; then
     local origin
@@ -1436,13 +1439,13 @@ __chief_load_remote_plugins() {
     fi
   done
 
-  # chief.plugins-update (--explicit) and --force always update.
+  # chief.plugin update (--explicit) and --force always update.
   # The start-up check runs later, after the banner (__chief_plugins_startup_check).
   if $explicit_request || [[ "$2" == "--force" ]]; then
     good_to_load=true
   elif ! ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false} && { [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; }; then
     if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
-You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
+You can run 'chief.plugin update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
       good_to_load=true
     fi
   fi
@@ -1514,7 +1517,7 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
     # Check if plugins directory is empty.
     # Only show warning when verbose is enabled and hints are disabled
     if [[ $(__chief_get_plugins) == "" ]] && ! ${CHIEF_CFG_HINTS} && ${CHIEF_CFG_VERBOSE}; then
-      echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to check for updates (CHIEF_CFG_PLUGINS_CHECK_UPDATES=false). Run ${CHIEF_COLOR_CYAN}chief.plugins-update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to check for updates (CHIEF_CFG_PLUGINS_CHECK_UPDATES=false). Run ${CHIEF_COLOR_CYAN}chief.plugin update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
     fi
   fi
   __chief_discover_shared_secrets_file
@@ -1531,7 +1534,7 @@ __chief_plugins_startup_check() {
   local remote_rc=0
   if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
     if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
-You can run 'chief.plugins-update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
+You can run 'chief.plugin update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
       __chief_load_remote_plugins "--verbose" "" "--explicit"
     fi
     return 0
@@ -1611,7 +1614,7 @@ function __chief_plugin_enable_disable() {
 
   # Contrib plugins are tracked in an ENABLED list (they're all off by default).
   if [[ "$module" == 'contrib' ]]; then
-    if [[ ! -f "${CHIEF_PLUGINS_CONTRIB}/${name}${CHIEF_PLUGIN_SUFFIX}" ]]; then
+    if ! __chief_plugin_resolve "${CHIEF_PLUGINS_CONTRIB}" "$name" >/dev/null; then
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no contrib plugin named ${CHIEF_COLOR_CYAN}${name}${CHIEF_NO_COLOR} (available: $(__chief_format_plugin_list "$(__chief_get_contrib_plugins all)"))" >&2
       return 1
     fi
@@ -1660,6 +1663,56 @@ function __chief_plugin_enable_disable() {
     new_value="$(echo "$new_value" | xargs)"
   fi
   chief.config-set --yes "$config_key" "$new_value"
+}
+
+# Print plugin files in $1, one path per line.
+# Flat files at the directory root still load. A package is exactly
+# $1/<name>/<name>_chief-plugin.sh. files/, scripts/, and templates/ are not
+# walked, and a directory with one of those names is not a package.
+# When the same plugin id exists as both a package and a flat file, the package wins.
+function __chief_plugin_files() {
+  local dir="$1" d base f id pkg_ids=" "
+  [[ -n "$dir" && -d "$dir" ]] || return 0
+  for d in "$dir"/*/; do
+    [[ -d "$d" ]] || continue
+    base="${d%/}"
+    base="${base##*/}"
+    [[ "$base" == .* ]] && continue
+    case "$base" in
+      files|scripts|templates) continue ;;
+    esac
+    f="${dir}/${base}/${base}${CHIEF_PLUGIN_SUFFIX}"
+    if [[ -e "$f" || -L "$f" ]]; then
+      printf '%s\n' "$f"
+      id="${base%%_*}"
+      pkg_ids+="${id} "
+    fi
+  done
+  for f in "$dir"/*"${CHIEF_PLUGIN_SUFFIX}"; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    base="${f##*/}"
+    id="${base%%_*}"
+    [[ " ${pkg_ids} " == *" ${id} "* ]] && continue
+    printf '%s\n' "$f"
+  done
+}
+
+# Print the plugin file for <name> in <dir>. A package wins over a flat file.
+# A dangling symlink counts. Returns 1 when neither layout is present.
+function __chief_plugin_resolve() {
+  local dir="$1" name="$2" f
+  [[ -n "$dir" && -n "$name" ]] || return 1
+  f="${dir}/${name}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  if [[ -e "$f" || -L "$f" ]]; then
+    printf '%s\n' "$f"
+    return 0
+  fi
+  f="${dir}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  if [[ -e "$f" || -L "$f" ]]; then
+    printf '%s\n' "$f"
+    return 0
+  fi
+  return 1
 }
 
 # Source the library/plugin module passed.
@@ -1715,12 +1768,14 @@ function __chief_load_plugins() {
   else
     # Check for existence of plugin folder requested
     if [[ -d ${dir_path} ]]; then
-      for plugin in "${dir_path}/"*"${CHIEF_PLUGIN_SUFFIX}"; do
-        plugins+=("${plugin}") # Collect plugin names
-      done
+      while IFS= read -r plugin; do
+        [[ -n "$plugin" ]] && plugins+=("${plugin}")
+      done < <(__chief_plugin_files "${dir_path}")
 
       # Sort the plugins alphabetically
-      sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
+      if (( ${#plugins[@]} > 0 )); then
+        sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
+      fi
 
       for plugin in "${sorted_plugins[@]}"; do
         plugin_file=${plugin##*/}
@@ -1796,12 +1851,14 @@ __chief_get_plugins() {
   local sorted_plugins=() # Array to hold sorted plugin names
 
   if [[ -d ${dir_path} ]]; then
-    for plugin in "${dir_path}/"*"${CHIEF_PLUGIN_SUFFIX}"; do
-      plugins+=("${plugin}") # Collect plugin names
-    done
+    while IFS= read -r plugin; do
+      [[ -n "$plugin" ]] && plugins+=("${plugin}")
+    done < <(__chief_plugin_files "${dir_path}")
 
     # Sort the plugins alphabetically
-    sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
+    if (( ${#plugins[@]} > 0 )); then
+      sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
+    fi
 
     # Loop through sorted plugins and print them (only enabled)
     for plugin in "${sorted_plugins[@]}"; do
@@ -1829,10 +1886,12 @@ __chief_get_core_plugins() {
   local sorted_plugins=()
 
   if [[ -d ${dir_path} ]]; then
-    for plugin in "${dir_path}/"*"${CHIEF_PLUGIN_SUFFIX}"; do
-      [[ -f ${plugin} ]] && plugins+=("${plugin}")
-    done
-    sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
+    while IFS= read -r plugin; do
+      [[ -n "$plugin" && -f ${plugin} ]] && plugins+=("${plugin}")
+    done < <(__chief_plugin_files "${dir_path}")
+    if (( ${#plugins[@]} > 0 )); then
+      sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
+    fi
     for plugin in "${sorted_plugins[@]}"; do
       plugin_file=${plugin##*/}
       plugin_name=${plugin_file%%_*}
@@ -1849,8 +1908,8 @@ __chief_get_core_plugins() {
 __chief_get_contrib_plugins() {
   local want="${1:-enabled}" plugin plugin_file plugin_name out=""
   [[ -d ${CHIEF_PLUGINS_CONTRIB} ]] || return 0
-  for plugin in "${CHIEF_PLUGINS_CONTRIB}/"*"${CHIEF_PLUGIN_SUFFIX}"; do
-    [[ -f ${plugin} ]] || continue
+  while IFS= read -r plugin; do
+    [[ -n "$plugin" && -f ${plugin} ]] || continue
     plugin_file=${plugin##*/}
     plugin_name=${plugin_file%%_*}
     if [[ $want == all ]]; then
@@ -1860,7 +1919,7 @@ __chief_get_contrib_plugins() {
     else
       [[ $want == enabled ]] && out+="|${plugin_name}"
     fi
-  done
+  done < <(__chief_plugin_files "${CHIEF_PLUGINS_CONTRIB}")
   echo "${out#|}"
 }
 
@@ -1868,13 +1927,13 @@ __chief_get_contrib_plugins() {
 __chief_get_core_plugins_disabled() {
   local plugin plugin_file plugin_name out=""
   [[ -d ${CHIEF_PLUGINS_CORE} ]] || return 0
-  for plugin in "${CHIEF_PLUGINS_CORE}/"*"${CHIEF_PLUGIN_SUFFIX}"; do
-    [[ -f ${plugin} ]] || continue
+  while IFS= read -r plugin; do
+    [[ -n "$plugin" && -f ${plugin} ]] || continue
     plugin_file=${plugin##*/}
     plugin_name=${plugin_file%%_*}
     __chief_plugin_disabled 'core' "$plugin_name" || continue
     out+=" ${plugin_name}"
-  done
+  done < <(__chief_plugin_files "${CHIEF_PLUGINS_CORE}")
   echo "${out# }"
 }
 
@@ -1962,15 +2021,22 @@ function __chief_edit_plugin() {
   fi
 
   # Check if plugins are enabled.
-  if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]]; then
+  local plugins_dir
+  plugins_dir="$(__chief_user_plugins_dir)"
+  if [[ -z ${plugins_dir} ]]; then
     echo "Chief plugins are not enabled."
-    return
+    return 1
   fi
-  # Use same logic as __chief_load_plugins for consistency
-  if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" && -n ${CHIEF_CFG_PLUGINS_GIT_PATH} ]]; then
-    plugin_file="${CHIEF_CFG_PLUGINS_PATH}/${CHIEF_CFG_PLUGINS_GIT_PATH}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}"
+  # Symlink mode keeps a flat file. Editing an existing plugin follows a package
+  # when one is present, then a flat file.
+  if [[ -n "$existing_file" ]]; then
+    plugin_file="${plugins_dir}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}"
+    if [[ -e "${plugins_dir}/${plugin_name}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}" || -L "${plugins_dir}/${plugin_name}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${plugin_name} is already a package at ${plugins_dir}/${plugin_name}/."
+      return 1
+    fi
   else
-    plugin_file="${CHIEF_CFG_PLUGINS_PATH}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}"
+    plugin_file="$(__chief_plugin_resolve "$plugins_dir" "$plugin_name" || true)"
   fi
 
   # Symlink mode: third parameter is path to existing file → symlink at plugin path (relative target when portable)
@@ -2036,45 +2102,22 @@ function __chief_edit_plugin() {
     return
   fi
 
-  # Check if the plugin file exists, if not, prompt to create it.
-  if [[ -f ${plugin_file} ]]; then
+  # Check if the plugin file exists, if not, prompt to create a package.
+  if [[ -n ${plugin_file} && -f ${plugin_file} ]]; then
     __chief_edit_file ${plugin_file} ${editor_option}
+  elif [[ -n ${plugin_file} && -L ${plugin_file} && ! -e ${plugin_file} ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${plugin_file} is a link to a file that isn't here."
+    return 1
   else
     echo "Chief plugin: ${plugin_name} plugin file does not exist."
     if ! chief.etc_ask-yes-or-no "Create it?"; then
       echo -e "${CHIEF_COLOR_YELLOW}Plugin file not created.${CHIEF_NO_COLOR}"
       return 1
     fi
-
-    # Get the plugin template file
-    if [[ -z ${CHIEF_CFG_PLUGIN_TEMPLATE} ]] || [[ ! -f ${CHIEF_CFG_PLUGIN_TEMPLATE} ]]; then
-      echo -e "${CHIEF_COLOR_RED}Chief plugin template not defined or does not exist. Using default template.${CHIEF_NO_COLOR}"
-      CHIEF_CFG_PLUGIN_TEMPLATE=${CHIEF_DEFAULT_PLUGIN_TEMPLATE}
-    fi
-
-    # Check if a plugin directory is defined, if not, set to default.
-    if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]]; then
-      CHIEF_CFG_PLUGINS_PATH=${CHIEF_DEFAULT_PLUGINS}
-    fi
-
-    # Create the plugins directory if it does not exist.
-    if [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]]; then
-      mkdir -p ${CHIEF_CFG_PLUGINS_PATH} || {
-        echo -e "${CHIEF_COLOR_RED}Error: Unable to create directory '${CHIEF_CFG_PLUGINS_PATH}'.${CHIEF_NO_COLOR}"
-        return 1
-      }
-    fi
-
-    # Copy the template to the plugin file
-    cp ${CHIEF_CFG_PLUGIN_TEMPLATE} ${plugin_file} || {
-      echo -e "${CHIEF_COLOR_RED}Error: Unable to create '${plugin_file}'.${CHIEF_NO_COLOR}"
+    if ! __chief_plugin_write_skeleton "$plugin_name"; then
       return 1
-    }
-
-    # Replace the plugin name in the template
-    # Portable sed usage; reference: https://unix.stackexchange.com/a/381201
-    sed -i.bak -e "s/\$CHIEF_PLUGIN_NAME/${plugin_name}/g" -- "${plugin_file}" && rm -rf "${plugin_file}.bak"
-    #sed -i "s/\$CHIEF_PLUGIN_NAME/${plugin_name}/g" ${plugin_file}
+    fi
+    plugin_file="$(__chief_plugin_resolve "$plugins_dir" "$plugin_name")"
     __chief_edit_file ${plugin_file} ${editor_option}
   fi
 }
@@ -2272,7 +2315,7 @@ function __chief.hints_text() {
     # If plugins are not set to auto-update, display a message.
     if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! ${CHIEF_CFG_PLUGINS_CHECK_UPDATES}; then   
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands."
-      echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}plugins-update${CHIEF_NO_COLOR} to update/load plugins. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief."
+      echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}plugin update${CHIEF_NO_COLOR} to update/load plugins. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief."
     else
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief.${CHIEF_NO_COLOR}"
     fi
@@ -2314,7 +2357,7 @@ function __chief.hints_text() {
     echo -e "${CHIEF_COLOR_YELLOW}Plugin Management:${CHIEF_NO_COLOR}"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.plugin [name]${CHIEF_NO_COLOR} to create/edit plugins | ${CHIEF_COLOR_GREEN}chief.plugin -?${CHIEF_NO_COLOR} to list"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.plugin status${CHIEF_NO_COLOR} to see enabled/disabled plugins"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.plugins-root${CHIEF_NO_COLOR} to navigate to plugins directory"
+    echo -e "- ${CHIEF_COLOR_GREEN}chief.plugin root${CHIEF_NO_COLOR} to navigate to plugins directory"
     local _core_dis _user_dis _c_fmt _u_fmt
     _core_dis="$(__chief_plugin_normalize_disabled_list "${CHIEF_CFG_PLUGINS_DISABLED_CORE:-}")"
     _user_dis="$(__chief_plugin_normalize_disabled_list "${CHIEF_CFG_PLUGINS_DISABLED_USER:-}")"
@@ -2771,7 +2814,7 @@ __chief_stdout_color_ok() {
 }
 
 # True for a reload with its output silenced (e.g. __chief_load_library >/dev/null, as
-# chief.config --shared and chief.plugins-repo do) in an interactive shell that already has
+# chief.config --shared and chief.plugin repo do) in an interactive shell that already has
 # colors: stdout isn't a terminal just for that call, so keep the colors instead of switching
 # the prompt and every later message to plain text until a new terminal. NO_COLOR still wins.
 __chief_keep_colors_on_silent_reload() {
@@ -3606,8 +3649,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_SYMBOL_CHECK:-✓} ${host} now uses only ${id_path}"
 }
 
-function chief.plugins-update() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--force]
+function __chief_plugin_update() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin update [--force]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Update and reload remote Chief plugins when using remote plugin configuration.
@@ -3625,24 +3668,25 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
 - Maintains local plugin configuration
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-- --force    Force update, discarding any local changes (${CHIEF_COLOR_RED}DANGEROUS${CHIEF_NO_COLOR})
+  --force      Force update, discarding any local changes (${CHIEF_COLOR_RED}DANGEROUS${CHIEF_NO_COLOR})
+  -?, --help   Show this help
 
 ${CHIEF_COLOR_MAGENTA}Plugin Types:${CHIEF_NO_COLOR}
 - ${CHIEF_COLOR_GREEN}Remote:${CHIEF_NO_COLOR} Plugins managed via Git repository (team sharing)
 - ${CHIEF_COLOR_BLUE}Local:${CHIEF_NO_COLOR} Plugins in ~/chief_plugins (personal use)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Safe update with local changes protection
-  $FUNCNAME --force            # Force update, discarding local changes
+  chief.plugin update          # Safe update with local changes protection
+  chief.plugin update --force  # Force update, discarding local changes
   chief.config                 # Configure plugin settings first
 
 ${CHIEF_COLOR_BLUE}Configuration:${CHIEF_NO_COLOR}
 Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.config
 "
 
-  if [[ $1 == "-?" ]]; then
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
     echo -e "${USAGE}"
-    return
+    return 0
   fi
   
   if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]]; then
@@ -3652,7 +3696,7 @@ Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.conf
       echo -e "${CHIEF_COLOR_CYAN}You have local modifications in your plugins directory.${CHIEF_NO_COLOR}"
       echo -e "${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}"
       echo -e "  ${CHIEF_COLOR_GREEN}1.${CHIEF_NO_COLOR} Commit and push your changes first: ${CHIEF_COLOR_CYAN}cd ${CHIEF_CFG_PLUGINS_PATH} && git add . && git commit -m 'your message' && git push${CHIEF_NO_COLOR}"
-      echo -e "  ${CHIEF_COLOR_GREEN}2.${CHIEF_NO_COLOR} Force update anyway: ${CHIEF_COLOR_CYAN}$FUNCNAME --force${CHIEF_NO_COLOR} (${CHIEF_COLOR_RED}WILL LOSE YOUR CHANGES${CHIEF_NO_COLOR})"
+      echo -e "  ${CHIEF_COLOR_GREEN}2.${CHIEF_NO_COLOR} Force update anyway: ${CHIEF_COLOR_CYAN}chief.plugin update --force${CHIEF_NO_COLOR} (${CHIEF_COLOR_RED}WILL LOSE YOUR CHANGES${CHIEF_NO_COLOR})"
       echo -e "  ${CHIEF_COLOR_GREEN}3.${CHIEF_NO_COLOR} Cancel and handle changes manually"
       echo
       
@@ -3665,7 +3709,7 @@ Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.conf
         }
       else
         echo -e "${CHIEF_COLOR_GREEN}Update cancelled. Your local changes are preserved.${CHIEF_NO_COLOR}"
-        echo -e "${CHIEF_COLOR_CYAN}Please handle your local changes manually and run $FUNCNAME again when ready.${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Please handle your local changes manually and run chief.plugin update again when ready.${CHIEF_NO_COLOR}"
         return 1
       fi
     else
@@ -4125,8 +4169,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   PLUGINS_CHECK_UPDATES    Check remote plugins at start-up and ask before updating (true/false)
   PLUGINS_DISABLED_CORE     Space-separated list of core plugins to skip (e.g. \"ssl secrets vault\");
   PLUGINS_DISABLED_USER     Space-separated list of user plugins to skip (e.g. \"lab workmac\");
-  PLUGINS_ENABLED_CONTRIB   Space-separated list of contrib plugins to load (e.g. \"cg\"); use chief.plugin enable contrib.<name>
-  CG_HELPER_FUNCTIONS       [cg contrib plugin] Path to .helper_functions.sh in your local customer-success clone
+  PLUGINS_ENABLED_CONTRIB   Space-separated list of contrib plugins to load (e.g. \"ddc\"); use chief.plugin enable contrib.<name>
   PROMPT                    Enable/disable Chief prompt (true/false)
   COLORED_PROMPT            Enable colored prompts (true/false)
   GIT_PROMPT                Show git status in prompt (true/false)
@@ -4924,8 +4967,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
 }
 
-function chief.plugins-root() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+function __chief_plugin_root() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin root
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Change directory (cd) into the Chief plugins directory.
@@ -4938,15 +4981,18 @@ ${CHIEF_COLOR_GREEN}Plugin Directory Types:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Current Plugin Directory:${CHIEF_NO_COLOR}
 $CHIEF_CFG_PLUGINS
 
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help      Show this help
+
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME        # Navigate to plugins directory
-  ls -la          # List all plugin files
-  vim my_plugin   # Edit a plugin file
+  chief.plugin root        # Navigate to plugins directory
+  ls -la                   # List all plugin files
+  vim my_plugin            # Edit a plugin file
 "
 
-  if [[ $1 == "-?" ]]; then
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
     echo -e "${USAGE}"
-    return
+    return 0
   fi
 
   # Determine the correct plugin directory based on plugin type
@@ -4967,19 +5013,637 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_GREEN}Changed directory to plugin directory: $plugin_dir${CHIEF_NO_COLOR}"
 }
 
+# Directory Chief loads user plugins from. Empty when plugins are not configured.
+function __chief_user_plugins_dir() {
+  if [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == "remote" && -n ${CHIEF_CFG_PLUGINS_GIT_PATH:-} ]]; then
+    printf '%s\n' "${CHIEF_CFG_PLUGINS_PATH}/${CHIEF_CFG_PLUGINS_GIT_PATH}"
+  else
+    printf '%s\n' "${CHIEF_CFG_PLUGINS_PATH:-}"
+  fi
+}
+
+# A shareable plugin name: lowercase letter, then lowercase letters and digits.
+function __chief_plugin_valid_name() {
+  [[ "$1" =~ ^[a-z][a-z0-9]*$ ]]
+}
+
+# Print owner, repo, ref, path (one per line) for a public GitHub URL.
+# Ref and path are empty when the URL is only the repository.
+# Returns 1 when the URL is not a github.com repository or tree URL.
+function __chief_plugin_parse_github_url() {
+  local url="$1" rest owner after_owner repo after_repo after_tree ref path
+  url="${url%%\?*}"
+  url="${url%/}"
+  if [[ $url == https://github.com/* ]]; then
+    rest="${url#https://github.com/}"
+  elif [[ $url == github.com/* ]]; then
+    rest="${url#github.com/}"
+  else
+    return 1
+  fi
+  owner="${rest%%/*}"
+  after_owner="${rest#*/}"
+  [[ -n $owner && $after_owner != "$rest" && $owner != *.* ]] || return 1
+  if [[ $after_owner != */* ]]; then
+    repo="${after_owner%.git}"
+    [[ $repo =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+    printf '%s\n%s\n%s\n%s\n' "$owner" "$repo" "" ""
+    return 0
+  fi
+  repo="${after_owner%%/*}"
+  repo="${repo%.git}"
+  after_repo="${after_owner#*/}"
+  [[ $repo =~ ^[A-Za-z0-9._-]+$ && $after_repo == tree/* ]] || return 1
+  after_tree="${after_repo#tree/}"
+  ref="${after_tree%%/*}"
+  if [[ $after_tree == */* ]]; then
+    path="${after_tree#*/}"
+  else
+    path=""
+  fi
+  [[ -n $ref && $ref != *".."* && $path != *".."* && $path != /* ]] || return 1
+  printf '%s\n%s\n%s\n%s\n' "$owner" "$repo" "$ref" "$path"
+}
+
+# Create <plugins-dir>/<name>/ with the plugin file, README.md, and empty
+# files/, scripts/, and templates/ directories (.gitkeep so git keeps them).
+function __chief_plugin_write_skeleton() {
+  local name="$1" dir pkg plugin template
+  name="$(__chief_lower "$name")"
+  if ! __chief_plugin_valid_name "$name"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} '${name}' is not a plugin name (lowercase letter, then letters and digits)." >&2
+    return 1
+  fi
+  dir="$(__chief_user_plugins_dir)"
+  if [[ -z $dir ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} CHIEF_CFG_PLUGINS_PATH is not set." >&2
+    return 1
+  fi
+  if __chief_plugin_resolve "$dir" "$name" >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} already exists in ${dir}." >&2
+    return 1
+  fi
+  if ! mkdir -p "$dir"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not create ${dir}." >&2
+    return 1
+  fi
+  pkg="${dir}/${name}"
+  plugin="${pkg}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  template="${CHIEF_CFG_PLUGIN_TEMPLATE:-}"
+  if [[ -z $template || ! -f $template ]]; then
+    template="${CHIEF_DEFAULT_PLUGIN_TEMPLATE}"
+  fi
+  if [[ ! -f $template ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} plugin template not found (${template})." >&2
+    return 1
+  fi
+  mkdir -p "${pkg}/files" "${pkg}/scripts" "${pkg}/templates" || return 1
+  : > "${pkg}/files/.gitkeep"
+  : > "${pkg}/scripts/.gitkeep"
+  : > "${pkg}/templates/.gitkeep"
+  if ! cp "$template" "$plugin"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not create ${plugin}." >&2
+    return 1
+  fi
+  sed -i.bak -e "s/\$CHIEF_PLUGIN_NAME/${name}/g" -- "$plugin" && rm -f "${plugin}.bak"
+  cat > "${pkg}/README.md" <<EOF
+# ${name}
+
+Chief user plugin \`${name}\`.
+
+\`${name}.help\` lists the commands. \`${name}.<command> -?\` prints one command's usage.
+EOF
+  echo -e "${CHIEF_COLOR_GREEN}Created${CHIEF_NO_COLOR} ${pkg}"
+}
+
+# Copy a package directory into a stage, following symlinks so the archive
+# does not point at this machine. <name>.md is stored as README.md.
+function __chief_plugin_stage_tree() {
+  local from="$1" stage="$2" name="$3" item base
+  mkdir -p "$stage" || return 1
+  for item in "$from"/*; do
+    [[ -e $item || -L $item ]] || continue
+    base="$(basename "$item")"
+    [[ $base == "${name}.md" ]] && continue
+    cp -RL "$item" "${stage}/${base}" || return 1
+  done
+  if [[ ! -e "${stage}/README.md" && -f "$from/${name}.md" ]]; then
+    cp -L "$from/${name}.md" "${stage}/README.md" || return 1
+  fi
+}
+
+# Write every file under $1 into a gzip tar at $2. Names are relative to $1.
+function __chief_plugin_tar_stage() {
+  local stage="$1" output="$2" member
+  local -a members=()
+  while IFS= read -r -d '' member; do
+    member="${member#./}"
+    [[ -n $member ]] && members+=("$member")
+  done < <(cd "$stage" && find . -mindepth 1 -print0)
+  [[ ${#members[@]} -gt 0 ]] || return 1
+  COPYFILE_DISABLE=1 tar -czf "$output" -C "$stage" "${members[@]}"
+}
+
+# Install one plugin package at <plugins-dir>/<name>/.
+# The source holds one <name>_chief-plugin.sh and README.md or <name>.md,
+# plus files/, scripts/, templates/, and any other top-level entries.
+function __chief_plugin_install_from_dir() {
+  local from="$1" force="$2"
+  local f base name dest_root dest_pkg flat_plugin
+  local -a matches=()
+  for f in "$from"/*"${CHIEF_PLUGIN_SUFFIX}"; do
+    [[ -f $f && ! -L $f ]] || continue
+    matches+=("$f")
+  done
+  if [[ ${#matches[@]} -eq 0 ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no ${CHIEF_PLUGIN_SUFFIX} file in ${from}." >&2
+    return 1
+  fi
+  if [[ ${#matches[@]} -gt 1 ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} expected one plugin file in ${from}, found ${#matches[@]}." >&2
+    return 1
+  fi
+  base="$(basename "${matches[0]}")"
+  name="${base%"${CHIEF_PLUGIN_SUFFIX}"}"
+  if ! __chief_plugin_valid_name "$name" || [[ $base != "${name}${CHIEF_PLUGIN_SUFFIX}" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} plugin file must be named <name>_chief-plugin.sh, with a lowercase name (${base})." >&2
+    return 1
+  fi
+  if [[ -f "$from/README.md" && -f "$from/${name}.md" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${from} has both README.md and ${name}.md. Keep one usage file." >&2
+    return 1
+  fi
+  if [[ ! -f "$from/README.md" && ! -f "$from/${name}.md" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} has no usage file. Add README.md or ${name}.md." >&2
+    return 1
+  fi
+  dest_root="$(__chief_user_plugins_dir)"
+  if [[ -z $dest_root ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} CHIEF_CFG_PLUGINS_PATH is not set." >&2
+    return 1
+  fi
+  if ! mkdir -p "$dest_root"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not create ${dest_root}." >&2
+    return 1
+  fi
+  dest_pkg="${dest_root}/${name}"
+  flat_plugin="${dest_root}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  if ! bash -n "${matches[0]}"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name}${CHIEF_PLUGIN_SUFFIX} has a shell syntax error." >&2
+    return 1
+  fi
+  if [[ $force -eq 1 ]]; then
+    rm -rf "$dest_pkg"
+    rm -f "$flat_plugin" "${dest_root}/${name}.md"
+  elif [[ -e $dest_pkg || -L $dest_pkg || -e $flat_plugin || -L $flat_plugin || -e "${dest_root}/${name}.md" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} is already in ${dest_root}. Re-run with --force to replace it." >&2
+    return 1
+  fi
+  mkdir -p "$dest_pkg" || return 1
+  for f in "$from"/*; do
+    [[ -e $f || -L $f ]] || continue
+    base="$(basename "$f")"
+    if [[ $base == "${name}.md" && ! -f "$from/README.md" ]]; then
+      cp -R "$f" "${dest_pkg}/README.md" || return 1
+      continue
+    fi
+    cp -R "$f" "${dest_pkg}/${base}" || return 1
+  done
+  echo -e "${CHIEF_COLOR_GREEN}Installed${CHIEF_NO_COLOR} ${name} into ${dest_pkg}"
+  echo -e "Usage: ${dest_pkg}/README.md"
+  echo -e "Run ${CHIEF_COLOR_GREEN}chief.reload${CHIEF_NO_COLOR} to load it. Chief does not commit these files."
+}
+
+function __chief_plugin_pack() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin pack <name> [-o <file.tgz>] [--with <file>]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Pack a user plugin into <name>-chief-plugin.tgz so someone else can install it.
+A package directory is archived whole: <name>_chief-plugin.sh, README.md, and
+files/, scripts/, and templates/. A flat plugin is packed from
+<name>_chief-plugin.sh and <name>.md. Install places either archive at
+<plugins-dir>/<name>/. A symlink is packed as a regular file, so the archive
+does not point at this machine.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  name    User plugin to pack
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -o, --output <file.tgz>  Where to write the archive (default: ./<name>-chief-plugin.tgz)
+  --with <file>            Extra file to put at the archive root (repeatable)
+  -?, --help               Show this help
+
+${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
+  <name>_chief-plugin.sh   The plugin
+  README.md                Usage
+  files/ scripts/ templates/   Package directories, when the plugin is a package
+  Each --with file         Stored under its own file name
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin pack weather
+  chief.plugin pack weather -o /tmp/weather-chief-plugin.tgz
+  chief.plugin pack weather --with ./weather-notes.txt"
+  local name="" output="" stage="" readme plugin_file dir base pkg_dir="" layout=""
+  local -a withs=()
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\?|--help)
+        echo -e "${USAGE}"
+        return 0
+        ;;
+      -o|--output)
+        [[ -n ${2:-} && $2 != -* ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} -o needs a file path." >&2; return 1; }
+        output="$2"
+        shift 2
+        ;;
+      --with)
+        [[ -n ${2:-} && $2 != -* ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --with needs a file." >&2; return 1; }
+        withs+=("$2")
+        shift 2
+        ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        echo -e "${USAGE}"
+        return 1
+        ;;
+      *)
+        [[ -z $name ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2; return 1; }
+        name="$1"
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $name ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} pack requires a plugin name." >&2
+    echo -e "${USAGE}"
+    return 1
+  fi
+  name="$(__chief_lower "$name")"
+  if ! __chief_plugin_valid_name "$name"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} '${name}' is not a plugin name (lowercase letter, then letters and digits)." >&2
+    return 1
+  fi
+  dir="$(__chief_user_plugins_dir)"
+  if [[ -z $dir || ! -d $dir ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} user plugins directory is not set or does not exist." >&2
+    return 1
+  fi
+  pkg_dir="${dir}/${name}"
+  plugin_file="${pkg_dir}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  if [[ -e $plugin_file || -L $plugin_file ]]; then
+    layout="package"
+    if [[ -f "${pkg_dir}/README.md" && -f "${pkg_dir}/${name}.md" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${pkg_dir} has both README.md and ${name}.md. Keep one usage file." >&2
+      return 1
+    fi
+    if [[ -f "${pkg_dir}/README.md" ]]; then
+      readme="${pkg_dir}/README.md"
+    elif [[ -f "${pkg_dir}/${name}.md" ]]; then
+      readme="${pkg_dir}/${name}.md"
+    else
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} has no usage file. Add ${pkg_dir}/README.md, then pack again." >&2
+      return 1
+    fi
+  else
+    layout="flat"
+    plugin_file="${dir}/${name}${CHIEF_PLUGIN_SUFFIX}"
+    readme="${dir}/${name}.md"
+  fi
+  if [[ -L $plugin_file && ! -e $plugin_file ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${plugin_file} is a link to a file that isn't here." >&2
+    return 1
+  fi
+  if [[ ! -f $plugin_file ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} is not a user plugin. Pack reads your plugins directory, not core or contrib." >&2
+    return 1
+  fi
+  if [[ ! -f $readme ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} has no usage file. Add ${readme}, then pack again." >&2
+    return 1
+  fi
+  output="${output:-./${name}-chief-plugin.tgz}"
+  if [[ -e $output ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${output} already exists." >&2
+    return 1
+  fi
+  stage="$(mktemp -d "${TMPDIR:-/tmp}/chief-plugin-pack.XXXXXX")" || return 1
+  if [[ $layout == package ]]; then
+    if ! __chief_plugin_stage_tree "$pkg_dir" "$stage" "$name"; then
+      rm -rf "$stage"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not read ${pkg_dir}." >&2
+      return 1
+    fi
+  else
+    if ! cp -L "$plugin_file" "${stage}/${name}${CHIEF_PLUGIN_SUFFIX}"; then
+      rm -rf "$stage"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not read ${plugin_file}." >&2
+      return 1
+    fi
+    if ! cp -L "$readme" "${stage}/README.md"; then
+      rm -rf "$stage"
+      return 1
+    fi
+  fi
+  for base in "${withs[@]}"; do
+    if [[ ! -f $base ]]; then
+      rm -rf "$stage"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --with file not found: ${base}" >&2
+      return 1
+    fi
+    local extra_name
+    extra_name="$(basename "$base")"
+    if [[ $extra_name == "${name}${CHIEF_PLUGIN_SUFFIX}" || $extra_name == "README.md" || $extra_name == "${name}.md" || $extra_name == .* || $extra_name == *"/"* ]]; then
+      rm -rf "$stage"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --with cannot be named ${extra_name}." >&2
+      return 1
+    fi
+    if [[ -e "${stage}/${extra_name}" ]]; then
+      rm -rf "$stage"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} two --with files are both named ${extra_name}." >&2
+      return 1
+    fi
+    cp -L "$base" "${stage}/${extra_name}" || { rm -rf "$stage"; return 1; }
+  done
+  if ! __chief_plugin_tar_stage "$stage" "$output"; then
+    rm -rf "$stage"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not write ${output}." >&2
+    return 1
+  fi
+  rm -rf "$stage"
+  echo -e "${CHIEF_COLOR_GREEN}Packed${CHIEF_NO_COLOR} ${name} -> ${output}"
+}
+
+# Reject a tarball member Chief will not extract.
+function __chief_plugin_tar_member_ok() {
+  local member="$1"
+  member="${member#./}"
+  [[ -z $member || $member == "." || $member == */ ]] && return 0
+  [[ $member == /* || $member == *".."* || $member == *$'\n'* ]] && return 1
+  return 0
+}
+
+function __chief_plugin_install() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin install <file.tgz>
+       chief.plugin install <https://github.com/owner/repo> --path <dir> [--ref <branch>]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Install a shared user plugin as <plugins-dir>/<name>/.
+A local archive is a .tgz from chief.plugin pack. A GitHub URL is a public
+repository cloned over https (no SSH keys). --path is the directory in that
+repository that holds one <name>_chief-plugin.sh and its usage file (README.md
+or <name>.md), plus files/, scripts/, and templates/ when the plugin has them.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  file.tgz     Archive to install
+  github-url   https://github.com/owner/repo, or a .../tree/<ref>/<dir> URL
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --path <dir>   Directory inside the GitHub repository (required unless the URL already has it)
+  --ref <name>   Branch or tag to clone (default: the repository's default branch)
+  --force        Replace a plugin of the same name already in the plugins directory
+  -?, --help     Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin install ./weather-chief-plugin.tgz
+  chief.plugin install https://github.com/example/tools --path plugins/weather
+  chief.plugin install https://github.com/example/tools/tree/main/plugins/weather"
+  local src="" path_opt="" ref_opt="" force=0
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\?|--help)
+        echo -e "${USAGE}"
+        return 0
+        ;;
+      --path)
+        [[ -n ${2:-} && $2 != -* ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --path needs a directory." >&2; return 1; }
+        path_opt="$2"
+        shift 2
+        ;;
+      --ref)
+        [[ -n ${2:-} && $2 != -* ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --ref needs a branch or tag." >&2; return 1; }
+        ref_opt="$2"
+        shift 2
+        ;;
+      --force)
+        force=1
+        shift
+        ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        echo -e "${USAGE}"
+        return 1
+        ;;
+      *)
+        [[ -z $src ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2; return 1; }
+        src="$1"
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $src ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} install requires a .tgz file or a GitHub URL." >&2
+    echo -e "${USAGE}"
+    return 1
+  fi
+  if [[ -n $path_opt && ( $path_opt == /* || $path_opt == *".."* ) ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --path must be a relative directory inside the repository." >&2
+    return 1
+  fi
+
+  local spec_owner="" spec_repo="" spec_ref="" spec_path=""
+  if [[ -f $src ]]; then
+    if [[ -n $path_opt || -n $ref_opt ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --path and --ref apply to a GitHub URL, not a local archive." >&2
+      return 1
+    fi
+    local list member bad=0 extract bundle top="" seen_top="" member_top
+    list="$(mktemp "${TMPDIR:-/tmp}/chief-plugin-tar.XXXXXX")" || return 1
+    if ! tar -tzf "$src" >"$list" 2>/dev/null; then
+      rm -f "$list"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${src} is not a gzip tar archive." >&2
+      return 1
+    fi
+    while IFS= read -r member || [[ -n $member ]]; do
+      if ! __chief_plugin_tar_member_ok "$member"; then
+        bad=1
+        break
+      fi
+    done <"$list"
+    if [[ $bad -eq 0 ]]; then
+      local types
+      types="$(mktemp "${TMPDIR:-/tmp}/chief-plugin-tar.XXXXXX")" || { rm -f "$list"; return 1; }
+      if ! tar -tvzf "$src" >"$types" 2>/dev/null; then
+        rm -f "$list" "$types"
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not read ${src}." >&2
+        return 1
+      fi
+      if grep -q '^[^d-]' "$types"; then
+        bad=1
+      fi
+      rm -f "$types"
+    fi
+    if [[ $bad -ne 0 ]]; then
+      rm -f "$list"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${src} contains a link, a special file, or a path Chief will not extract." >&2
+      return 1
+    fi
+    extract="$(mktemp -d "${TMPDIR:-/tmp}/chief-plugin-install.XXXXXX")" || { rm -f "$list"; return 1; }
+    if ! COPYFILE_DISABLE=1 tar -xzf "$src" -C "$extract"; then
+      rm -rf "$extract"
+      rm -f "$list"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not extract ${src}." >&2
+      return 1
+    fi
+    while IFS= read -r member || [[ -n $member ]]; do
+      member="${member#./}"
+      [[ -z $member || $member == "." || $member == */ ]] && continue
+      [[ $member == .* || $member == */.* ]] && continue
+      if [[ $member == */* ]]; then
+        member_top="${member%%/*}"
+        if [[ -z $seen_top ]]; then
+          seen_top="$member_top"
+          top="$member_top"
+        elif [[ $seen_top != "$member_top" ]]; then
+          top=""
+        fi
+      else
+        top=""
+        seen_top="FILE"
+      fi
+    done <"$list"
+    rm -f "$list"
+    bundle="$extract"
+    [[ -n $top && -d "$extract/$top" ]] && bundle="$extract/$top"
+    __chief_plugin_install_from_dir "$bundle" "$force"
+    local install_rc=$?
+    rm -rf "$extract"
+    return $install_rc
+  fi
+
+  if ! __chief_plugin_parse_github_url "$src" >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${src} is not a local archive or a public https://github.com URL." >&2
+    return 1
+  fi
+  spec_owner="$(__chief_plugin_parse_github_url "$src" | sed -n '1p')"
+  spec_repo="$(__chief_plugin_parse_github_url "$src" | sed -n '2p')"
+  spec_ref="$(__chief_plugin_parse_github_url "$src" | sed -n '3p')"
+  spec_path="$(__chief_plugin_parse_github_url "$src" | sed -n '4p')"
+  if [[ -n $path_opt && -n $spec_path && $path_opt != "$spec_path" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --path ${path_opt} does not match the path in the URL (${spec_path})." >&2
+    return 1
+  fi
+  if [[ -n $ref_opt && -n $spec_ref && $ref_opt != "$spec_ref" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --ref ${ref_opt} does not match the ref in the URL (${spec_ref})." >&2
+    return 1
+  fi
+  [[ -n $path_opt ]] && spec_path="$path_opt"
+  [[ -n $ref_opt ]] && spec_ref="$ref_opt"
+  if [[ -z $spec_path ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} a GitHub install needs --path, the directory that holds the plugin." >&2
+    return 1
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git is required to install from GitHub." >&2
+    return 1
+  fi
+  local clone url bundle
+  clone="$(mktemp -d "${TMPDIR:-/tmp}/chief-plugin-clone.XXXXXX")" || return 1
+  url="https://github.com/${spec_owner}/${spec_repo}.git"
+  local -a clone_args=(clone --depth 1)
+  [[ -n $spec_ref ]] && clone_args+=(--branch "$spec_ref")
+  if ! git "${clone_args[@]}" "$url" "$clone" >/dev/null 2>&1; then
+    rm -rf "$clone"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not clone ${url}${spec_ref:+ (ref ${spec_ref})}. The repository must be public." >&2
+    return 1
+  fi
+  bundle="${clone}/${spec_path}"
+  if [[ ! -d $bundle ]]; then
+    rm -rf "$clone"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${spec_path} is not a directory in ${spec_owner}/${spec_repo}." >&2
+    return 1
+  fi
+  __chief_plugin_install_from_dir "$bundle" "$force"
+  local install_rc=$?
+  rm -rf "$clone"
+  return $install_rc
+}
+
+function __chief_plugin_init() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin init <name>
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Create a user plugin package at <plugins-dir>/<name>/. The package holds
+<name>_chief-plugin.sh, README.md, and empty files/, scripts/, and templates/
+directories. A flat <name>_chief-plugin.sh in the plugins directory still loads.
+init does not replace a plugin that is already there.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  name    New plugin name (lowercase letter, then letters and digits)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help      Show this help
+
+${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
+  <name>/<name>_chief-plugin.sh
+  <name>/README.md
+  <name>/files/.gitkeep
+  <name>/scripts/.gitkeep
+  <name>/templates/.gitkeep
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin init weather"
+  local name=""
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\?|--help)
+        echo -e "${USAGE}"
+        return 0
+        ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        echo -e "${USAGE}"
+        return 1
+        ;;
+      *)
+        [[ -z $name ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2; return 1; }
+        name="$1"
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $name ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} init requires a plugin name." >&2
+    echo -e "${USAGE}"
+    return 1
+  fi
+  __chief_plugin_write_skeleton "$name"
+}
+
 function chief.plugin() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [OPTIONS] [plugin_name] [existing_file_path]
        $FUNCNAME enable <name>         Enable a user plugin (e.g. bc, lab)
        $FUNCNAME enable core.<name>    Enable a core plugin (e.g. core.ssl)
        $FUNCNAME disable <name>        Disable a user plugin (e.g. bc, lab)
        $FUNCNAME disable core.<name>   Disable a core plugin (e.g. core.ssl)
-       $FUNCNAME enable contrib.<name> Enable a contrib plugin (off by default; e.g. contrib.cg)
+       $FUNCNAME enable contrib.<name> Enable a contrib plugin (off by default; e.g. contrib.ddc)
        $FUNCNAME disable contrib.<name> Disable a contrib plugin
        $FUNCNAME status                Show enabled/disabled for core and user plugins
+       $FUNCNAME init <name>           Create a <name>/ package (plugin, README, files, scripts, templates)
+       $FUNCNAME pack <name>           Pack a user plugin into <name>-chief-plugin.tgz
+       $FUNCNAME install <file.tgz>    Install a packed plugin as <plugins-dir>/<name>/
+       $FUNCNAME install <github-url> --path <dir>   Install one plugin from a public GitHub repo
+       $FUNCNAME repo <git-url>        Adopt a shared plugins repo on this host
+       $FUNCNAME update [--force]      Update and reload remote plugins
+       $FUNCNAME root                  Change to the plugins directory
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit a Chief plugin file with automatic reload on changes.
 Enable/disable core or user plugins so they are skipped when Chief loads.
+Pack and install share a user plugin as a tarball. The package is
+<plugins-dir>/<name>/ (<name>_chief-plugin.sh, README.md, files/, scripts/,
+templates/). A flat <name>_chief-plugin.sh in the plugins directory still loads.
+The archive stores the usage file as README.md.
+repo adopts a shared plugins repo. update refreshes a remote one. root opens its directory.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   plugin_name         Name of plugin to edit (without _chief-plugin.sh suffix)
@@ -4998,18 +5662,28 @@ ${CHIEF_COLOR_GREEN}User plugins:${CHIEF_NO_COLOR} ${CHIEF_COLOR_BLUE}(editable;
 $(__chief_get_plugins)
 
 ${CHIEF_COLOR_MAGENTA}Plugin Naming Convention:${CHIEF_NO_COLOR}
-- File format: <name>_chief-plugin.sh
+- Package: <name>/<name>_chief-plugin.sh (files/, scripts/, and templates/ stay inside it)
+- Flat file: <name>_chief-plugin.sh in the plugins directory still loads
+- Plugin id: the text before the first _ in the filename
 - Function format: <name>.<function_name>()
-- Must be executable and sourced
+- Must be sourced, not executed
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Edit default plugin
+  $FUNCNAME                    # Edit the df plugin
   $FUNCNAME enable bc          # Enable user plugin bc
   $FUNCNAME disable core.ssl   # Disable core plugin ssl
   $FUNCNAME status             # List enabled/disabled plugins
   $FUNCNAME mytools            # Edit mytools_chief-plugin.sh
   $FUNCNAME pl /path/to/pl.sh  # Symlink existing script as pl_chief-plugin.sh (relative if portable)
-  $FUNCNAME --code default     # Edit default_chief-plugin.sh with Cursor/VSCode
+  $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
+  $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
+  $FUNCNAME pack weather       # Pack the weather package
+  $FUNCNAME install ./weather-chief-plugin.tgz
+  $FUNCNAME install https://github.com/example/tools --path plugins/weather
+  $FUNCNAME repo git@github.com:you/plugins.git --path bash/plugins
+  $FUNCNAME update
+  $FUNCNAME root
+  $FUNCNAME repo -?                # Help for adopting a shared repo
 
 ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
 - Opens in your configured editor (respects CHIEF_CFG_DEFAULT_EDITOR_PATH, \$EDITOR)
@@ -5062,6 +5736,36 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         __chief_plugin_enable_disable "$module" "$name" "disable"
         return
         ;;
+      init)
+        shift
+        __chief_plugin_init "$@"
+        return
+        ;;
+      pack)
+        shift
+        __chief_plugin_pack "$@"
+        return
+        ;;
+      install)
+        shift
+        __chief_plugin_install "$@"
+        return
+        ;;
+      repo)
+        shift
+        __chief_plugin_repo "$@"
+        return
+        ;;
+      update)
+        shift
+        __chief_plugin_update "$@"
+        return
+        ;;
+      root)
+        shift
+        __chief_plugin_root "$@"
+        return
+        ;;
       status|list)
         shift
         local core_all core_disabled user_all user_disabled c_fmt cdis_fmt u_fmt udis_fmt
@@ -5088,7 +5792,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         echo -e "  Enabled:  ${CHIEF_COLOR_CYAN}${u_fmt:-<none>}${CHIEF_NO_COLOR}"
         echo -e "  Disabled: ${CHIEF_COLOR_YELLOW}${udis_fmt:-<none>}${CHIEF_NO_COLOR}"
         echo
-        echo -e "${CHIEF_COLOR_BLUE}Use ${CHIEF_NO_COLOR}chief.plugin enable|disable <name>${CHIEF_COLOR_BLUE} or ${CHIEF_NO_COLOR}core.<name>${CHIEF_COLOR_BLUE} (e.g. bc, core.ssl, contrib.cg). Config updated; Chief reloads.${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_BLUE}Use ${CHIEF_NO_COLOR}chief.plugin enable|disable <name>${CHIEF_COLOR_BLUE} or ${CHIEF_NO_COLOR}core.<name>${CHIEF_COLOR_BLUE} (e.g. bc, core.ssl, contrib.ddc). Config updated; Chief reloads.${CHIEF_NO_COLOR}"
         return
         ;;
     esac
@@ -5103,7 +5807,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
     case $1 in
       -\?|--help)
         echo -e "${USAGE}"
-        return
+        return 0
         ;;
       --code|--vscode)
         use_vscode="vscode"
@@ -5127,7 +5831,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
 
   # Determine plugin name
   if [[ -z "$plugin_name" ]]; then
-    plugin_name="default"
+    plugin_name="df"
   fi
 
   __chief_edit_plugin "$plugin_name" "$use_vscode" "$existing_path"
@@ -5469,12 +6173,13 @@ function __chief_show_core_commands() {
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}profile${CHIEF_NO_COLOR}       Edit ~/.profile"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Plugin Management:${CHIEF_NO_COLOR}"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugins-root${CHIEF_NO_COLOR}   Navigate to plugins directory"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin${CHIEF_NO_COLOR}        Create/edit plugins"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin -?${CHIEF_NO_COLOR}     List available plugins | ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin status${CHIEF_NO_COLOR} enabled/disabled"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin -?${CHIEF_NO_COLOR}     List subcommands | ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin status${CHIEF_NO_COLOR} enabled/disabled"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin root${CHIEF_NO_COLOR}   Navigate to the plugins directory"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin update${CHIEF_NO_COLOR} Update remote plugins"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Shared Repo (solo or team):${CHIEF_NO_COLOR}"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugins-repo${CHIEF_NO_COLOR}   Adopt a shared plugins repo on this host (clone, point config, set user)"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin repo${CHIEF_NO_COLOR}    Adopt a shared plugins repo on this host (clone, point config, set user)"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared-profile${CHIEF_NO_COLOR} Edit the shared start-up profile (--personal: yours)"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config --shared${CHIEF_NO_COLOR} Edit the shared settings (--personal: yours)"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Test this host/login in shared files (host, login@host, wildcards)"
@@ -5499,13 +6204,17 @@ function __chief_show_plugin_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}User plugins${CHIEF_NO_COLOR}     — Your plugins from CHIEF_CFG_PLUGINS_PATH; editable via ${cmd_prefix}plugin."
   echo
   echo -e "${CHIEF_COLOR_CYAN}Plugin Commands:${CHIEF_NO_COLOR}"
-  echo -e "  ${CHIEF_COLOR_GREEN}plugins${CHIEF_NO_COLOR}              Navigate to plugins directory (user plugins only)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin${CHIEF_NO_COLOR}               Edit default plugin"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin <name>${CHIEF_NO_COLOR}        Create/edit named user plugin"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin enable [core.|contrib.]<name>${CHIEF_NO_COLOR}   Enable a plugin (load on reload)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin disable [core.|contrib.]<name>${CHIEF_NO_COLOR}  Disable a plugin (skip loading)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin status${CHIEF_NO_COLOR}         Show enabled/disabled plugins"
-  echo -e "  ${CHIEF_COLOR_GREEN}plugin -?${CHIEF_NO_COLOR}            List user plugins"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin pack <name>${CHIEF_NO_COLOR}    Pack a user plugin into a tarball"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin install <file>${CHIEF_NO_COLOR} Install a packed plugin"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin repo <git-url>${CHIEF_NO_COLOR} Adopt a shared plugins repo on this host"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin update${CHIEF_NO_COLOR}         Update remote plugins"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin root${CHIEF_NO_COLOR}           Change to the plugins directory"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin -?${CHIEF_NO_COLOR}            List subcommands"
   echo
 
   local core_plugins=$(__chief_get_core_plugins)
@@ -5910,13 +6619,13 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     configured_plugin_dir=${CHIEF_CFG_PLUGINS_PATH}
   fi
   
-  # find -L: follow symlinks, so plugins linked in with `chief.plugin <name> <file>` (and
-  # plugin dirs that are themselves symlinks) are searched; -type f then tests the link target.
+  # Same discovery as the loader: flat *_chief-plugin.sh and <name>/<name>_chief-plugin.sh.
+  # files/, scripts/, and templates/ are not walked.
   for plugin_dir in "${configured_plugin_dir}" ~/.chief_plugins ~/.local/share/chief/plugins; do
     if [[ -n "$plugin_dir" && -d "$plugin_dir" ]]; then
-      while IFS= read -r -d '' file; do
-        search_files+=("$file")
-      done < <(find -L "$plugin_dir" -name "*.sh" -type f -print0 2>/dev/null)
+      while IFS= read -r file; do
+        [[ -n "$file" && -f "$file" ]] && search_files+=("$file")
+      done < <(__chief_plugin_files "$plugin_dir")
     fi
   done
 

@@ -47,7 +47,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 **This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
-chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
 **Once, if the repo has no shared files yet** (on a host that already uses it):

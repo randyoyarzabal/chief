@@ -100,14 +100,14 @@ CHIEF_CFG_PLUGINS_GIT_PATH=""
 # settings (config.sh), start-up code (profile.sh) and encrypted secrets (secrets), loaded after
 # the shared ones (.chief_shared-config.sh, .chief_shared-profile.sh, .chief_shared-secrets).
 # Use the same name on every host, even where your login name differs. Letters, digits, . _ -
-# Set it with: chief.config-set user <name>   (or: chief.plugins-repo <url> --user <name>)
+# Set it with: chief.config-set user <name>   (or: chief.plugin repo <url> --user <name>)
 # The repo becomes a team repo when someone first creates users/<name>/ (for example with
 # chief.shared-profile --personal); from then on Chief warns on hosts where it isn't set.
 CHIEF_CFG_USER=""
 
 # If set to true, a new terminal checks the remote plugins repo and asks before pulling.
 # A current clone stays quiet. You can also update by hand:
-# $> chief.plugins-update
+# $> chief.plugin update
 CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 
 # Plugins are loaded in alphabetical order, so you can control the order of loading by naming them accordingly.
@@ -147,15 +147,10 @@ CHIEF_CFG_PLUGINS_DISABLED_CORE="aws openshift vault"
 CHIEF_CFG_PLUGINS_DISABLED_USER=""
 
 # Contrib plugins are shipped with Chief (libs/contrib/plugins) for specific teams or workflows.
-# Chief scans them on every load, but each is OFF until enabled (cg, ddc, kvm, and any added later).
+# Chief scans them on every load, but each is OFF until enabled (ddc, kvm, and any added later).
 # Turn one on with: chief.plugin enable contrib.<name>   (off again: chief.plugin disable contrib.<name>)
+# Chief does not ship the cg plugin. Copy that package into your plugins repo.
 CHIEF_CFG_PLUGINS_ENABLED_CONTRIB=""
-
-# [cg contrib plugin] Path to your local copy of the Chainguard customer-success helper
-# functions. The cg plugin sources it and exposes its functions as cg.* (see: cg.help).
-# No default: set it to wherever your clone lives, e.g.
-#   chief.config-set cg_helper_functions "/path/to/customer-success/scripts/.helper_functions.sh"
-CHIEF_CFG_CG_HELPER_FUNCTIONS=""
 
 # DEV TOOLS (Chief maintainers only)
 # Loads maintainer tooling from libs/dev/plugins, such as chief.release_status,

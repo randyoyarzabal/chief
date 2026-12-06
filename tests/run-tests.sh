@@ -168,6 +168,19 @@ main() {
         echo ""
     fi
     
+    # 3b. Shareable user-plugin archives
+    if [[ -f "$TEST_DIR/plugin-pack-tests.sh" ]]; then
+        log_info "Running plugin pack/install tests..."
+        TOTAL_TESTS=$((TOTAL_TESTS + 1))
+        if "$TEST_DIR/plugin-pack-tests.sh"; then
+            log_success "Plugin pack/install tests"
+        else
+            log_error "Plugin pack/install tests"
+            suite_failures=$((suite_failures + 1))
+        fi
+        echo ""
+    fi
+
     # 4. Integration Tests
     if [[ -f "$TEST_DIR/integration-tests.sh" ]]; then
         log_info "Running integration tests..."
@@ -233,7 +246,7 @@ main() {
         echo ""
     fi
 
-    # 8. Team mode and onboarding (shared repo, layers, plugins-repo, install.sh --repo)
+    # 8. Team mode and onboarding (shared repo, layers, chief.plugin repo, install.sh --repo)
     if [[ -f "$TEST_DIR/team-tests.sh" ]]; then
         log_info "Running team mode tests..."
         TOTAL_TESTS=$((TOTAL_TESTS + 1))
@@ -281,13 +294,14 @@ show_help() {
     echo "  ./tests/syntax-tests.sh     - Bash syntax validation"
     echo "  ./tests/source-tests.sh     - Script loading validation"
     echo "  ./tests/plugin-tests.sh     - Plugin-specific tests"
+    echo "  ./tests/plugin-pack-tests.sh - pack and install a shareable user plugin"
     echo "  ./tests/integration-tests.sh - End-to-end functionality"
     echo "  ./tests/bump-tests.sh       - version bump (release/next-dev) on a scratch copy"
     echo "  ./tests/release-tests.sh    - dev-only release tooling end to end (fake GitHub)"
     echo "  ./tests/config-defaults-tests.sh - plugin defaults and SSH auto-load (incl. upgrades)"
     echo "  ./tests/bash-version-tests.sh - Bash < 4 start-up warning"
     echo "  ./tests/secrets-tests.sh    - secrets re-key (GPG and Ansible Vault)"
-    echo "  ./tests/team-tests.sh       - team mode: shared repo layers, plugins-repo, install.sh --repo"
+    echo "  ./tests/team-tests.sh       - team mode: shared repo layers, chief.plugin repo, install.sh --repo"
 }
 
 # Parse command line arguments

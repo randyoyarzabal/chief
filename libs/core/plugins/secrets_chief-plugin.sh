@@ -379,7 +379,7 @@ function __chief_secrets_layer_file() {
 # Why a layer isn't available, for error messages.
 function __chief_secrets_layer_unavailable() {
   case "$1" in
-    shared) echo "no shared plugins folder is configured (see chief.plugins-repo)" ;;
+    shared) echo "no shared plugins folder is configured (see chief.plugin repo)" ;;
     personal)
       if [[ -z "${CHIEF_CFG_USER:-}" ]]; then
         echo "CHIEF_CFG_USER isn't set (chief.config-set user <name>)"

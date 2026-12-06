@@ -103,8 +103,13 @@ chief.whereis function_name   # Find where function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management
-chief.plugins-update          # Update remote plugins (if configured)
-chief.plugins-root             # Navigate to plugins directory
+chief.plugin update           # Update remote plugins (if configured)
+chief.plugin root             # Navigate to plugins directory
+
+# Share a user plugin (usage file is <name>.md beside the plugin)
+chief.plugin pack weather
+chief.plugin install ./weather-chief-plugin.tgz
+chief.plugin install https://github.com/example/tools --path plugins/weather
 ```
 
 #### `chief.plugin` symlink mode (portable plugin links)
@@ -141,7 +146,7 @@ chief.uninstall
 
 ```bash
 # Adopt a shared plugins repo on this host (clone, point the config, set your user)
-chief.plugins-repo <git-url> [--path <folder>] [--user <name>] [--branch <b>] [--dir <clone-dir>]
+chief.plugin repo <git-url> [--path <folder>] [--user <name>] [--branch <b>] [--dir <clone-dir>]
 
 # Edit shared start-up code / settings (--personal: yours in users/<you>/); offer to commit & push
 chief.shared-profile [--personal] [--code]
@@ -355,7 +360,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 > **Note:** This installation only affects your Bash environment. Your current shell (Zsh, Fish, etc.) and any custom configurations remain completely untouched.
 
-To carry a git repo's plugins, settings, and start-up profile: a host with no Chief uses `install.sh --repo <url> --repo-path <folder>`. A host that already has Chief uses `chief.plugins-repo <url> --path <folder>`. Create the shared files once with `chief.shared-profile` and `chief.config --shared`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+To carry a git repo's plugins, settings, and start-up profile: a host with no Chief uses `install.sh --repo <url> --repo-path <folder>`. A host that already has Chief uses `chief.plugin repo <url> --path <folder>`. Create the shared files once with `chief.shared-profile` and `chief.config --shared`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Method 2: Manual Install
 
@@ -654,7 +659,7 @@ git status
 git remote -v
 
 # Force update
-chief.plugins-update --force
+chief.plugin update --force
 
 # Reset repository
 rm -rf "$CHIEF_CFG_PLUGINS_PATH"

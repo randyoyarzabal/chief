@@ -21,6 +21,8 @@ Writing or moving a plugin: follow [AGENTS.md](https://github.com/randyoyarzabal
 
 `ddc` and `kvm` in `libs/contrib/plugins/` are opt-in examples of that move. They stay off until `chief.plugin enable contrib.ddc` or `chief.plugin enable contrib.kvm`. Their help names the external tool and the hosts it runs on.
 
+Names, commands, the package skeleton, and where secrets go are in [Conventions](conventions.html).
+
 ## Built-in Plugins
 
 Chief comes with several comprehensive plugins ready to use:
@@ -671,6 +673,40 @@ function project.go() {
 
 ---
 
+## Package layout
+
+Naming and secrets are in [Conventions](conventions.html). `chief.plugin init <name>` creates this directory in the plugins folder. Chief also loads a flat `<name>_chief-plugin.sh` that sits directly in that folder. The plugin id is the text before the first `_` in the filename. The loader reads the flat file and `<name>/<name>_chief-plugin.sh`. It does not walk `files/`, `scripts/`, or `templates/`.
+
+```
+<name>/
+  <name>_chief-plugin.sh
+  README.md
+  files/
+  scripts/
+  templates/
+```
+
+## Share a plugin
+
+A user plugin is shared as `<name>-chief-plugin.tgz`. `README.md` inside the package is the usage. Pack archives the whole package directory. A flat plugin may keep the usage beside the file as `<name>.md`; pack stores that as `README.md`.
+
+```bash
+chief.plugin pack weather
+chief.plugin pack weather -o /tmp/weather-chief-plugin.tgz
+chief.plugin pack weather --with ./weather-notes.txt
+```
+
+Install from the archive, or from a public GitHub directory that holds one `<name>_chief-plugin.sh` and a `README.md` (or `<name>.md`), plus `files/`, `scripts/`, and `templates/` when the plugin has them. The GitHub clone uses https and does not use your SSH keys. `--path` is the directory inside the repository. Install places the package at `<plugins-dir>/<name>/`.
+
+```bash
+chief.plugin install ./weather-chief-plugin.tgz
+chief.plugin install https://github.com/example/tools --path plugins/weather
+chief.plugin install https://github.com/example/tools/tree/main/plugins/weather
+chief.reload
+```
+
+Install copies the package into `<plugins-dir>/<name>/` and keeps the usage as `README.md`. It does not commit the files. `--force` replaces a plugin that is already there.
+
 ## 🔄 Plugin Management Commands
 
 ### Development Workflow
@@ -703,7 +739,7 @@ chief.config-set PLUGINS_GIT_REPO "git@github.com:yourteam/bash-plugins.git"
 chief.config-set PLUGINS_PATH "$HOME/team_plugins"
 
 # Update plugins from remote repository
-chief.plugins-update
+chief.plugin update
 ```
 
 ---
@@ -749,6 +785,7 @@ test_myproject_deploy
 
 ## Next Steps
 
+- **[Conventions](conventions.html)** - Plugin names, the package skeleton, and where secrets go
 - **[Configuration](configuration.html)** - Advanced setup and team collaboration
 - **[User Guide](user-guide.html)** - Learn core Chief features
 - **[Reference](reference.html)** - Complete command reference

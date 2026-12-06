@@ -7,7 +7,7 @@
 # with the plugins folder deep inside it) holding team and personal settings,
 # profiles and secrets. Covers: layered settings, profiles running before
 # plugins and once, chief.on_startup, chief.host_is, CHIEF_CFG_USER checks,
-# layered secrets, chief.plugins-repo and install.sh --repo.
+# layered secrets, chief.plugin repo and install.sh --repo.
 # Everything runs in a scratch HOME; nothing touches the user's setup.
 ########################################################################
 
@@ -69,7 +69,7 @@ EOF
 printf 'SEEN_AT_LOAD="$TEAM_VAR/${HOST_VAR:-}"\nSTARTUP_ORDER="${STARTUP_ORDER:-}plugin;"\n' > "$D/probe_chief-plugin.sh"
 ( cd "$SEED" && "${GIT[@]}" add -A && "${GIT[@]}" commit -qm seed && "${GIT[@]}" push -q origin main ) >/dev/null 2>&1
 
-# A host already pointed at the repo (as chief.plugins-repo / install.sh --repo would leave it).
+# A host already pointed at the repo (as chief.plugin repo / install.sh --repo would leave it).
 HOMEA="$WORK/home-a"
 mkdir -p "$HOMEA"
 "${GIT[@]}" clone -q "$BARE" "$HOMEA/chief_plugins" 2>/dev/null
@@ -163,7 +163,7 @@ check "Unset settings: the repo location, CHIEF_CFG_USER and SSH_LOAD_KEYS stay 
   "$( [[ "$out" == *"sshload=[unset] repo=[unset] user=[unset]"* ]]; echo $?)" "$out"
 
 # --- Colors survive a reload with its output silenced -----------------------
-# chief.config --shared and chief.plugins-repo reload with >/dev/null; that used to turn every
+# chief.config --shared and chief.plugin repo reload with >/dev/null; that used to turn every
 # color (prompt included) off until a new terminal, since stdout wasn't a TTY for that call.
 out="$(env -i PATH="$PATH" TERM=xterm HOME="$HOMEU" CHIEF_FORCE_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$HOMEU/.chief_config.sh" \
   "$BASH" --norc --noprofile -ic 'source "$CHIEF_PATH/chief.sh" >/dev/null 2>&1; unset CHIEF_FORCE_COLOR
@@ -301,32 +301,32 @@ check "shared-profile --personal: the repo's first users/ gets a team-repo note,
 mv "$WORK/users.aside" "$HAP/users"
 write_cfg "$HOMEA"
 
-# --- chief.plugins-repo (a host that already has Chief) ------------------
+# --- chief.plugin repo (a host that already has Chief) ------------------
 HOMEC="$WORK/home-c"; mkdir -p "$HOMEC"
 printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_PLUGINS_TYPE="local"\nCHIEF_CFG_PLUGINS_PATH=""\n#CHIEF_CFG_USER=""\n' > "$HOMEC/.chief_config.sh"
-out="$(start "$HOMEC" -c "chief.plugins-repo '$BARE' --path $FOLDER")"
+out="$(start "$HOMEC" -c "chief.plugin repo '$BARE' --path $FOLDER")"
 cfg="$(cat "$HOMEC/.chief_config.sh")"
-check "plugins-repo: without --user (no terminal) it still sets up, and warns that this is a team repo" \
+check "plugin repo: without --user (no terminal) it still sets up, and warns that this is a team repo" \
   "$( [[ -d "$HOMEC/chief_plugins/.git" && "$out" == *"This is a team repo"*"chief.config-set user"* ]] && ! grep -q '^CHIEF_CFG_USER="[^"]' <<<"$cfg"; echo $?)" "$out"
-out="$(start "$HOMEC" -c "chief.plugins-repo '$BARE' --path $FOLDER/ --user alice; echo \"layers=[\$CHIEF_CONFIG_LAYERS]\"")"
+out="$(start "$HOMEC" -c "chief.plugin repo '$BARE' --path $FOLDER/ --user alice; echo \"layers=[\$CHIEF_CONFIG_LAYERS]\"")"
 cfg="$(cat "$HOMEC/.chief_config.sh")"
-check "plugins-repo: clones the repo and points the config at the deep folder, as the user" \
+check "plugin repo: clones the repo and points the config at the deep folder, as the user" \
   "$( [[ -d "$HOMEC/chief_plugins/.git" && "$cfg" == *"CHIEF_CFG_PLUGINS_TYPE=\"remote\""* && "$cfg" == *"CHIEF_CFG_PLUGINS_GIT_PATH=\"$FOLDER\""* && "$cfg" == *"CHIEF_CFG_USER=\"alice\""* && "$cfg" == *"CHIEF_CFG_PLUGINS_GIT_REPO=\"$BARE\""* ]]; echo $?)" "$cfg"
-check "plugins-repo: reports what the repo holds and applies the shared settings right away" \
+check "plugin repo: reports what the repo holds and applies the shared settings right away" \
   "$( [[ "$out" == *"Found: shared settings, shared profile"*"your settings, your profile"* && "$out" == *"layers=[local shared personal]"* ]]; echo $?)" "$out"
-out="$(start "$HOMEC" -c "chief.plugins-repo '$WORK/other.git' --user alice")"
-check "plugins-repo: refuses to reuse a folder that's a clone of another repo" \
+out="$(start "$HOMEC" -c "chief.plugin repo '$WORK/other.git' --user alice")"
+check "plugin repo: refuses to reuse a folder that's a clone of another repo" \
   "$( [[ "$out" == *"already a clone of"* ]]; echo $?)" "$out"
 # Non-empty local plugins (not a git clone): move aside, then clone.
 HOMEC2="$WORK/home-c2"; mkdir -p "$HOMEC2/chief_plugins/home"
 printf 'local\n' > "$HOMEC2/chief_plugins/home/keep-me"
 printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_PLUGINS_TYPE="local"\nCHIEF_CFG_PLUGINS_PATH=""\n#CHIEF_CFG_USER=""\n' > "$HOMEC2/.chief_config.sh"
-out="$(start "$HOMEC2" -c "chief.plugins-repo '$BARE' --path $FOLDER --user alice")"
+out="$(start "$HOMEC2" -c "chief.plugin repo '$BARE' --path $FOLDER --user alice")"
 bak=( "$HOMEC2"/chief_plugins_backup_* )
-check "plugins-repo: backs up a non-empty local plugins folder, then clones" \
+check "plugin repo: backs up a non-empty local plugins folder, then clones" \
   "$( [[ -d "$HOMEC2/chief_plugins/.git" && -f "${bak[0]}/home/keep-me" && "$out" == *"backed up"* ]]; echo $?)" "$out"
-out2="$(start "$HOMEC2" -c "chief.plugins-repo '$BARE' --path $FOLDER --user alice")"
-check "plugins-repo: second run is idempotent (already using, no Next:)" \
+out2="$(start "$HOMEC2" -c "chief.plugin repo '$BARE' --path $FOLDER --user alice")"
+check "plugin repo: second run is idempotent (already using, no Next:)" \
   "$( [[ "$out2" == *"Already using"* && "$out2" != *"Next:"* ]]; echo $?)" "$out2"
 
 # --- A repo only you use (no users/ folder): never asks for a user -------

@@ -253,7 +253,7 @@ chief.secrets_password-save     # Save its password (Keychain / keyring / obfusc
 chief.secrets_file-edit --shared    # Secrets for every host, in the shared repo (also --personal, --local)
 
 # Shared repo (solo or team): same plugins, settings, profile and secrets on every host
-chief.plugins-repo <url> --path <folder> [--user <name>]  # adopt it on this host
+chief.plugin repo <url> --path <folder> [--user <name>]  # adopt it on this host
 chief.shared-profile [--personal]  # shared start-up code (a shared ~/.bash_profile)
 chief.config --shared|--personal   # shared Chief settings
 chief.host_is my-laptop 'deploy@*'  # in shared files: this host, or this login on any host
@@ -537,8 +537,8 @@ chief.whereis function_name   # Find where function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management
-chief.plugins-update          # Update remote plugins (if configured)
-chief.plugins-root             # Navigate to plugins directory
+chief.plugin update           # Update remote plugins (if configured)
+chief.plugin root             # Navigate to plugins directory
 ```
 
 #### `chief.plugin` symlink mode

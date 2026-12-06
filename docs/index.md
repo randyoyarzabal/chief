@@ -47,7 +47,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 **This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
-chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
 A plugins folder that is not already a clone of that repo is moved to `<dir>_backup_<timestamp>` first. Running it again with the same repo, path, and user reports **Already using …** and changes nothing.
@@ -106,8 +106,8 @@ Chief comes with **8 powerful plugins** providing **58+ functions** for your dai
 - `chief.whereis <function>` - Find any function across all plugins
 - `chief.status` - Banner plus a health summary (functions, plugins, enabled/disabled, secrets loaded in this shell and how)
 - `chief.plugin enable|disable|status` - Turn core, user and contrib plugins on or off
-- `chief.plugins-repo` - Adopt your shared repo on a host in one step (or `install.sh --repo` on a new one): same plugins, settings, start-up profile and secrets everywhere, whether it's just you across hosts or a whole team
-- `chief.plugins-*` - Plugin management and discovery tools
+- `chief.plugin repo` - Adopt your shared repo on a host in one step (or `install.sh --repo` on a new one): same plugins, settings, start-up profile and secrets everywhere, whether it's just you across hosts or a whole team
+- `chief.plugin update|root` - Update remote plugins, or open the plugins directory
 
 ### **Secrets Plugin** (5 functions)
 

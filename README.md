@@ -59,7 +59,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 **This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
-chief.plugins-repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
 ```
 
 A plugins folder that is not already a clone of that repo is moved to `<dir>_backup_<timestamp>` first. Running it again with the same repo, path, and user reports **Already using …** and changes nothing.
@@ -116,7 +116,7 @@ Chief comes with **8 powerful plugins** providing **58+ functions** for your dai
 
 - `chief.help` - Interactive help system with plugin browsing
 - `chief.whereis <function>` - Find any function across all plugins
-- `chief.plugins-*` - Plugin management and discovery tools
+- `chief.plugin repo|update|root` - Adopt a shared plugins repo, update it, and open its directory
 - `chief.plugin enable|disable [core.|contrib.]<name>` - Enable or disable core, contrib or user plugins; `chief.plugin status` shows state
 
 ### Secrets Plugin (5 functions)
@@ -188,13 +188,9 @@ Core SSH helpers (always available):
 - `chief.git_config-user` - Quick user configuration setup
 - Complete workflow support: tagging, amending, credential caching, URL management
 
-### Chainguard Plugin `cg` (contrib, off by default)
+### Chainguard helpers `cg` (not shipped)
 
-Enable with `chief.plugin enable contrib.cg`. Chief ships only the wrapper: it sources your local copy of the Chainguard customer-success helper functions (set the path with `chief.config-set cg_helper_functions "<path>"`) and exposes them as `cg.*` commands, each with `-?`/`--help`:
-
-- `cg.help` - List the cg commands
-- `cg.setup_customer_org`, `cg.create_customer_yaml`, `cg.get_customer_id`, `cg.cli`, `cg.console`, `cg.tag_history`, and more
-- `cg.reload` - Re-source the helper functions after pulling updates
+Chief does not ship `cg`. Copy the `cg` package into your plugins repo. On a host that uses it, put the helper-file path in `~/.config/cg/helper-path`. `cg.help` lists the commands.
 
 ### Monitor inputs `ddc` (contrib, off by default)
 

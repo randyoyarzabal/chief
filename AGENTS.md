@@ -4,13 +4,14 @@
 
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
-The human guide is `docs/plugin-development.md`. This file wins on which tier a plugin belongs to, what its commands are called, how help credits an external tool, and what has to be true before a user plugin can ship as contrib.
+The human guide is `docs/plugin-development.md`. Names, the package skeleton, and where secrets go are in `docs/conventions.md`. This file wins on which tier a plugin belongs to, what its commands are called, how help credits an external tool, and what has to be true before a user plugin can ship as contrib.
 
 ## Facts
 
 | Item | Value |
 |------|--------|
-| Plugin file | `<name>_chief-plugin.sh` |
+| Plugin file | `<name>/<name>_chief-plugin.sh`, or a flat `<name>_chief-plugin.sh` in the plugins directory |
+| Package | `<name>/` holds the plugin file, `README.md`, and `files/`, `scripts/`, `templates/`. The loader does not walk those three directories |
 | Name | The text before the first `_`. `weather_chief-plugin.sh` is `weather`. A name with an underscore is the wrong name at load time (`my_tool_chief-plugin.sh` loads as `my`) |
 | Allowed name | Lowercase letters and digits, starting with a letter. No underscore, no hyphen |
 | Must be sourced | If `$0` is the file, print an error and exit. Never run it as a script |
@@ -38,7 +39,7 @@ A private plugin does not become contrib because it is useful on one desk. It be
 
 ## Write a user plugin so it can become contrib later
 
-Use the contrib prefix now: `<name>.<verb>`, the same prefix as `cg.` in `libs/contrib/plugins/cg_chief-plugin.sh`. Moving the file into contrib does not rename commands.
+Use the contrib prefix now: `<name>.<verb>`, the same prefix as `ddc.` in `libs/contrib/plugins/ddc_chief-plugin.sh`. Moving the file into contrib does not rename commands.
 
 `chief.<name>_<verb>` is the core prefix. A user plugin written that way has to be renamed to enter core, and it does not match contrib. Do not use it for a plugin that might be contributed.
 
@@ -46,7 +47,7 @@ Rules:
 
 1. The file sources cleanly when its tool is missing. The command prints one error and returns 1. Sourcing the file must not return an error. `tests/plugin-tests.sh` fails a shipped plugin whose source fails.
 2. No output while the file is being sourced. The template's "plugin loaded" line is for a brand-new personal plugin. Remove it before the plugin is shared or shipped. Every new shell would print it.
-3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config-set`, with no default that points at one person's checkout. See `CHIEF_CFG_CG_HELPER_FUNCTIONS` in the `cg` plugin.
+3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config-set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
 4. `<name>.setup` does onboarding in one command and is safe to run twice. It installs what it can and says the one next step when it cannot (for example `xcode-select --install`, then run `<name>.setup` again).
 5. Help uses the color-coded block below. `<name>.help` lists the commands. `<name>.<command> -?` and `--help` print that command's usage.
 6. Helpers are functions named `__<name>_*`. They are not commands.
@@ -57,11 +58,21 @@ Rules:
 11. The plugin's own help is its documentation while it is a user plugin. Do not add it to Chief's README, website, or changelog until it is actually in this repo.
 12. If the plugin runs another program, follow [Backend tools](#backend-tools). The file still sources when that program is missing.
 
-`chief.plugin <name>` creates the user file from `templates/chief_plugin_template.sh`. That is the starting point. Edit it to match the rules above when the plugin should be able to move later. The template help is plain text. Replace it with the color-coded block below before the plugin is shared.
+`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. Edit the skeleton to match the rules above when the plugin should be able to move later. The template help is plain text. Replace it with the color-coded block below before the plugin is shared.
+
+## Share a user plugin
+
+A user plugin leaves the machine as `<name>-chief-plugin.tgz`. It is not copied into Chief to be shared.
+
+`README.md` inside the package is the usage. `chief.plugin pack <name>` refuses to run without it (a flat plugin may keep the usage beside the file as `<name>.md`; pack stores that as `README.md`). The archive is the package: `<name>_chief-plugin.sh`, `README.md`, and `files/`, `scripts/`, and `templates/` when they are present. `--with <file>` adds another file at the archive root under its own name. A symlink is stored as a regular file.
+
+`chief.plugin install <file.tgz>` places the package at `<plugins-dir>/<name>/`. `chief.plugin install https://github.com/<owner>/<repo> --path <dir>` clones that public repository over https (no SSH keys) and installs the one plugin in `<dir>`. That directory holds the plugin file and `README.md` or `<name>.md`. `--ref` selects a branch or tag. `--force` replaces a plugin of the same name. Chief does not commit the installed files. Run `chief.reload` to load them.
+
+The same rules as a plugin that might become contrib apply to a shared tarball: no secrets, no personal paths, it sources cleanly, and help uses the color-coded block.
 
 ## Color-coded help
 
-Every command stores its help in `local USAGE` and prints it with `echo -e "${USAGE}"`. `-?` and `--help` print it and return 0. This is the same block as `chief.etc_chmod-f` and `chief.plugins-repo`.
+Every command stores its help in `local USAGE` and prints it with `echo -e "${USAGE}"`. `-?` and `--help` print it and return 0. This is the same block as `chief.etc_chmod-f` and `chief.plugin repo`.
 
 Section labels, in this order. Skip a section that has nothing to say.
 
@@ -100,7 +111,7 @@ Do this only when the maintainer wants it shipped.
 - No secrets, personal paths, or hostnames.
 - `<name>.setup` is idempotent. Help uses the color-coded block. Helpers are `__<name>_*`.
 - If it runs another program, `<name>.help` credits that program and names the platforms it runs on and the ones it does not.
-- Add the GPL header used by `libs/contrib/plugins/cg_chief-plugin.sh`.
+- Add the GPL header used by `libs/contrib/plugins/ddc_chief-plugin.sh`.
 - The header comment says the plugin is off by default and gives `chief.plugin enable contrib.<name>`.
 - Do not add the name to the default `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB`. Contrib stays opt-in.
 - Delete or stop shipping the copy in the private plugins repo. Two copies define the same functions twice.
