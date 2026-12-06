@@ -865,17 +865,68 @@ function __chief_secrets_store_put() {
   [[ -n "$(__chief_secrets_store_get "$file" "$store")" ]]
 }
 
+# The keychain account is the secrets file's absolute path. After that file moves, the
+# saved item is still under the old path. Return that account when it is the only one
+# for this filename and the old path is gone (or is this same file through a link).
+# Does not create or delete a keychain item. Attributes only: no -g/-w, so the password
+# is not printed.
+function __chief_secrets_keychain_moved_account() {
+  local file="$1" base acct resolved kc=() matches=()
+  base="${file##*/}"
+  [[ -n "$base" ]] || return 1
+  [[ -n "${CHIEF_SECRETS_KEYCHAIN:-}" ]] && kc=("$CHIEF_SECRETS_KEYCHAIN")
+  while IFS= read -r acct; do
+    [[ -n "$acct" && "$acct" != "$file" ]] || continue
+    [[ "${acct##*/}" == "$base" ]] || continue
+    if [[ ! -e "$acct" ]]; then
+      matches+=("$acct")
+      continue
+    fi
+    resolved="$(realpath "$acct" 2>/dev/null || true)"
+    [[ "$resolved" == "$file" ]] && matches+=("$acct")
+  # Records are separated by a new "keychain:" line, not a blank line.
+  done < <(security dump-keychain "${kc[@]}" 2>/dev/null | awk -v svc="$CHIEF_SECRETS_STORE_SERVICE" '
+    function emit() {
+      if (hit && acct != "") print acct
+      hit = 0
+      acct = ""
+    }
+    /^keychain:/ { emit(); next }
+    $0 ~ "\"svce\"<blob>=\"" svc "\"" { hit = 1; next }
+    match($0, /"acct"<blob>="[^"]*"/) {
+      s = substr($0, RSTART, RLENGTH)
+      sub(/^"acct"<blob>="/, "", s)
+      sub(/"$/, "", s)
+      acct = s
+    }
+    END { emit() }
+  ')
+  # More than one old path for this filename is ambiguous: do not guess.
+  (( ${#matches[@]} == 1 )) || return 1
+  printf '%s' "${matches[0]}"
+}
+
+# Read a macOS keychain password for <account>. Empty when it is not there.
+function __chief_secrets_keychain_pw() {
+  local account="$1"
+  if [[ -n "${CHIEF_SECRETS_KEYCHAIN:-}" ]]; then
+    security find-generic-password -s "$CHIEF_SECRETS_STORE_SERVICE" -a "$account" -w "$CHIEF_SECRETS_KEYCHAIN" 2>/dev/null
+  else
+    security find-generic-password -s "$CHIEF_SECRETS_STORE_SERVICE" -a "$account" -w 2>/dev/null
+  fi
+}
+
 # Print the stored password for <secrets_file>; optional <store> limits where to look.
 # Returns 1 when none is stored.
 function __chief_secrets_store_get() {
-  local file="$1" only="${2:-}" kind pw dir id
+  local file="$1" only="${2:-}" kind pw dir id moved
   if [[ -z "$only" || "$only" == "keychain" ]]; then
     kind="$(__chief_secrets_keychain_kind)"
     if [[ "$kind" == "macos" ]]; then
-      if [[ -n "${CHIEF_SECRETS_KEYCHAIN:-}" ]]; then
-        pw="$(security find-generic-password -s "$CHIEF_SECRETS_STORE_SERVICE" -a "$file" -w "$CHIEF_SECRETS_KEYCHAIN" 2>/dev/null)"
-      else
-        pw="$(security find-generic-password -s "$CHIEF_SECRETS_STORE_SERVICE" -a "$file" -w 2>/dev/null)"
+      pw="$(__chief_secrets_keychain_pw "$file")"
+      if [[ -z "$pw" ]]; then
+        moved="$(__chief_secrets_keychain_moved_account "$file")"
+        [[ -n "$moved" ]] && pw="$(__chief_secrets_keychain_pw "$moved")"
       fi
     elif [[ "$kind" == "linux" ]]; then
       pw="$(secret-tool lookup service "$CHIEF_SECRETS_STORE_SERVICE" account "$file" 2>/dev/null)"
