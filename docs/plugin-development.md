@@ -837,7 +837,9 @@ chief.release_publish --next v3.2.1           # do it
 
 `chief.release_pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
 
-`chief.release_publish` runs: checks → test suite → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
+`chief.release_publish` runs: checks → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
+
+The test suite runs in CI on the pull request, and the release won't merge unless it passes, so it isn't run on your machine too. Add `--run-tests` to run it locally as well. With `--no-ci` (no CI to wait for) it runs locally instead. `chief.release_prepare` always runs it locally.
 
 To review the release commit before going public, run `chief.release_prepare` first, then `chief.release_publish` when ready.
 

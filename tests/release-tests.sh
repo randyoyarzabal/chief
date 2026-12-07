@@ -20,6 +20,7 @@
 #   - release and next-dev commits hold only the bump's files; stray changes stop them
 #   - the merge is pinned to the tested commit (a push to dev during CI is not released)
 #   - no CI checks reported is not a pass (--no-ci skips CI explicitly)
+#   - publish leaves the test suite to CI unless --no-ci or --run-tests; prepare runs it
 #   - the tag goes on the release merge even after main moved on; missing notes on main stop
 #     the GitHub release; an unprepared cycle whose version is already tagged is refused
 #   - release-notes tidying (comments, empty sections, code fences)
@@ -658,6 +659,13 @@ test_dry_run_and_status() {
     check "dry run exits 0"                       [ $? -eq 0 ] || show_out
     check "dry run marks steps as would"          contains "$TEMP_DIR/out.log" "○ Would: Merge into main"
     check "dry run says nothing changed"          contains "$TEMP_DIR/out.log" "Nothing was changed"
+    check "publish leaves the tests to CI"        contains "$TEMP_DIR/out.log" "↷ Run the test suite (CI runs them on the pull request)"
+    run_chief chief.release_publish --next v9.8.1 --dry-run --run-tests
+    check "--run-tests runs them here too"        contains "$TEMP_DIR/out.log" "○ Would: Run the test suite"
+    run_chief chief.release_publish --next v9.8.1 --dry-run --no-ci
+    check "--no-ci runs them here"                contains "$TEMP_DIR/out.log" "○ Would: Run the test suite"
+    run_chief chief.release_prepare --next v9.8.1 --dry-run
+    check "prepare runs them here"                contains "$TEMP_DIR/out.log" "○ Would: Run the test suite"
     run_chief chief.release_status
     check "status exits 0"                        [ $? -eq 0 ] || show_out
     check "status shows pending steps"            contains "$TEMP_DIR/out.log" "· Run the test suite"

@@ -946,7 +946,7 @@ function __chief_release_retarget_hint() {
 #   nextdev     dev's last commit is "Start vA.B.C-dev development (after vX.Y.Z)", or
 #               (nextdev_pending) VERSION was bumped to vA.B.C-dev but that commit wasn't made yet
 function __chief_release_engine() {
-  local mode="$1" dry="$2" next="$3" track="$4" admin="${5:-false}" noci="${6:-false}"
+  local mode="$1" dry="$2" next="$3" track="$4" admin="${5:-false}" noci="${6:-false}" runtests="${7:-false}"
   local remote repo
   remote="$(__chief_release_remote)"
   repo="$(__chief_release_repo)"
@@ -1099,7 +1099,12 @@ function __chief_release_engine() {
   # 2-4. Prepare: tests, bump, commit and push
   case $phase in
     unprepared)
-      if __chief_release_todo; then
+      # Publishing waits for CI on the pull request and won't merge if it fails, so the
+      # suite runs there only. Locally it runs for prepare, --no-ci, or --run-tests.
+      if [[ $mode == publish ]] && ! $noci && ! $runtests; then
+        __chief_steps_start
+        __chief_steps_skip "CI runs them on the pull request"
+      elif __chief_release_todo; then
         # CHIEF_RELEASE_TEST_CMD overrides the suite (used by tests/release-tests.sh).
         if ! __chief_steps_exec bash -c "${CHIEF_RELEASE_TEST_CMD:-bash \"${CHIEF_PATH}/tests/run-tests.sh\"}"; then
           __chief_steps_fail "tests failed" "Fix them on dev, then re-run."
@@ -1435,6 +1440,7 @@ function __chief_release_parse_opts() {
       --yes|-y)   yes=true; shift ;;
       --admin)    admin=true; shift ;;
       --no-ci)    noci=true; shift ;;
+      --run-tests) runtests=true; shift ;;
       *)          __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
@@ -1556,7 +1562,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config-set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false noci=false
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
   __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
@@ -1571,11 +1577,11 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
 }
 
 function chief.release_publish() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --next vX.Y.Z [--admin] [--no-ci] [--track main|dev] [--dry-run] [--yes]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--track main|dev] [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Releases the version on dev and starts the next development cycle, in one run:
-    checks, tests, bump, commit and push dev (if chief.release_prepare has not done it),
+    checks, bump, commit and push dev (if chief.release_prepare has not done it),
     open the dev → main pull request, wait for CI, merge, tag, create the GitHub release,
     merge main back into dev, start vX.Y.Z-dev, commit and push dev.
   It asks before every push, merge and publish. If it stops for any reason, run the
@@ -1588,6 +1594,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
                   pull request stops the release with a hint instead of merging.
   --no-ci         Don't wait for CI on the pull request. Without it the release waits for the
                   checks to pass, and stops if none are reported before the timeout.
+                  With --no-ci the test suite runs on this machine first.
+  --run-tests     Also run the test suite on this machine before pushing. Without it the
+                  tests run only in CI, which must pass before the merge.
   --track BRANCH  Also switch your own Chief updates to main or dev (CHIEF_CFG_UPDATE_BRANCH).
                   Without it your config is not touched.
   --dry-run       Show every step and what it would do; change nothing
@@ -1601,14 +1610,14 @@ ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config-set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false noci=false
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
   __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
   local mode=publish
   local rc
-  __chief_release_engine publish "$dry" "$next" "$track" "$admin" "$noci"
+  __chief_release_engine publish "$dry" "$next" "$track" "$admin" "$noci" "$runtests"
   rc=$?
   # A run that stopped early keeps its step log for the failure output; remove it now.
   __chief_steps_cleanup
