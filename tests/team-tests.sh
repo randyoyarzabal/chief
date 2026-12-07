@@ -151,6 +151,29 @@ out="$(start "$HOMEA" -c 'chief.config-set -y hints false')"
 check "config-set: says when the shared settings also set it (and take precedence)" \
   "$( [[ "$out" == *"also set in the shared repo's shared settings"* ]]; echo $?)" "$out"
 
+# --- chief.config / chief.shared config warn when a later layer wins -------
+# The editors wait a second first: chief.config spots a save by its modification time,
+# which macOS reports to the second.
+printf '#!/bin/sh\nsleep 1\nprintf "CHIEF_CFG_HINTS=false\\nCHIEF_CFG_BANNER=false\\nCHIEF_CFG_VERBOSE=false\\n" >> "$1"\n' > "$WORK/cfg-editor.sh"
+printf '#!/bin/sh\nsleep 1\nprintf "CHIEF_CFG_BANNER=true\\n" >> "$1"\n' > "$WORK/cfg-same-editor.sh"
+chmod +x "$WORK/cfg-editor.sh" "$WORK/cfg-same-editor.sh"
+out="$(start "$HOMEA" -c 'chief.config' EDITOR="$WORK/cfg-editor.sh")"
+check "chief.config: warns when the shared settings override a setting you changed" \
+  "$( [[ "$out" == *'CHIEF_CFG_HINTS="false" here has no effect: the shared settings set it to "true"'*"chief.shared config"* ]]; echo $?)" "$out"
+check "chief.config: names your settings in the repo when they are the ones that win" \
+  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here has no effect: your settings in the shared repo set it to "true"'*"chief.shared config --personal"* ]]; echo $?)" "$out"
+check "chief.config: no warning for a setting that takes effect" \
+  "$( [[ "$out" != *"CHIEF_CFG_VERBOSE"*"no effect"* ]]; echo $?)" "$out"
+write_cfg "$HOMEA"
+out="$(start "$HOMEA" -c 'chief.config' EDITOR="$WORK/cfg-same-editor.sh")"
+check "chief.config: no warning when your value is the one in effect" \
+  "$( [[ "$out" != *"no effect"* ]]; echo $?)" "$out"
+write_cfg "$HOMEA"
+out="$(start "$HOMEA" -c 'chief.shared config' EDITOR="$WORK/cfg-editor.sh")"
+check "chief.shared config: warns when your personal settings override the shared one" \
+  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here has no effect'*"chief.shared config --personal"* && "$out" != *"CHIEF_CFG_HINTS"*"no effect"* ]]; echo $?)" "$out"
+"${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
+
 # --- Unset settings get the template's defaults --------------------------
 # A host config that leaves settings out (because the shared settings set them)
 # must behave like a fresh install, not treat a missing on/off setting as "on".

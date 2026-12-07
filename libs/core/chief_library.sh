@@ -1338,9 +1338,16 @@ function __chief_shared_config_edit() {
   local personal="$1" gui="$2" out file made edited=true
   out="$(__chief_shared_file .chief_shared-config.sh config.sh "$personal" config)" || return 1
   { IFS= read -r file; IFS= read -r made; } <<< "$out"
+  local before=""
+  if ! $personal; then
+    before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "$file" "$before" 2>/dev/null
+  fi
   if __chief_shared_edit "$file" "$made" "$gui"; then
     __chief_load_library >/dev/null 2>&1 && echo -e "${CHIEF_COLOR_GREEN}Settings reloaded.${CHIEF_NO_COLOR} (Prompt, ls-color and banner start-up settings need a new terminal.)"
+    [[ -n "$before" ]] && __chief_config_override_warn shared "$file" "$before"
+    [[ -n "$before" ]] && rm -f "$before"
   else
+    [[ -n "$before" ]] && rm -f "$before"
     [[ -n "$made" ]] && return 0
     edited=false
   fi
@@ -4474,10 +4481,18 @@ Some changes require terminal restart to take full effect.
     esac
   done
 
+  # Keep a private copy to see which settings the edit changed.
+  local before rc=0
+  before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "${CHIEF_CONFIG}" "$before" 2>/dev/null
   # Third parameter is to reload entire library if config is modified.
-  __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload" && {
+  if __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload"; then
     echo -e "${CHIEF_COLOR_YELLOW}Terminal/session restart is required for some changes to take effect.${CHIEF_NO_COLOR}"
-  }
+    [[ -n "$before" ]] && __chief_config_override_warn local "${CHIEF_CONFIG}" "$before"
+  else
+    rc=1
+  fi
+  [[ -n "$before" ]] && rm -f "$before"
+  return $rc
 }
 
 function chief.config-set() {
@@ -4776,6 +4791,45 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   __chief_config_restart_note "${config_var}"
   __chief_config_layer_note "${config_var}"
+}
+
+# CHIEF_CFG_ settings whose assignment lines differ between two versions of a config file,
+# one name per line. Usage: __chief_config_changed_vars <before-file> <after-file>
+function __chief_config_changed_vars() {
+  local re='^[[:space:]]*(export[[:space:]]+)?(CHIEF_CFG_[A-Za-z0-9_]+)='
+  diff <(grep -E "$re" "$1" 2>/dev/null | sort) <(grep -E "$re" "$2" 2>/dev/null | sort) 2>/dev/null \
+    | sed -nE 's/^[<>][[:space:]]*(export[[:space:]]+)?(CHIEF_CFG_[A-Za-z0-9_]+)=.*/\2/p' | sort -u
+}
+
+# After a config file is edited and reloaded: warn about each setting changed in it that
+# doesn't take effect because a later layer sets it too (host config < shared < personal).
+# Usage: __chief_config_override_warn <local|shared> <edited-file> <before-file>
+function __chief_config_override_warn() {
+  local layer="$1" file="$2" before="$3" dir user_dir var mine now f where cmd
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$file" ]] || return 0
+  user_dir="$(__chief_user_dir 2>/dev/null)"
+  local later=()
+  [[ $layer == local ]] && later+=("$dir/.chief_shared-config.sh|the shared settings|chief.shared config")
+  [[ -n "$user_dir" ]] && later+=("$user_dir/config.sh|your settings in the shared repo|chief.shared config --personal")
+  while IFS= read -r var; do
+    [[ -n "$var" ]] || continue
+    [[ " ${CHIEF_LOCAL_ONLY_SETTINGS} " == *" ${var} "* ]] && continue
+    # The value this file alone gives (a subshell, so nothing leaks), and the one in effect.
+    mine="$( unset "$var"; source "$file" >/dev/null 2>&1; printf '%s' "${!var-__chief_unset__}" )"
+    [[ $mine == __chief_unset__ ]] && continue
+    now="${!var-}"
+    [[ "$mine" == "$now" ]] && continue
+    # The last layer that sets it is the one that wins.
+    where=""; cmd=""
+    for f in "${later[@]}"; do
+      if grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "${f%%|*}" 2>/dev/null; then
+        f="${f#*|}"; where="${f%%|*}"; cmd="${f#*|}"
+      fi
+    done
+    [[ -n "$where" ]] || continue
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${var}=\"${mine}\" here has no effect: ${where} set it to \"${now}\", and they win over this file. Change it there: ${CHIEF_COLOR_GREEN}${cmd}${CHIEF_NO_COLOR}"
+  done < <(__chief_config_changed_vars "$before" "$file")
 }
 
 # After chief.config-set: if the shared or personal settings in the shared repo also set this
