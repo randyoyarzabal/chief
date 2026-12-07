@@ -53,14 +53,14 @@ For environments without git connectivity:
 
 This is the setup that travels. Best practice is a dedicated Chief plugins repo: plugins, shared settings, and the start-up profile, and nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
-**This host has no Chief.**
+**A host that has no Chief.**
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git
 ```
 
-**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
+**A host that already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
 chief.plugin repo git@github.com:yourusername/my-plugins.git

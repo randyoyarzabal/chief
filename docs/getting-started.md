@@ -36,14 +36,14 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 This is the setup that travels. Best practice is a dedicated Chief plugins repo: your plugins, `.chief_shared-config.sh` (settings on every host), `.chief_shared-profile.sh` (start-up code on every host), and `.chief_shared-secrets` (the shared secrets file). Nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
-**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root. `--repo` is new in v3.2.1; until that release, the install line uses the dev branch.
+**A host that has no Chief.** Leave `--repo-path` out when the files sit at the repo root. `--repo` is new in v3.2.1; until that release, the install line uses the dev branch.
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git
 ```
 
-**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
+**A host that already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
 chief.plugin repo git@github.com:yourusername/my-plugins.git

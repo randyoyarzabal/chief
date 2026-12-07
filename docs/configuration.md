@@ -282,11 +282,11 @@ One command covers a single machine. The shared repo is what makes the next mach
 #### Onboard a host
 
 ```bash
-# This host has no Chief. Dedicated repo: files at the root, so no --repo-path.
+# A host that has no Chief. Dedicated repo: files at the root, so no --repo-path.
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git
 
-# This host already has Chief (switches it onto the shared settings and profile)
+# A host that already has Chief (switches it onto the shared settings and profile)
 chief.plugin repo git@github.com:yourusername/my-plugins.git
 ```
 
@@ -319,11 +319,11 @@ One command covers a single machine ([Getting Started](getting-started.html)). T
 ### TLDR
 
 ```bash
-# This host has no Chief. Dedicated repo: files at the root, so no --repo-path.
+# A host that has no Chief. Dedicated repo: files at the root, so no --repo-path.
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git
 
-# This host already has Chief. Switches it onto the shared settings and profile.
+# A host that already has Chief. Switches it onto the shared settings and profile.
 chief.plugin repo git@github.com:yourusername/my-plugins.git
 
 # Subfolder only: Chief's files live in a repo that also holds other things.
@@ -365,11 +365,11 @@ Everything lives at the repo root of a dedicated Chief plugins repo. `--path` an
 ### Onboarding a host
 
 ```bash
-# This host has no Chief. Dedicated repo: no --repo-path.
+# A host that has no Chief. Dedicated repo: no --repo-path.
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
   --repo <git-url>
 
-# This host already has Chief. Dedicated repo: no --path.
+# A host that already has Chief. Dedicated repo: no --path.
 chief.plugin repo <git-url>
 
 # Subfolder of a repo that also holds other things:

@@ -251,11 +251,11 @@ cd chief
 <h2>Shared repo</h2>
 <h3>The same Chief on every host</h3>
 <p>This is the setup that travels. Best practice is a dedicated Chief plugins repo: plugins, Chief settings, the start-up profile, and the shared secrets file live at the repo root. Do not pass <code>--path</code> or <code>--repo-path</code>. Turn an opt-in feature on once in the shared settings, such as the <code>kvm</code> or <code>ddc</code> contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in <code>if chief.host_is my-laptop; then ...; fi</code>.</p>
-<p><strong>This host has no Chief.</strong> Leave <code>--repo-path</code> out when the files sit at the repo root. The <code>--</code> gives <code>--repo</code> to the installer. <code>--repo</code> is new in v3.2.1; until that release, the install line uses the dev branch.</p>
+<p><strong>A host that has no Chief.</strong> Leave <code>--repo-path</code> out when the files sit at the repo root. The <code>--</code> gives <code>--repo</code> to the installer. <code>--repo</code> is new in v3.2.1; until that release, the install line uses the dev branch.</p>
 <pre><code>bash -c "$(curl -fsSL \
   https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git</code></pre>
-<p><strong>This host already has Chief.</strong> Same repo. This switches it onto the shared settings and profile.</p>
+<p><strong>A host that already has Chief.</strong> Same repo. This switches it onto the shared settings and profile.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git</code></pre>
 <p>A plugins folder that is not already a clone of that repo is moved to <code>&lt;dir&gt;_backup_&lt;timestamp&gt;</code> first. Running it again with the same repo and user reports <strong>Already using …</strong> and changes nothing.</p>
 <p><strong>Once, if the repo has no shared files yet</strong> (on a host that already uses it):</p>
