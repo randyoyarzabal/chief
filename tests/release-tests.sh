@@ -445,6 +445,67 @@ PY
     echo ""
 }
 
+# Ctrl+C at an interactive prompt during a step run and during the spinner: the background
+# command is stopped, temp files are removed, the command stops, and the shell's previous
+# Ctrl+C handling is back (including a trap the user had set).
+test_ctrl_c() {
+    log_info "Ctrl+C during a step run and the spinner"
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "    python3 not installed; skipping"; echo ""; return 0
+    fi
+    if ((BASH_VERSINFO[0] < 4)); then
+        echo "    interactive Chief needs Bash 4+; skipping under Bash ${BASH_VERSION}"; echo ""; return 0
+    fi
+    # Unique sleep lengths, so pgrep only sees this run's commands.
+    local a_dur="31.$$1" b_dur="32.$$2"
+    cat > "$TEMP_DIR/ctrlc-setup.sh" <<LIVE
+export CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null TERM=xterm-256color TMPDIR="$TEMP_DIR/"
+source "\$CHIEF_PATH/VERSION"; source "\$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+stepdemo() { __chief_steps_begin "Demo" "Long step" "Next"; __chief_steps_exec sleep $a_dur && __chief_steps_done; echo STEP_CONTINUED; __chief_steps_end; }
+spindemo() { __chief_spin "Spinning" "sleep $b_dur; echo hi" o; echo SPIN_CONTINUED; }
+LIVE
+    python3 - "$BASH" "$TEMP_DIR/ctrlc-setup.sh" "$a_dur" "$b_dur" > "$TEMP_DIR/out.log" 2>&1 <<'PY'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["PS1"] = "PROMPT$ "
+    os.execv(sys.argv[1], [sys.argv[1], "--norc", "-i"])
+def pump(t):
+    out, end = b"", time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try:
+                out += os.read(fd, 65536)
+            except OSError:
+                break
+    return out
+def say(s, t=1.0):
+    os.write(fd, (s + "\n").encode()); return pump(t)
+pump(1); say("source " + sys.argv[2], 2)
+out = say("stepdemo", 1.5); os.write(fd, b"\x03"); out += pump(1.5)
+out += say('echo "A_TRAP=[$(trap -p INT)] A_LOGS=$(ls "$TMPDIR"chief-steps.* 2>/dev/null | wc -l | tr -d \' \') A_SLEEPS=$(pgrep -f \'sleep ' + sys.argv[3] + '\' | wc -l | tr -d \' \')"')
+out += say("spindemo", 1.5); os.write(fd, b"\x03"); out += pump(1.5)
+out += say('echo "B_TRAP=[$(trap -p INT)] B_FILES=$(ls "$TMPDIR"chief-spin.* 2>/dev/null | wc -l | tr -d \' \') B_SLEEPS=$(pgrep -f \'sleep ' + sys.argv[4] + '\' | wc -l | tr -d \' \')"')
+out += say("trap 'echo SENTINEL' INT", 0.5)
+out += say("stepdemo", 1.5); os.write(fd, b"\x03"); out += pump(2)
+out += say('echo "C_TRAP=[$(trap -p INT)]"')
+say("exit", 0.5)
+sys.stdout.write(out.decode("utf-8", "replace"))
+PY
+    check "step run: marked interrupted"          contains "$TEMP_DIR/out.log" "Long step: interrupted"
+    check "step run: command stopped"             contains "$TEMP_DIR/out.log" "A_SLEEPS=0"
+    check "step run: log removed"                 contains "$TEMP_DIR/out.log" "A_LOGS=0"
+    check "step run: Ctrl+C handling restored"    contains "$TEMP_DIR/out.log" "A_TRAP=[]"
+    check "spinner: command stopped"              contains "$TEMP_DIR/out.log" "B_SLEEPS=0"
+    check "spinner: temp files removed"           contains "$TEMP_DIR/out.log" "B_FILES=0"
+    check "spinner: Ctrl+C handling restored"     contains "$TEMP_DIR/out.log" "B_TRAP=[]"
+    check "interrupted spinner stops its caller"  not_contains "$TEMP_DIR/out.log" "SPIN_CONTINUED"
+    check "user's own Ctrl+C trap restored"       contains "$TEMP_DIR/out.log" "C_TRAP=[trap -- 'echo SENTINEL' SIGINT]"
+    pkill -f "sleep $a_dur" 2>/dev/null; pkill -f "sleep $b_dur" 2>/dev/null
+    echo ""
+}
+
 test_gate() {
     log_info "dev-tools gate"
     local work="$TEMP_DIR/work" state
@@ -588,6 +649,7 @@ main() {
     test_steps_short_terminal
     test_steps_no_job_notices
     test_spinner
+    test_ctrl_c
     test_gate
     test_next_validation
     test_dry_run_and_status

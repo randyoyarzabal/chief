@@ -3224,8 +3224,63 @@ function __chief_steps_prune_logs() {
 # Remove this run's log. __chief_steps_end does it; a command that stops early (after
 # __chief_steps_fail and __chief_steps_show_log) can call it before returning.
 function __chief_steps_cleanup() {
-  [[ -n "$__CHIEF_STEPS_LOG" ]] && rm -f "$__CHIEF_STEPS_LOG" "${__CHIEF_STEPS_LOG}.rc" 2>/dev/null
+  [[ -n "$__CHIEF_STEPS_LOG" ]] && rm -f "$__CHIEF_STEPS_LOG" "${__CHIEF_STEPS_LOG}.rc" "${__CHIEF_STEPS_LOG}.pgid" 2>/dev/null
+  __chief_steps_trap_off
   return 0
+}
+
+# Ctrl+C during a step run. From __chief_steps_begin until the run ends (end, fail or cleanup)
+# Ctrl+C stops the step's command (which runs detached from the terminal, so the keypress
+# alone would not reach it), clears the spinner line, removes the log, puts back whatever
+# Ctrl+C handling the shell had before, and then interrupts the command as usual.
+__CHIEF_STEPS_TRAPPED=false
+__CHIEF_STEPS_OLDTRAP=""
+__CHIEF_STEPS_PID=""
+__CHIEF_STEPS_MONITOR_WAS=false
+
+function __chief_steps_trap_on() {
+  $__CHIEF_STEPS_TRAPPED && return 0
+  __CHIEF_STEPS_OLDTRAP="$(trap -p INT)"
+  trap '__chief_steps_interrupted' INT
+  __CHIEF_STEPS_TRAPPED=true
+}
+
+function __chief_steps_trap_off() {
+  $__CHIEF_STEPS_TRAPPED || return 0
+  if [[ -n "$__CHIEF_STEPS_OLDTRAP" ]]; then eval "$__CHIEF_STEPS_OLDTRAP"; else trap - INT; fi
+  __CHIEF_STEPS_TRAPPED=false
+  __CHIEF_STEPS_OLDTRAP=""
+  return 0
+}
+
+# Stop the step command in progress, if any: its own process group when it was started
+# detached (the .pgid file), and the background subshell with its children otherwise.
+function __chief_steps_stop_running() {
+  local g
+  g="$(cat "${__CHIEF_STEPS_LOG}.pgid" 2>/dev/null)"
+  [[ "$g" =~ ^[0-9]+$ ]] && kill -TERM -- "-$g" 2>/dev/null
+  if [[ "$__CHIEF_STEPS_PID" =~ ^[0-9]+$ ]]; then
+    command -v pkill >/dev/null 2>&1 && pkill -TERM -P "$__CHIEF_STEPS_PID" 2>/dev/null
+    kill -TERM "$__CHIEF_STEPS_PID" 2>/dev/null
+  fi
+  __CHIEF_STEPS_PID=""
+  return 0
+}
+
+function __chief_steps_interrupted() {
+  local was_running=false
+  [[ "$(__chief_steps_cur_state)" == running ]] && was_running=true
+  __chief_steps_stop_running
+  __chief_steps_clear_running
+  if $was_running; then
+    __chief_steps_line "$__CHIEF_STEPS_CUR"
+    echo -e "  ${CHIEF_COLOR_RED}✗${CHIEF_NO_COLOR} ${__CHIEF_STEPS_NAMES[__CHIEF_STEPS_CUR]}: interrupted"
+  fi
+  __chief_steps_cleanup
+  if $__CHIEF_STEPS_MONITOR_WAS; then set -m 2>/dev/null || true; fi
+  __CHIEF_STEPS_MONITOR_WAS=false
+  # Now let Ctrl+C do what it normally does (stop the command), with the old handling back.
+  kill -INT $$
 }
 
 function __chief_steps_begin() {
@@ -3242,6 +3297,7 @@ function __chief_steps_begin() {
   __CHIEF_STEPS_FRAME=0
   __CHIEF_STEPS_SHOWING=false
   __chief_steps_prune_logs
+  __chief_steps_trap_on
   __CHIEF_STEPS_LOG="${TMPDIR:-/tmp}/chief-steps.$$.log"
   : >| "$__CHIEF_STEPS_LOG" 2>/dev/null
   __CHIEF_STEPS_LIVE=false
@@ -3345,6 +3401,8 @@ function __chief_steps_would() {
 function __chief_steps_fail() {
   local reason="$1"; shift
   __chief_steps_set fail "$reason"
+  # The run is over: Ctrl+C goes back to normal (the log stays for __chief_steps_show_log).
+  __chief_steps_trap_off
   local hint
   for hint in "$@"; do
     echo -e "    $hint"
@@ -3360,19 +3418,24 @@ function __chief_steps_exec() {
   # "child setpgid (N to N): Operation not permitted" on the step. Restore it after.
   # The step is not started with bash -m.
   [[ $- == *m* ]] && __chief_steps_monitor=true && set +m
+  __CHIEF_STEPS_MONITOR_WAS=$__chief_steps_monitor
   [[ "$(__chief_steps_cur_state)" == running ]] || __chief_steps_start
   if $__CHIEF_STEPS_LIVE; then
     # Run external commands in their own session, without the terminal, so nothing they
     # write straight to /dev/tty lands on the spinner line. Shell functions (e.g. git push
     # wrappers) keep the terminal so auth prompts still work.
     local -a runner=()
+    # It records its process group (= its pid after setsid) so Ctrl+C can stop it.
     if [[ "$(type -t "$1")" == file ]] && command -v perl >/dev/null 2>&1; then
-      runner=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "cannot run $ARGV[0]: $!\n"' --)
+      runner=(env "CHIEF_STEPS_PGID_FILE=${__CHIEF_STEPS_LOG}.pgid" perl -MPOSIX -e '
+        POSIX::setsid();
+        if (open(my $f, ">", $ENV{CHIEF_STEPS_PGID_FILE})) { print $f $$; close $f; }
+        exec @ARGV or die "cannot run $ARGV[0]: $!\n"' --)
     fi
     # Start it from a short-lived subshell: a background job of the interactive shell itself
     # makes bash print "[1] 12345" (even with job control off), which breaks the spinner line.
     local rcfile="${__CHIEF_STEPS_LOG}.rc"
-    rm -f "$rcfile"
+    rm -f "$rcfile" "${__CHIEF_STEPS_LOG}.pgid"
     pid="$(
       # The subshell can inherit monitor mode. Keep it off so the background command
       # is not placed in its own process group.
@@ -3380,17 +3443,20 @@ function __chief_steps_exec() {
       { ${runner[@]+"${runner[@]}"} "$@" >>"$__CHIEF_STEPS_LOG" 2>&1 </dev/null; echo $? > "$rcfile"; } >/dev/null 2>&1 &
       echo $!
     )"
+    __CHIEF_STEPS_PID="$pid"
     while kill -0 "$pid" 2>/dev/null; do
       __chief_steps_tick
       sleep 0.1
     done
+    __CHIEF_STEPS_PID=""
     rc="$(cat "$rcfile" 2>/dev/null)"
-    rm -f "$rcfile"
+    rm -f "$rcfile" "${__CHIEF_STEPS_LOG}.pgid"
     [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
   else
     "$@" >>"$__CHIEF_STEPS_LOG" 2>&1 </dev/null; rc=$?
   fi
   if $__chief_steps_monitor; then set -m || true; fi
+  __CHIEF_STEPS_MONITOR_WAS=false
   return $rc
 }
 
@@ -3415,10 +3481,16 @@ function __chief_spin() {
   while [[ -e "$__cs_out" ]]; do
     __cs_out="${TMPDIR:-/tmp}/chief-spin.${RANDOM}${RANDOM}$$"
   done
+  # Ctrl+C while spinning: stop the command, remove the temp files, put the old Ctrl+C
+  # handling back, then interrupt as usual (see __chief_spin_interrupted).
+  __CHIEF_SPIN_OUT="$__cs_out"
+  __CHIEF_SPIN_OLDTRAP="$(trap -p INT)"
+  trap '__chief_spin_interrupted' INT
   if __chief_steps_live_ok; then
     # Same window as __chief_steps_exec: monitor mode off before the background command
     # and the spinner's sleep, or macOS bash prints "child setpgid (N to N)".
     [[ $- == *m* ]] && __cs_monitor=true && set +m
+    __CHIEF_SPIN_MONITOR=$__cs_monitor
     __chief_steps_width
     __cs_msg="$(__chief_steps_fit "$__cs_msg" $((__CHIEF_STEPS_COLS - 6)))"
     __cs_pid="$(
@@ -3426,6 +3498,7 @@ function __chief_spin() {
       { eval "$__cs_cmd" >"$__cs_out" 2>&1; echo $? > "${__cs_out}.rc"; } >/dev/null 2>&1 &
       echo $!
     )"
+    __CHIEF_SPIN_PID="$__cs_pid"
     while kill -0 "$__cs_pid" 2>/dev/null; do
       if $__cs_legacy; then
         # Original look and pace: a new character about every 0.75s, checked every 0.25s.
@@ -3451,7 +3524,30 @@ function __chief_spin() {
     printf -v "$__cs_var" '%s' "$(cat "$__cs_out")"
   fi
   rm -f "$__cs_out"
+  if [[ -n "$__CHIEF_SPIN_OLDTRAP" ]]; then eval "$__CHIEF_SPIN_OLDTRAP"; else trap - INT; fi
+  __CHIEF_SPIN_PID=""; __CHIEF_SPIN_OUT=""; __CHIEF_SPIN_OLDTRAP=""; __CHIEF_SPIN_MONITOR=false
   return "$__cs_rc"
+}
+
+__CHIEF_SPIN_PID=""
+__CHIEF_SPIN_OUT=""
+__CHIEF_SPIN_OLDTRAP=""
+__CHIEF_SPIN_MONITOR=false
+
+# Ctrl+C during __chief_spin: the command runs in the background (it would not get the
+# keypress), so stop it and its children, clear the spinner line, remove the temp files,
+# restore the shell's previous Ctrl+C handling and monitor mode, then interrupt as usual.
+function __chief_spin_interrupted() {
+  if [[ "$__CHIEF_SPIN_PID" =~ ^[0-9]+$ ]]; then
+    command -v pkill >/dev/null 2>&1 && pkill -TERM -P "$__CHIEF_SPIN_PID" 2>/dev/null
+    kill -TERM "$__CHIEF_SPIN_PID" 2>/dev/null
+  fi
+  printf '\r\033[K'
+  [[ -n "$__CHIEF_SPIN_OUT" ]] && rm -f "$__CHIEF_SPIN_OUT" "${__CHIEF_SPIN_OUT}.rc" 2>/dev/null
+  if [[ -n "$__CHIEF_SPIN_OLDTRAP" ]]; then eval "$__CHIEF_SPIN_OLDTRAP"; else trap - INT; fi
+  if $__CHIEF_SPIN_MONITOR; then set -m 2>/dev/null || true; fi
+  __CHIEF_SPIN_PID=""; __CHIEF_SPIN_OUT=""; __CHIEF_SPIN_OLDTRAP=""; __CHIEF_SPIN_MONITOR=false
+  kill -INT $$
 }
 
 # Show the tail of the step log, indented (used after a failed step).
