@@ -4819,8 +4819,8 @@ Some changes require terminal restart to take full effect.
 }
 
 function chief.config-set() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--list|-l] | <config_option>=<value> [--yes|-y]
-       $FUNCNAME <config_option> <value> [--yes|-y]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--list|-l] | <config_option>=<value> [--shared|--personal] [--yes|-y]
+       $FUNCNAME <config_option> <value> [--shared|--personal] [--yes|-y]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Set a Chief configuration variable and reload the configuration automatically.
@@ -4831,6 +4831,10 @@ ${CHIEF_COLOR_GREEN}Options:${CHIEF_NO_COLOR}
   --list, -l     List all available configuration variables and their current values
   --yes, -y      Skip confirmation prompt (non-interactive mode for scripting)
                  Can be placed anywhere in the argument list
+  --shared       Set it in the shared settings (chief.shared config): every host using the
+                 shared repo. Then offers to commit and push (--yes prints the commands instead)
+  --personal     Set it in your settings in the shared repo (users/<CHIEF_CFG_USER>/config.sh)
+                 Where the repo is, CHIEF_CFG_USER and BASH_WARN stay in each host's config
 
 ${CHIEF_COLOR_GREEN}Arguments:${CHIEF_NO_COLOR}
   config_option  Configuration option name (without CHIEF_CFG_ prefix, case insensitive)
@@ -4886,6 +4890,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME --yes update_branch main    # Track stable main branch (no prompt)
   $FUNCNAME update_branch=staging       # Track custom staging branch (with prompt)
   $FUNCNAME config_set_interactive=false # Disable prompts globally
+  $FUNCNAME --shared prompt_style lean  # Every host using the shared repo (then commit/push)
+  $FUNCNAME --personal prompt_host auto # Only you, on every host
   $FUNCNAME config_update_backup=false  # Disable backups during config updates
 
 ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
@@ -4932,7 +4938,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   fi
 
   # Handle --yes option (non-interactive mode) - can be anywhere in arguments
-  local skip_confirmation=false
+  local skip_confirmation=false layer="" target_cfg="${CHIEF_CONFIG}" made=""
   local args=()
   
   # Parse all arguments, extract --yes flag and build clean args array
@@ -4941,6 +4947,8 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
       --yes|-y)
         skip_confirmation=true
         ;;
+      --shared) layer=shared ;;
+      --personal) layer=personal ;;
       *)
         args+=("$1")
         ;;
@@ -4976,19 +4984,35 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   
   # Validate config name exists in user config or template
   local config_template="${CHIEF_PATH}/templates/chief_config_template.sh"
-  if ! grep -q "^[#]*${config_var}=" "${CHIEF_CONFIG}" 2>/dev/null && ! grep -q "^[#]*${config_var}=" "${config_template}" 2>/dev/null; then
+  if ! grep -q "^[#]*${config_var}=" "${target_cfg}" 2>/dev/null && ! grep -q "^[#]*${config_var}=" "${config_template}" 2>/dev/null; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown configuration option: ${config_name}"
     echo -e "Run ${CHIEF_COLOR_GREEN}$FUNCNAME --list${CHIEF_NO_COLOR} to see all available variables"
     return 1
   fi
 
+  # --shared / --personal: the shared repo's settings file instead of this host's config.
+  if [[ -n "$layer" ]]; then
+    if [[ " ${CHIEF_LOCAL_ONLY_SETTINGS} CHIEF_CFG_BASH_WARN " == *" ${config_var} "* ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${config_var} always comes from each host's own config, so it can't go in the ${layer} settings. Set it without --${layer}." >&2
+      return 1
+    fi
+    local out
+    out="$(__chief_shared_file .chief_shared-config.sh config.sh "$([[ $layer == personal ]] && echo true || echo false)" config)" || return 1
+    { IFS= read -r target_cfg; IFS= read -r made; } <<< "$out"
+    __chief_shared_settings_refresh "${target_cfg}"
+  fi
+
   # Get previous value
   local previous_value=""
   local was_commented=false
-  if grep -q "^${config_var}=" "${CHIEF_CONFIG}"; then
-    previous_value=$(grep "^${config_var}=" "${CHIEF_CONFIG}" | cut -d'=' -f2-)
-  elif grep -q "^#${config_var}=" "${CHIEF_CONFIG}"; then
-    previous_value=$(grep "^#${config_var}=" "${CHIEF_CONFIG}" | cut -d'=' -f2-)
+  if [[ -n "$layer" ]]; then
+    # Only a line that's in effect counts; the settings list's commented lines don't.
+    previous_value="$(grep "^${config_var}=" "${target_cfg}" | tail -1 | cut -d'=' -f2-)"
+    [[ -n "$previous_value" ]] || previous_value="<not set>"
+  elif grep -q "^${config_var}=" "${target_cfg}"; then
+    previous_value=$(grep "^${config_var}=" "${target_cfg}" | cut -d'=' -f2-)
+  elif grep -q "^#${config_var}=" "${target_cfg}"; then
+    previous_value=$(grep "^#${config_var}=" "${target_cfg}" | cut -d'=' -f2-)
     was_commented=true
   else
     previous_value="<not set>"
@@ -5016,7 +5040,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   if [[ "${previous_value}" == "${config_value}" && "${was_commented}" == false ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Configuration ${CHIEF_COLOR_CYAN}${config_var}${CHIEF_NO_COLOR} is already set to ${CHIEF_COLOR_YELLOW}${config_value}${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_BLUE}No changes made.${CHIEF_NO_COLOR}"
-    __chief_config_layer_note "${config_var}"
+    [[ -z "$layer" ]] && __chief_config_layer_note "${config_var}"
     return 0
   fi
 
@@ -5028,6 +5052,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     CHIEF_CFG_PROMPT_STYLE="$new_style" __chief_prompt_style_note $($skip_confirmation && echo --no-ask)
     if (( $? == 2 )); then
       echo -e "${CHIEF_COLOR_RED}Not changed:${CHIEF_NO_COLOR} the ${new_style} style needs a Powerline or Nerd font, so ${config_var} stays ${CHIEF_COLOR_CYAN}${previous_value}${CHIEF_NO_COLOR}. Install the font and set it again, or use lean (any font)."
+      [[ -n "$made" ]] && rm -rf -- "$made"
       return 1
     fi
   fi
@@ -5035,14 +5060,16 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   # Interactive confirmation prompt (unless --yes flag used or global setting disabled)
   if [[ "${skip_confirmation}" != true ]] && [[ "${CHIEF_CFG_CONFIG_SET_INTERACTIVE:-true}" != "false" ]]; then
     echo -e "${CHIEF_COLOR_BLUE}About to modify configuration:${CHIEF_NO_COLOR}"
-    echo -e "  ${CHIEF_COLOR_CYAN}File:${CHIEF_NO_COLOR}     ${CHIEF_CONFIG}"
+    echo -e "  ${CHIEF_COLOR_CYAN}File:${CHIEF_NO_COLOR}     ${target_cfg}"
     echo -e "  ${CHIEF_COLOR_CYAN}Variable:${CHIEF_NO_COLOR} ${config_var}"
     echo -e "  ${CHIEF_COLOR_CYAN}Change:${CHIEF_NO_COLOR}   ${previous_value} → ${config_value}"
     echo
-    echo -en "${CHIEF_COLOR_YELLOW}Overwrite ${CHIEF_CONFIG}? (y/n [n]): ${CHIEF_NO_COLOR}"
+    echo -en "${CHIEF_COLOR_YELLOW}Overwrite ${target_cfg}? (y/n [n]): ${CHIEF_NO_COLOR}"
     read -r confirm
     if [[ "${confirm}" != "y" && "${confirm}" != "Y" ]]; then
       echo -e "${CHIEF_COLOR_BLUE}Configuration change cancelled.${CHIEF_NO_COLOR}"
+      # A settings file made just now for this change isn't kept.
+      [[ -n "$made" ]] && rm -rf -- "$made"
       return 0
     fi
     echo
@@ -5063,19 +5090,38 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   # Update or add the configuration
   echo -e "${CHIEF_COLOR_BLUE}Updating configuration file...${CHIEF_NO_COLOR}"
   
-  if grep -q "^[#]*${config_var}=" "${CHIEF_CONFIG}"; then
+  if [[ -n "$layer" ]]; then
+    # Replace the line in effect, or add one above the settings list; then refresh the list.
+    local tmp_l
+    tmp_l="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief_config.XXXXXX")" || return 1
+    if __chief_cfg_line="${config_var}=${config_value}" __chief_cfg_var="${config_var}" \
+        __chief_cfg_has="$(grep -c "^${config_var}=" "${target_cfg}")" START="$__CHIEF_SETTINGS_LIST_START" awk '
+          $0 ~ ("^" ENVIRON["__chief_cfg_var"] "=") { if (!done) print ENVIRON["__chief_cfg_line"]; done = 1; next }
+          $0 == ENVIRON["START"] && ENVIRON["__chief_cfg_has"] == 0 && !done { print ENVIRON["__chief_cfg_line"]; print ""; done = 1 }
+          { print }
+          END { if (!done) print ENVIRON["__chief_cfg_line"] }
+        ' "${target_cfg}" > "$tmp_l" && cat "$tmp_l" > "${target_cfg}"; then
+      echo -e "${CHIEF_SYMBOL_CHECK} Updated ${config_var} in the ${layer} settings"
+      rm -f "$tmp_l"
+      __chief_shared_settings_refresh "${target_cfg}"
+    else
+      rm -f "$tmp_l"
+      echo -e "${CHIEF_SYMBOL_CROSS} Failed to update ${config_var}"
+      return 1
+    fi
+  elif grep -q "^[#]*${config_var}=" "${target_cfg}"; then
     # Configuration exists, update it (remove comment if present)
     local temp_file
     temp_file="$(mktemp "${TMPDIR:-/tmp}/chief_config.XXXXXX")" || return 1
     # Portable way to resolve symlinks (readlink -f doesn't exist on macOS)
-    local target_file="${CHIEF_CONFIG}"
-    if [[ -L "${CHIEF_CONFIG}" ]]; then
+    local target_file="${target_cfg}"
+    if [[ -L "${target_cfg}" ]]; then
       # Handle symbolic links portably
       if command -v readlink >/dev/null 2>&1; then
-        target_file=$(readlink "${CHIEF_CONFIG}" 2>/dev/null || echo "${CHIEF_CONFIG}")
+        target_file=$(readlink "${target_cfg}" 2>/dev/null || echo "${target_cfg}")
         # If result is relative, make it absolute
         if [[ "${target_file}" != /* ]]; then
-          target_file="$(dirname "${CHIEF_CONFIG}")/${target_file}"
+          target_file="$(dirname "${target_cfg}")/${target_file}"
         fi
       fi
     fi
@@ -5088,7 +5134,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     # are not taken as sed replacement syntax.
     if __chief_cfg_line="${config_var}=${config_value}" __chief_cfg_var="${config_var}" \
         awk '{ if ($0 ~ ("^#*" ENVIRON["__chief_cfg_var"] "=")) print ENVIRON["__chief_cfg_line"]; else print }' \
-        "${CHIEF_CONFIG}" > "${temp_file}" && command cp -f "${temp_file}" "${target_file}"; then
+        "${target_cfg}" > "${temp_file}" && command cp -f "${temp_file}" "${target_file}"; then
       echo -e "${CHIEF_SYMBOL_CHECK} Updated ${config_var}"
       rm -f "${temp_file}"
     else
@@ -5102,7 +5148,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     eval "${old_noclobber}"
   else
     # Configuration doesn't exist, add it
-    if echo "${config_var}=${config_value}" >> "${CHIEF_CONFIG}"; then
+    if echo "${config_var}=${config_value}" >> "${target_cfg}"; then
       echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR} Added ${config_var}"
     else
       echo -e "${CHIEF_COLOR_RED}✗${CHIEF_NO_COLOR} Failed to add ${config_var}"
@@ -5122,14 +5168,33 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   # Verify the change
   local current_value
-  if current_value=$(grep "^${config_var}=" "${CHIEF_CONFIG}" 2>/dev/null | cut -d'=' -f2-); then
+  if current_value=$(grep "^${config_var}=" "${target_cfg}" 2>/dev/null | cut -d'=' -f2-); then
     echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR} Confirmed: ${config_var}=${current_value}"
   else
     echo -e "${CHIEF_COLOR_YELLOW}⚠${CHIEF_NO_COLOR} Could not verify the configuration change"
   fi
 
   __chief_config_restart_note "${config_var}"
-  __chief_config_layer_note "${config_var}"
+  if [[ -z "$layer" ]]; then
+    __chief_config_layer_note "${config_var}"
+    return 0
+  fi
+  # Your personal settings win over the shared ones: say so if they set it too.
+  local user_dir
+  user_dir="$(__chief_user_dir 2>/dev/null)"
+  if [[ $layer == shared && -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${config_var}=" "$user_dir/config.sh" 2>/dev/null; then
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} your personal settings also set ${config_var}, and they win over the shared ones for you. Change it there: chief.config-set --personal $(echo "${config_name}" | tr '[:upper:]' '[:lower:]') <value>"
+  fi
+  # Share it: other hosts get it after a commit, a push, and chief.plugin update.
+  if [[ "${skip_confirmation}" == true ]]; then
+    local top
+    if top="$(git -C "$(dirname "${target_cfg}")" rev-parse --show-toplevel 2>/dev/null)"; then
+      local rel="${target_cfg#"$top"/}" t; t="$(__chief_tilde "$top")"
+      echo -e "${CHIEF_COLOR_BLUE}Not pushed (--yes doesn't push).${CHIEF_NO_COLOR} To share it: ${CHIEF_COLOR_CYAN}git -C ${t} add '${rel}' && git -C ${t} commit -m 'config: set ${config_var}' && git -C ${t} push${CHIEF_NO_COLOR}"
+    fi
+  else
+    __chief_repo_offer_commit "${target_cfg}" "config: set ${config_var} ($([[ $layer == personal ]] && echo "${CHIEF_CFG_USER}'s" || echo shared) settings)" true
+  fi
   return 0
 }
 

@@ -174,6 +174,26 @@ check "chief.shared config: warns when your personal settings override the share
   "$( [[ "$out" == *"⚠ Warning: 1 setting you changed has no effect"*'CHIEF_CFG_BANNER="false" here, but your settings'*"chief.shared config --personal"* && "$out" != *"CHIEF_CFG_HINTS="* ]]; echo $?)" "$out"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
 
+# --- chief.config-set --shared / --personal ---------------------------------
+SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
+PCF="$HOMEA/chief_plugins/$FOLDER/users/alice/config.sh"
+out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style lean; echo "rc=$? style=$CHIEF_CFG_PROMPT_STYLE"')"
+check "config-set --shared: sets it in the shared settings, applies it, and says how to push (--yes)" \
+  "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" && [[ "$out" == *"rc=0 style=lean"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
+$(cat "$SCF")"
+check "config-set --shared: the line goes above the settings list, and the list stays" \
+  "$( awk '/^# ---- Settings you can use/{exit} /^CHIEF_CFG_PROMPT_STYLE=lean$/{f=1} END{exit !f}' "$SCF" && grep -qx '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF"; echo $?)" "$(cat "$SCF")"
+out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style classic; chief.config-set --shared -y prompt_style lean')"
+check "config-set --shared: setting it again replaces the line instead of adding one" \
+  "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"
+out="$(start "$HOMEA" -c 'chief.config-set --personal -y banner_style compact')"
+check "config-set --personal: sets it in your settings in the repo" \
+  "$( grep -qx 'CHIEF_CFG_BANNER_STYLE=compact' "$PCF"; echo $?)" "$out"
+out="$(start "$HOMEA" -c 'chief.config-set --shared -y plugins_git_branch dev; echo "rc=$?"')"
+check "config-set --shared: refuses a setting that comes from each host's own config" \
+  "$( [[ "$out" == *"can't go in the shared settings"*"rc=1"* ]] && ! grep -q '^CHIEF_CFG_PLUGINS_GIT_BRANCH=' "$SCF"; echo $?)" "$out"
+"${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" "$FOLDER/users/alice/config.sh" 2>/dev/null
+
 # --- The shared settings files list the settings they can use -------------
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 out="$(start "$HOMEA" -c 'chief.shared config' EDITOR=true)"
