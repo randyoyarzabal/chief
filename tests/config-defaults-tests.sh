@@ -338,6 +338,14 @@ out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=rainbow; SSH_CONN
 pass_fail "Prompt: over SSH the font note says it comes from your own computer" "$( [[ "$out" == *"computer you connect from"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
 pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
+cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"\n' > "$cfgp"
+out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
+    source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+    unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }
+    chief.config-set -y prompt_style rainbow; echo "rc=$?"' </dev/null 2>&1)"
+pass_fail "Prompt: config-set refuses rainbow when the font is still missing, and leaves the config as it was" \
+    "$( [[ "$out" == *"Not changed"*"rc=1"* ]] && grep -qx 'CHIEF_CFG_PROMPT_STYLE="legacy"' "$cfgp"; echo $?)" "$out"
+rm -f "$cfgp"
 out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
 pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
     "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"

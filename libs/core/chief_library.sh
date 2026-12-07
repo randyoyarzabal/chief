@@ -2955,7 +2955,8 @@ function __chief_prompt_font_steps() {
 # After the prompt style is set to rainbow or classic: they draw arrows from a Powerline or
 # Nerd font. If none is installed here, offer to install one with the package manager, and
 # say to pick it in the terminal's settings. Over SSH the font comes from the computer you
-# connect from, so only say that. Usage: __chief_prompt_font_check [--no-ask]
+# connect from, so only say that. Returns 2 when the font is still missing afterwards
+# (declined, couldn't ask, or the install failed). Usage: __chief_prompt_font_check [--no-ask]
 function __chief_prompt_font_check() {
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in rainbow|classic) ;; *) return 0 ;; esac
   local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true
@@ -2976,7 +2977,7 @@ function __chief_prompt_font_check() {
   echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font, and none is installed on this computer. Without one the arrows show as boxes."
   if [[ -z "$cmd" ]]; then
     echo "  Install one from https://www.nerdfonts.com, pick it in your terminal's settings, or use: chief.config-set prompt_style lean"
-    return 0
+    return 2
   fi
   local answer=""
   $ask && [[ -t 0 ]] && read -r -p "Install it now (${cmd})? [y/N] " answer
@@ -2986,13 +2987,14 @@ function __chief_prompt_font_check() {
       __chief_prompt_font_steps "$font"
     else
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} the install failed. Run it yourself: ${cmd}"
-      return 1
+      return 2
     fi
   else
     echo "  To install it: ${cmd}"
     echo "  Then set it as your terminal's font:"
     __chief_prompt_font_steps "$font"
     echo "  Or use a style that needs no font: chief.config-set prompt_style lean"
+    return 2
   fi
 }
 
@@ -5018,6 +5020,18 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     return 0
   fi
 
+  # A prompt style: check it first (Bash version, and the font rainbow and classic need). With
+  # no font afterwards (declined, couldn't ask, install failed), don't change it: it would
+  # only show boxes.
+  if [[ "${config_var}" == CHIEF_CFG_PROMPT_STYLE ]]; then
+    local new_style="${config_value#\"}"; new_style="${new_style%\"}"
+    CHIEF_CFG_PROMPT_STYLE="$new_style" __chief_prompt_style_note $($skip_confirmation && echo --no-ask)
+    if (( $? == 2 )); then
+      echo -e "${CHIEF_COLOR_RED}Not changed:${CHIEF_NO_COLOR} the ${new_style} style needs a Powerline or Nerd font, so ${config_var} stays ${CHIEF_COLOR_CYAN}${previous_value}${CHIEF_NO_COLOR}. Install the font and set it again, or use lean (any font)."
+      return 1
+    fi
+  fi
+
   # Interactive confirmation prompt (unless --yes flag used or global setting disabled)
   if [[ "${skip_confirmation}" != true ]] && [[ "${CHIEF_CFG_CONFIG_SET_INTERACTIVE:-true}" != "false" ]]; then
     echo -e "${CHIEF_COLOR_BLUE}About to modify configuration:${CHIEF_NO_COLOR}"
@@ -5116,7 +5130,6 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   __chief_config_restart_note "${config_var}"
   __chief_config_layer_note "${config_var}"
-  [[ "${config_var}" == CHIEF_CFG_PROMPT_STYLE ]] && __chief_prompt_style_note $($skip_confirmation && echo --no-ask)
   return 0
 }
 
@@ -5135,6 +5148,7 @@ function __chief_prompt_style_note() {
   __chief_true "${CHIEF_CFG_PROMPT}" || echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} Chief's prompt is off. Turn it on with: chief.config-set prompt true (then open a new terminal)"
   __chief_prompt_font_check "$@"
 }
+
 
 # CHIEF_CFG_ settings whose assignment lines differ between two versions of a config file,
 # one name per line. Usage: __chief_config_changed_vars <before-file> <after-file>
