@@ -1196,6 +1196,7 @@ function __chief_setting_values() {
     CHIEF_CFG_PLUGINS_DISABLED_USER) echo "names of your plugins (chief.plugin status)" ;;
     CHIEF_CFG_PROMPT_STYLE) echo "legacy | rainbow | classic | lean" ;;
     CHIEF_CFG_PROMPT_HOST|CHIEF_CFG_PROMPT_USER) echo "always | never | auto (only over SSH or as root)" ;;
+    CHIEF_CFG_PROMPT_CLOCK) echo "24 | 12" ;;
     CHIEF_CFG_DEFAULT_EDITOR_PATH) echo "an editor command, e.g. vim or nano" ;;
     CHIEF_CFG_EDITOR_GUI_CMD) echo "a GUI editor command that waits, e.g. \"code --wait\"" ;;
     CHIEF_CFG_SSH_KEYS_PATH) echo "<folder with your *.key files>" ;;
@@ -3157,6 +3158,15 @@ function __chief_prompt_styled() {
   local L=() R=()
   local gitbg=70 gitfg=76
   $dirty && { gitbg=178; gitfg=178; }
+  # The clock: 24-hour (\A, Bash's own) or 12-hour with a or p ("3:07p").
+  local clock="\\A"
+  if $right && [[ "${CHIEF_CFG_PROMPT_CLOCK:-24}" == 12 ]]; then
+    local _h _m _ap=a
+    printf -v _h '%(%H)T' -1; printf -v _m '%(%M)T' -1
+    _h=$((10#$_h)); ((_h >= 12)) && _ap=p
+    _h=$((_h % 12)); ((_h == 0)) && _h=12
+    clock="${_h}:${_m}${_ap}"
+  fi
   case $style in
     rainbow)
       $right || { [[ -n "$status" ]] && L+=("231 160 $status"); }
@@ -3168,7 +3178,7 @@ function __chief_prompt_styled() {
         if [[ -n "$status" ]]; then R+=("231 160 $status"); else R+=("16 70 $ok"); fi
         [[ -n "$venv" ]] && R+=("231 97 $venv")
         [[ -n "$took" ]] && R+=("16 178 $took")
-        R+=("16 250 \\A")
+        R+=("16 250 $clock")
       fi
       ;;
     classic|lean)
@@ -3181,7 +3191,7 @@ function __chief_prompt_styled() {
         if [[ -n "$status" ]]; then R+=("160 236 $status"); else R+=("76 236 $ok"); fi
         [[ -n "$venv" ]] && R+=("140 236 $venv")
         [[ -n "$took" ]] && R+=("178 236 $took")
-        R+=("244 236 \\A")
+        R+=("244 236 $clock")
       fi
       ;;
   esac
@@ -4806,6 +4816,7 @@ ${CHIEF_COLOR_GREEN}Configuration Options:${CHIEF_NO_COLOR}
 - CHIEF_CFG_MULTILINE_PROMPT: Enable multiline prompt
 - CHIEF_CFG_PROMPT_STYLE: legacy, rainbow, classic or lean
 - CHIEF_CFG_PROMPT_RIGHT, CHIEF_CFG_PROMPT_HOST, CHIEF_CFG_PROMPT_USER: right side; show host/user
+- CHIEF_CFG_PROMPT_CLOCK: the right side's clock, 24 (default, 15:07) or 12 (3:07p)
 - CHIEF_CFG_COMPLETION: Tab completion for chief.* commands (default false; Bash 4+)
 - CHIEF_CFG_PLUGINS_TYPE: 'local' or 'remote' plugins
 - CHIEF_CFG_SSH_LOAD_KEYS: Auto-load SSH keys at start-up (from ~/.ssh or CHIEF_CFG_SSH_KEYS_PATH)
@@ -4912,6 +4923,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   MULTILINE_PROMPT          Use multi-line prompt layout (true/false)
   PROMPT_STYLE              Prompt style: legacy, rainbow, classic or lean (Bash 4.4+)
   PROMPT_RIGHT              Right side: status, venv, last command's time, clock (true/false)
+  PROMPT_CLOCK              The right side's clock: 24 (15:07) or 12 (3:07p)
   PROMPT_HOST               Show the host: always, never or auto (only over SSH or as root)
   PROMPT_USER               Show the user: always, never or auto (only over SSH or as root)
   SHORT_PATH                Show short paths in prompt (true/false)
@@ -8601,6 +8613,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}MULTILINE_PROMPT${CHIEF_NO_COLOR}     Use multi-line prompt layout (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: legacy, rainbow, classic or lean (Bash 4.4+)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_RIGHT${CHIEF_NO_COLOR}         Right side: status, venv, last command's time, clock (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_CLOCK${CHIEF_NO_COLOR}         The right side's clock: 24 (15:07) or 12 (3:07p)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_HOST${CHIEF_NO_COLOR}          Show the host: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_USER${CHIEF_NO_COLOR}          Show the user: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}SHORT_PATH${CHIEF_NO_COLOR}           Show short paths in prompt (true/false)"

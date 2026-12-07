@@ -325,6 +325,9 @@ done
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
 pass_fail "Prompt: the right side shows the failed status, the time taken and the clock, on two lines" \
     "$( [[ "$out" == *"PS=[✘ 3]"* && "$out" == *"PS=[5s]"* && "$out" == *'\A'*'\n'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_PROMPT_RIGHT=true; CHIEF_CFG_PROMPT_CLOCK=12')"
+pass_fail "Prompt: a 12-hour clock shows the hour without a leading zero and a or p" \
+    "$( [[ "$out" =~ PS=\[(1[0-2]|[1-9]):[0-5][0-9][ap]\] && "$out" != *'\A'* ]]; echo $?)" "$out"
 out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=lean')"
 pass_fail "Prompt: a folder name goes in __CHIEF_PS as text, not into PS1 where it would run" \
     "$( [[ "$out" == *'PS=['*'$(touch PWNED)]'* && "$out" != *'PS1=['*'$(touch'* ]]; echo $?)" "$out"

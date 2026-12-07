@@ -201,6 +201,9 @@ CHIEF_CFG_PROMPT_STYLE="legacy"
 # lines it sits at the end of the first line; on one line, at the right edge of the terminal.
 CHIEF_CFG_PROMPT_RIGHT=false
 
+# The clock on the right side: "24" (15:07) or "12" (3:07p, a or p for am/pm).
+CHIEF_CFG_PROMPT_CLOCK="24"
+
 # Show the host and the user in the prompt (every style): always, never, or auto (only over
 # SSH or as root). auto keeps your own machine's prompt short and still says where you are
 # when you log in elsewhere. CHIEF_HOST (below) still changes the host name shown.
