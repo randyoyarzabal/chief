@@ -5343,14 +5343,17 @@ function __chief_plugin_stage_tree() {
   fi
 }
 
-# Write every file under $1 into a gzip tar at $2. Names are relative to $1.
+# Write the tree under $1 into a gzip tar at $2. Names are relative to $1.
+# Only the top-level names are passed. Listing a directory and the files
+# inside it makes GNU tar store the second copy as a hard link, which
+# install rejects.
 function __chief_plugin_tar_stage() {
   local stage="$1" output="$2" member
   local -a members=()
   while IFS= read -r -d '' member; do
     member="${member#./}"
     [[ -n $member ]] && members+=("$member")
-  done < <(cd "$stage" && find . -mindepth 1 -print0)
+  done < <(cd "$stage" && find . -mindepth 1 -maxdepth 1 -print0)
   [[ ${#members[@]} -gt 0 ]] || return 1
   COPYFILE_DISABLE=1 tar -czf "$output" -C "$stage" "${members[@]}"
 }
