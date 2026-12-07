@@ -70,18 +70,19 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     echo "  Linux: Use your package manager (apt, yum, etc.)"
     return 1
   fi
+  if [[ -z $2 ]] || [[ $1 == "-?" ]]; then
+    echo -e "${USAGE}"
+    return
+  fi
+
+  # Only after the arguments check: a usage error must not wipe the exported credentials.
   unset AWS_SECRET_ACCESS_KEY
   unset AWS_ACCESS_KEY_ID
   unset AWS_SESSION_TOKEN
   unset AWS_REGION
   unset AWS_DEFAULT_REGION
 
-  if [[ -z $2 ]] || [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
-    return
-  fi
-
-  $AWS_CREDS_SCRIPT -u "$1" -r "$2"
+  "$AWS_CREDS_SCRIPT" -u "$1" -r "$2"
 }
 
 function chief.aws_export-creds() {
@@ -107,7 +108,7 @@ ${CHIEF_COLOR_MAGENTA}Environment Variables Set:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_RED}Important:${CHIEF_NO_COLOR}
 This exports credentials to your current shell session.
-Use chief.aws.set_role to revert back to file-based credentials.
+Use chief.aws_set-role to revert back to file-based credentials.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME admin us-east-1      # Export admin role for us-east-1
@@ -131,10 +132,15 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_BLUE}Exporting AWS credentials for role:${CHIEF_NO_COLOR} $1"
   echo -e "${CHIEF_COLOR_BLUE}Region:${CHIEF_NO_COLOR} $2"
   
-  local output=$(eval "$AWS_CREDS_SCRIPT -u $1 -r $2 -e")
+  # No eval: the role and region are passed as arguments, never parsed as shell code.
+  local output
+  if ! output=$("$AWS_CREDS_SCRIPT" -u "$1" -r "$2" -e); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not get credentials for role $1; nothing was exported."
+    return 1
+  fi
   source <(echo "$output")
 
   echo -e "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} $1 credentials exported to environment"
-  echo -e "${CHIEF_COLOR_YELLOW}Revert with:${CHIEF_NO_COLOR} chief.aws.set_role to use file-based credentials"
+  echo -e "${CHIEF_COLOR_YELLOW}Revert with:${CHIEF_NO_COLOR} chief.aws_set-role to use file-based credentials"
   echo "$output" | grep '#' | sed 's/\# //'
 }

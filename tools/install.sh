@@ -231,7 +231,22 @@ print_banner() {
 }
 
 install_chief() {
-  local existing_installation=false
+  local existing_installation=false source_path=""
+  if $LOCAL_INSTALL; then
+    # Resolve the source now, before anything changes directory or deletes the old install.
+    source_path="$(cd "$(dirname "$0")/.." && pwd -P)"
+    if [[ -d "$CHIEF_PATH" ]]; then
+      local target_real
+      target_real="$(cd "$CHIEF_PATH" && pwd -P)"
+      # Installing a folder onto itself (or into/over a folder that contains it) would delete
+      # the source before copying it.
+      if [[ "$source_path" == "$target_real" || "$source_path/" == "$target_real/"* || "$target_real/" == "$source_path/"* ]]; then
+        echo -e "${RED}ERROR: --local source ($source_path) and the install directory ($CHIEF_PATH) overlap. Nothing was changed.${NC}"
+        echo -e "${YELLOW}Run install.sh --local from a separate copy of Chief (for example an unpacked release).${NC}"
+        exit 1
+      fi
+    fi
+  fi
   echo -e "${BLUE}Installing Chief...${NC}"
   echo -e "${CYAN}  Directory: ${NC}$CHIEF_PATH"
   echo -e "${CYAN}  Config:    ${NC}$CHIEF_CONFIG"
@@ -283,7 +298,6 @@ install_chief() {
     else
       echo -e "${BLUE}Copying from local directory (disconnected installation)...${NC}"
     fi
-    local source_path="$(cd "$(dirname "$0")/.." && pwd)"
     cp -a "$source_path" "$CHIEF_PATH"
     
     # Remove any .git directory and git-related files to ensure disconnected mode

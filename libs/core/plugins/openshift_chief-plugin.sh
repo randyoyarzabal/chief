@@ -1594,8 +1594,12 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
             if [[ -n "$finalizers" && "$finalizers" != "[]" && "$finalizers" != "null" ]]; then
               echo -e "  ${CHIEF_COLOR_RED}Has finalizers:${CHIEF_NO_COLOR} $finalizers"
               
+              # Scan and dry-run only report: removing finalizers changes the cluster, so it
+              # happens only with --fix.
               if [[ "$dry_run" == true ]]; then
                 echo -e "  ${CHIEF_COLOR_CYAN}DRY RUN: Would remove finalizers${CHIEF_NO_COLOR}"
+              elif [[ "$fix_mode" != true ]]; then
+                echo -e "  ${CHIEF_COLOR_CYAN}Would remove finalizers (run with --fix to remove them)${CHIEF_NO_COLOR}"
               else
                 echo -e "  ${CHIEF_COLOR_YELLOW}Removing finalizers...${CHIEF_NO_COLOR}"
                 

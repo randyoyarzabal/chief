@@ -109,26 +109,26 @@ function __chief_load_file() {
   # Arguments:
   #   source_file - Path to the file to be sourced
   
-  #Set default values
-  local tmp_lib=$(__chief_get_tmpfile) # Temporary library file.
   local source_file=${1} # File to source
 
   if [[ -n ${CHIEF_CFG_ALIAS} ]]; then
     # Substitute chief.* with alias if requested
-    local alias=$(__chief_lower ${CHIEF_CFG_ALIAS})
-    
-    # Apply alias to functions
-    sed "s/function chief./function $alias./g" ${source_file} >${tmp_lib} # Replace into a temp file.
-    sed -i.bak -e "s/alias chief./alias $alias./g" -- "${tmp_lib}" 
+    local alias tmp_lib
+    alias=$(__chief_lower "${CHIEF_CFG_ALIAS}")
 
-    source ${tmp_lib} &> /dev/null # Source the library as its alias and 
+    # A private temp file (mktemp creates it mode 600), written in one pass and always removed:
+    # no "sed -i.bak" copy is left behind in /tmp.
+    tmp_lib="$(__chief_get_tmpfile)" || return 1
+    sed -e "s/function chief\./function $alias./g" -e "s/alias chief\./alias $alias./g" \
+      -- "${source_file}" >"${tmp_lib}"
+
+    source "${tmp_lib}" &> /dev/null # Source the library as its alias and
     # Suppress output because it will be loaded a second time as "chief.*"
 
-    # Destroy / delete the temp library
-    rm -rf ${tmp_lib}
+    rm -f -- "${tmp_lib}"
   fi
   # Always source the library as "chief." to ensure all functions are available.
-  source ${source_file}
+  source "${source_file}"
 }
 
 function __chief_load_library() {
@@ -247,6 +247,20 @@ function __chief_load_dev_tools() {
   return 0
 }
 
+function __chief_require_bash4() {
+  # Usage: __chief_require_bash4 <command name>
+  #
+  # Developer usage: For commands that need Bash 4 (associative arrays). Returns 0 on Bash 4+;
+  # otherwise prints an error naming the command and returns 1, so the command stops before
+  # it changes anything.
+  # - Test hook: CHIEF_TEST_BASH_VERSINFO_MAJOR overrides the detected major version.
+  local major="${CHIEF_TEST_BASH_VERSINFO_MAJOR:-${BASH_VERSINFO[0]:-0}}"
+  (( major >= 4 )) && return 0
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${1:-This command} needs Bash 4 or newer (this is Bash ${BASH_VERSION}). Nothing was changed." >&2
+  echo -e "${CHIEF_COLOR_BLUE}On macOS:${CHIEF_NO_COLOR} brew install bash, then run it from that shell." >&2
+  return 1
+}
+
 function __chief_check_bash_version() {
   # Usage: __chief_check_bash_version
   #
@@ -354,17 +368,18 @@ function __chief_get_tmpfile() {
   # Usage: __chief_get_tmpfile
   # 
   # Developer usage: Generates a unique temporary file path
-  # - Creates platform-specific random filename in /tmp directory
-  # - Uses mktemp -u (macOS and Linux) for a random name, with no pipeline: the old
+  # - Creates a private temp file in $TMPDIR (or /tmp) with mktemp, mode 600, with no pipeline: the old
   #   cat /dev/urandom | tr | fold | head printed "Broken pipe" errors on some Linux systems
   #   when head closed the pipe, e.g. at start-up of non-interactive shells
-  # - Returns absolute path to temporary file (file is not created, just named)
+  # - Returns the absolute path to the file; the caller removes it
   # - Used internally by __chief_load_file for alias processing
   #
   # Returns:
   #   Absolute path to a unique temporary file
+  # Creates the file (mode 600, via mktemp) rather than just naming it, so nobody else can
+  # read it or plant a link at that name first. The caller removes it.
   local tmp_file
-  tmp_file="$(mktemp -u /tmp/._XXXXXXXX 2>/dev/null)" || tmp_file="/tmp/._${RANDOM}${RANDOM}$$"
+  tmp_file="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief.XXXXXXXX" 2>/dev/null)" || return 1
   echo "${tmp_file}"
 }
 
@@ -4980,6 +4995,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
     esac
   done
+
+  # The merge below needs associative arrays: under Bash 3.2 they fail and the rewrite would drop
+  # almost every setting from the config.
+  __chief_require_bash4 "$FUNCNAME" || return 1
 
   # Validate required files exist
   if [[ ! -f "$CHIEF_CONFIG" ]]; then

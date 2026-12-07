@@ -9,6 +9,21 @@
 
 set -e
 
+# Chief needs Bash 4+, and every suite (and the shells the suites start) runs the first "bash" on
+# PATH. On macOS that is /bin/bash 3.2 unless Homebrew's comes first, and then most suites fail
+# for that reason alone. So run on Bash 4+ (re-exec under Homebrew's when started by an older
+# one), and put this Bash first on PATH so everything below uses it too.
+if (( BASH_VERSINFO[0] < 4 )); then
+    for __chief_bash in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+        if [[ -x $__chief_bash ]] && "$__chief_bash" -c '(( BASH_VERSINFO[0] >= 4 ))'; then
+            exec "$__chief_bash" "$0" "$@"
+        fi
+    done
+    echo "Error: the Chief tests need Bash 4 or newer (this is Bash ${BASH_VERSION}). On macOS: brew install bash" >&2
+    exit 1
+fi
+export PATH="$(dirname "$BASH"):$PATH"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'

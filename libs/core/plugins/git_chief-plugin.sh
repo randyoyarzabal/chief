@@ -310,14 +310,14 @@ ${CHIEF_COLOR_BLUE}Environment:${CHIEF_NO_COLOR}
   CHIEF_CFG_GIT_COMMIT_WARN_MB   Threshold in MB for large-file warning (default: 50)
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
-1. git pull (best-effort; on failure, skip and continue with commit/push)
+1. git pull (best-effort; stops if the pull leaves conflicts, otherwise continues with commit/push)
 2. git add . (stage all modified files)
 3. Large-file safety check (unless -f/--force)
 4. git commit -a -m \"<message>\" (skipped if there is nothing to commit after pull)
 5. git push (push to remote repository)
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
-- Tries to pull before committing; if pull fails (conflicts, unmerged files, etc.), continues anyway
+- Tries to pull before committing; stops if the pull leaves conflicts, continues past other pull failures
 - Shows current remote URL for verification
 - Uses timestamped default message if none provided
 - Warns on large files (> ${CHIEF_CFG_GIT_COMMIT_WARN_MB:-50} MB) with interactive
@@ -360,7 +360,18 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
   echo -e "${CHIEF_COLOR_BLUE}Pulling latest changes...${CHIEF_NO_COLOR}"
   if ! git pull; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} git pull failed (e.g. merge conflicts or unmerged files). Skipping pull; continuing with commit and push."
+    # A pull stopped by a conflict leaves the repo mid-merge or mid-rebase with conflict markers in
+    # the files; committing now would publish them. Any other failure (offline, no upstream) is
+    # safe to continue past: the push below will fail if the remote has moved on.
+    local git_dir
+    git_dir="$(git rev-parse --git-dir 2>/dev/null)"
+    if [[ -n "$(git ls-files -u 2>/dev/null)" ]] || git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+      || [[ -d "$git_dir/rebase-merge" || -d "$git_dir/rebase-apply" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git pull stopped on conflicts; nothing was committed or pushed."
+      echo -e "${CHIEF_COLOR_BLUE}Resolve them (git status), or undo the pull:${CHIEF_NO_COLOR} git merge --abort (or git rebase --abort)"
+      return 1
+    fi
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} git pull failed. Continuing with commit and push."
   fi
   echo -e "${CHIEF_COLOR_BLUE}Staging all changes...${CHIEF_NO_COLOR}"
   git add .
@@ -692,7 +703,8 @@ ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
 2. git push origin --delete <branch_name> (delete branch from remote repository)
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
-- Git will prevent deletion of unmerged branches (use -D to force)
+- Refuses a branch that isn't merged into the current branch (nothing is deleted)
+- Deletes on the remote only after the local delete worked
 - Cannot delete currently checked out branch
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -713,10 +725,32 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
 
+  if ! git rev-parse -q --verify "refs/heads/$1" >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No local branch named: $1"
+    return 1
+  fi
+  # git branch -d also accepts a branch that is only merged into its own upstream, which this
+  # command deletes next, so check against the current branch here.
+  if ! git merge-base --is-ancestor "refs/heads/$1" HEAD; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $1 is not merged into ${current_branch:-HEAD}; nothing was deleted."
+    echo -e "${CHIEF_COLOR_BLUE}Merge it first, or delete it by hand:${CHIEF_NO_COLOR} git branch -D $1 && git push origin --delete $1"
+    return 1
+  fi
+
   echo -e "${CHIEF_COLOR_BLUE}Deleting local branch:${CHIEF_NO_COLOR} $1"
-  git branch -d "$1"
-  echo -e "${CHIEF_COLOR_BLUE}Deleting remote branch...${CHIEF_NO_COLOR}"
-  git push origin --delete "$1"
+  if ! git branch -d "$1"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Local delete failed; the remote branch was left alone."
+    return 1
+  fi
+  if git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_BLUE}Deleting remote branch...${CHIEF_NO_COLOR}"
+    if ! git push origin --delete "$1"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Remote delete failed; the local branch is already deleted."
+      return 1
+    fi
+  else
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No branch $1 on origin; deleted locally only."
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Branch deleted successfully${CHIEF_NO_COLOR}"
 }
 

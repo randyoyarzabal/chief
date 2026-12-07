@@ -1135,7 +1135,21 @@ function __chief_release_engine() {
       __chief_steps_fail "stopped" "Nothing was tagged. Re-run to continue."; return 1
     fi
     asked_publish=true
-    if ! __chief_release_git rev-parse -q --verify "refs/tags/${rel}" >/dev/null; then
+    # Never publish a tag that isn't the release: a local tag left over from a rewound attempt
+    # (fetch --tags doesn't replace it) must be on main and carry this version, and a new tag
+    # goes on main only while main is on this version.
+    if __chief_release_git rev-parse -q --verify "refs/tags/${rel}" >/dev/null; then
+      if [[ "$(__chief_release_version_at "refs/tags/${rel}")" != "$rel" ]] \
+        || ! __chief_release_git merge-base --is-ancestor "refs/tags/${rel}^{}" "${remote}/main" 2>/dev/null; then
+        __chief_steps_fail "the local tag ${rel} is not this release on main" \
+          "It points at $(__chief_release_git rev-parse --short "refs/tags/${rel}^{}"). Delete it (git tag -d ${rel}), then re-run."
+        return 1
+      fi
+    else
+      if [[ "$(__chief_release_version_at "${remote}/main")" != "$rel" ]]; then
+        __chief_steps_fail "main is on '$(__chief_release_version_at "${remote}/main")', expected ${rel}" "Nothing was tagged. Check main, then re-run."
+        return 1
+      fi
       __chief_release_git tag -a "$rel" -m "Chief ${rel}" "${remote}/main" || { __chief_steps_fail "could not create the tag"; return 1; }
     fi
     if ! __chief_steps_exec __chief_release_git push --quiet "$remote" "refs/tags/${rel}"; then

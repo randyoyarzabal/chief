@@ -184,6 +184,12 @@ After creation, start with: chief.python_start-ve [venv_name]
   fi
 
   # Check if venv already exists
+  if [[ -e "$venv_path" && ! -f "$venv_path/pyvenv.cfg" ]]; then
+    # Only ever remove a real virtual environment: this path could be a project or any folder.
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} '$venv_path' already exists and is not a virtual environment (no pyvenv.cfg). Nothing was changed."
+    echo -e "${CHIEF_COLOR_BLUE}Pick another path, for example:${CHIEF_NO_COLOR} ${venv_path%/}/.venv"
+    return 1
+  fi
   if [[ -d "$venv_path" ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Virtual environment '$venv_path' already exists"
     if ! chief.etc_ask-yes-or-no "Do you want to recreate it?"; then

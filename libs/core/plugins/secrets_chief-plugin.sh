@@ -704,12 +704,17 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   else
     __chief_secrets_require_gpg || return 1
     local tmpf errf editor gpg_pass
-    # Name-only temps: shell > / 2> create them (works with noclobber on macOS/Linux/WSL).
-    tmpf="$(__chief_secrets_tmpname)"
+    # The plaintext goes in a file mktemp creates mode 600 (umask 077), so nobody else can read it
+    # while the editor is open; >| writes into it even with noclobber set. The error file is a
+    # name-only temp that 2> creates (it holds no secrets).
+    tmpf="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-secrets.XXXXXX")" || {
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create a temporary file." >&2
+      return 1
+    }
     errf="$(__chief_secrets_tmpname)"
     editor="${EDITOR:-vi}"
     if [[ -n "${CHIEF_SECRETS_PASSWORD_FILE:-}" ]] && [[ -f "$CHIEF_SECRETS_PASSWORD_FILE" ]]; then
-      gpg --batch --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --decrypt "$secrets_file" > "$tmpf" 2>"$errf" || {
+      gpg --batch --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --decrypt "$secrets_file" >| "$tmpf" 2>"$errf" || {
         __chief_secrets_gpg_report "$errf" decrypt
         rm -f "$tmpf" "$errf"
         return 1
@@ -724,7 +729,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         read -rs gpg_pass </dev/tty 2>/dev/null || read -rs gpg_pass
         echo >&2
       fi
-      gpg --batch --passphrase-fd 0 --decrypt "$secrets_file" > "$tmpf" 2>"$errf" <<< "$gpg_pass" || {
+      gpg --batch --passphrase-fd 0 --decrypt "$secrets_file" >| "$tmpf" 2>"$errf" <<< "$gpg_pass" || {
         unset gpg_pass
         __chief_secrets_gpg_report "$errf" decrypt
         $from_saved && __chief_secrets_saved_password_hint "$secrets_file"
