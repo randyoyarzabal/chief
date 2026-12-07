@@ -1175,8 +1175,36 @@ EOF
   printf '%s\n%s\n' "$file" "$made"
 }
 
+# The valid values of a setting that isn't simply true/false, for the settings list.
+# Usage: __chief_setting_values <CHIEF_CFG_NAME>
+function __chief_setting_values() {
+  local names f where
+  case "$1" in
+    CHIEF_CFG_BANNER_STYLE) echo "full | compact" ;;
+    CHIEF_CFG_BANNER_INDICATORS) echo "any of: alias plugins tracking secrets (in order); \"\" for none" ;;
+    CHIEF_CFG_UPDATE_BRANCH) echo "auto | main | dev | <branch>" ;;
+    CHIEF_CFG_PLUGIN_TEMPLATE) echo "<path to a plugin template file>" ;;
+    CHIEF_CFG_PLUGINS_DISABLED_CORE|CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
+      where=core; [[ $1 == *CONTRIB ]] && where=contrib
+      names=""
+      for f in "${CHIEF_PATH}/libs/${where}/plugins/"*_chief-plugin.sh; do
+        [[ -f "$f" ]] && f="${f##*/}" && names+="${names:+ }${f%_chief-plugin.sh}"
+      done
+      echo "any of: ${names}" ;;
+    CHIEF_CFG_PLUGINS_DISABLED_USER) echo "names of your plugins (chief.plugin status)" ;;
+    CHIEF_CFG_PROMPT_STYLE) echo "legacy | rainbow | classic | lean" ;;
+    CHIEF_CFG_PROMPT_HOST|CHIEF_CFG_PROMPT_USER) echo "always | never | auto (only over SSH or as root)" ;;
+    CHIEF_CFG_DEFAULT_EDITOR_PATH) echo "an editor command, e.g. vim or nano" ;;
+    CHIEF_CFG_EDITOR_GUI_CMD) echo "a GUI editor command that waits, e.g. \"code --wait\"" ;;
+    CHIEF_CFG_SSH_KEYS_PATH) echo "<folder with your *.key files>" ;;
+    CHIEF_CFG_SECRETS_LOAD) echo "false | true | saved" ;;
+    CHIEF_CFG_ALIAS) echo "<a short name for chief.*, e.g. cf>" ;;
+  esac
+}
+
 # The settings a shared or personal settings file can use, one commented line each with the
-# template's default, under the template's section names. Local-only settings (where the repo is, CHIEF_CFG_USER) and CHIEF_CFG_BASH_WARN
+# template's default, under the template's section names. A setting that isn't simply
+# true/false gets its valid values as a comment. Local-only settings (where the repo is, CHIEF_CFG_USER) and CHIEF_CFG_BASH_WARN
 # (read before these files) are left out.
 function __chief_shared_settings_list() {
   awk -v skip=" ${CHIEF_LOCAL_ONLY_SETTINGS} CHIEF_CFG_BASH_WARN " '
@@ -1190,7 +1218,13 @@ function __chief_shared_settings_list() {
       printf "#%s\n", line
       next
     }
-  ' "${CHIEF_PATH}/templates/chief_config_template.sh"
+  ' "${CHIEF_PATH}/templates/chief_config_template.sh" | while IFS= read -r line; do
+    local values=""
+    if [[ "$line" =~ ^#(CHIEF_CFG_[A-Za-z0-9_]+)= ]]; then
+      values="$(__chief_setting_values "${BASH_REMATCH[1]}")"
+    fi
+    if [[ -n "$values" ]]; then printf '%-46s # %s\n' "$line" "$values"; else echo "$line"; fi
+  done
 }
 
 __CHIEF_SETTINGS_LIST_START="# ---- Settings you can use (Chief refreshes this list; copy a line above it and remove the # to use it) ----"

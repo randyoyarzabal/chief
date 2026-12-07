@@ -182,7 +182,7 @@ check "config-set --shared: sets it in the shared settings, applies it, and says
   "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" && [[ "$out" == *"rc=0 style=lean"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
 $(cat "$SCF")"
 check "config-set --shared: the line goes above the settings list, and the list stays" \
-  "$( awk '/^# ---- Settings you can use/{exit} /^CHIEF_CFG_PROMPT_STYLE=lean$/{f=1} END{exit !f}' "$SCF" && grep -qx '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF"; echo $?)" "$(cat "$SCF")"
+  "$( awk '/^# ---- Settings you can use/{exit} /^CHIEF_CFG_PROMPT_STYLE=lean$/{f=1} END{exit !f}' "$SCF" && grep -q '^#CHIEF_CFG_PROMPT_STYLE="legacy" *# legacy | rainbow | classic | lean$' "$SCF"; echo $?)" "$(cat "$SCF")"
 out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style classic; chief.config-set --shared -y prompt_style lean')"
 check "config-set --shared: setting it again replaces the line instead of adding one" \
   "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"
@@ -198,7 +198,7 @@ check "config-set --shared: refuses a setting that comes from each host's own co
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 out="$(start "$HOMEA" -c 'chief.shared config' EDITOR=true)"
 check "chief.shared config: adds the settings list, defaults commented, local-only settings left out" \
-  "$( grep -qx '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF"; echo $?)" "$(cat "$SCF")"
+  "$( grep -q '^#CHIEF_CFG_PROMPT_STYLE="legacy" *# legacy | rainbow | classic | lean$' "$SCF" && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF"; echo $?)" "$(cat "$SCF")"
 check "chief.shared config: with no edits, says the list was updated and offers to share it" \
   "$( [[ "$out" == *"Chief updated the settings list"* ]]; echo $?)" "$out"
 printf '#!/bin/sh\nsleep 1\nsed -i.bak "s/^#CHIEF_CFG_COLORED_LS=false$/CHIEF_CFG_COLORED_LS=true/" "$1"; rm -f "$1.bak"\n' > "$WORK/uncomment-editor.sh"; chmod +x "$WORK/uncomment-editor.sh"
