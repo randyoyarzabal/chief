@@ -15,6 +15,8 @@ Chief is a Bash library for your functions, aliases, and tools. One command inst
 
 It loads only in Bash, so zsh and the rest of your shell setup stay as they are. The prompt, extra plugins, and shared secrets are opt-in. Destructive commands take `-n` to preview. `chief.uninstall` removes Chief and leaves the rest of the shell. Updates offer to pull. They do not update silently.
 
+**Coming:** [Chief-BB](https://github.com/randyoyarzabal/chief-bb) is an upcoming app for the [BUSY Bar](https://busy.app). It shows, on the bar, what Chief's `bb` commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The `bb` plugin it needs is not published yet either.
+
 <div class="chief-switch">
 <input checked id="chief-show-demos" name="chief-show" type="radio">
 <input id="chief-show-install" name="chief-show" type="radio">
