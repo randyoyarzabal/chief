@@ -172,12 +172,17 @@ chief.vault_list-secrets        # List keys or paths in Vault
 
 ### Basic Plugin Creation
 
-```bash
-# Create a new plugin
-chief.plugin myproject
+A plugin can be one file, `<name>_chief-plugin.sh`, in the plugins directory. Chief sources it. Nothing else is required.
 
-# This creates ~/chief_plugins/myproject_chief-plugin.sh
-# Opens the file in your configured editor
+`chief.plugin <name>` and `chief.plugin init <name>` create a directory package when that name does not exist yet. An existing flat file stays a flat file and is opened for edit. `chief.plugin delete <name>` removes either form, and it asks first.
+
+```bash
+# One file is enough. Chief sources it.
+# myproject_chief-plugin.sh
+
+# A new name becomes a directory package, then the editor opens the plugin file.
+chief.plugin myproject
+chief.plugin init weather
 ```
 
 ### Symlink mode: reuse a script as a plugin
@@ -679,7 +684,11 @@ function project.go() {
 
 ## Package layout
 
-Naming and secrets are in [Conventions](conventions.html). `chief.plugin init <name>` creates this directory in the plugins folder. Chief also loads a flat `<name>_chief-plugin.sh` that sits directly in that folder. The plugin id is the text before the first `_` in the filename. The loader reads the flat file and `<name>/<name>_chief-plugin.sh`, one level only. It does not walk `files/`, `scripts/`, or `templates/`. When the same id exists as both, the package is the one that loads.
+Naming and secrets are in [Conventions](conventions.html). The simple form is one file, `<name>_chief-plugin.sh`, in the plugins directory. Chief sources it. Nothing else is required. That layout still loads.
+
+When the plugin needs extra files, use a directory. The plugin file is sourced, not executed. `files/`, `scripts/`, and `templates/` are optional. The loader reads the flat file and `<name>/<name>_chief-plugin.sh`, one level only. It does not walk `files/`, `scripts/`, or `templates/`, and it does not load plugins from those three directories. When the same id exists as both, the package is the one that loads. The plugin id is the text before the first `_` in the filename.
+
+`chief.plugin <name>` and `chief.plugin init <name>` create the directory. An existing flat file stays a flat file. `chief.plugin delete <name>` removes either form, and it asks first.
 
 ```
 <name>/
@@ -858,12 +867,12 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Help | `chief-demo-help.tape` | `chief-demo-help.gif` |
 | Commands | `chief-demo-commands.tape` | `chief-demo-commands.gif` |
 | Secrets | `chief-demo-secrets.tape` | `chief-demo-secrets.gif` |
-| Shared profile | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
+| Profile and config | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
 | Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
 
-`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. Those scripts are sourced inside `Hide`.
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. Those scripts are sourced inside `Hide`.
 
-The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 17 (full logo, the repository line, then the compact logo). The Prompt tape is Rows 12 and starts with multiline off. The page copy for Prompt omits `--yes`; the tape passes it so the recording does not wait for a prompt.
+The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 17 (full logo, the repository line, then the compact logo). The Prompt tape is Rows 12 and starts with multiline off. The page copy for Prompt omits `--yes`; the tape passes it so the recording does not wait for a prompt. The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 14: three `chief.host_is` checks on devbox, each with an echo.
 
 Preview with `chief.release_pages` at http://127.0.0.1:4000. Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
 

@@ -5,7 +5,7 @@
 
 > ⚠️ **Warning**: This is the development branch. Features may be unstable. For stable releases, use the [main branch](https://github.com/randyoyarzabal/chief/tree/main).
 
-[![GitHub release](https://img.shields.io/badge/Download%20Release-v3.2.0-blue.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-v3.2.1--dev-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://img.shields.io/badge/Stable-v3.2.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
+[![GitHub release](https://img.shields.io/badge/Download%20Release-v3.3.0-blue.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-v3.2.1--dev-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://img.shields.io/badge/Stable-v3.2.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
@@ -278,6 +278,8 @@ This helps us quickly identify and fix issues!
 ## Contributing
 
 Contributions welcome! See our [documentation](https://chief.randyo.dev/reference#contributing) for guidelines.
+
+People writing a plugin follow [Conventions](docs/conventions.md). An agent changing Chief, a plugin, or `.chief_shared-config.sh` should read [AGENTS.md](AGENTS.md) first.
 
 ## Acknowledgments
 

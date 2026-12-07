@@ -494,10 +494,12 @@ function chief.secrets_file-edit() {
     CHIEF_SECRETS_FILE="$HOME/.chief_user-secrets"
   fi
 
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--shared|--personal|--local|<file>] [--load] [--backend=gpg|ansible] [-q]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+       $FUNCNAME [--shared|--personal|--local|<file>] [--load] [--backend=gpg|ansible] [-q]
        $FUNCNAME [--shared|--personal|--local|<file>] --rekey [--new-password-file=PATH] [--load] [-q]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+The usual command is $FUNCNAME with no file and no flag. It opens the only secrets file and does not ask. When that file is .chief_shared-secrets in the plugins repo, the same secrets are on every host that uses the repo. Chief asks only when more than one file exists, or when none do. --shared, --personal, --local, and a path are only for a different file.
 Edit/create a Bash shell secrets file (env vars, functions, etc.) encrypted with Ansible Vault or GPG.
 Content is decrypted → edited → re-encrypted. Load means decrypt → source into current shell.
 
@@ -510,13 +512,15 @@ ${CHIEF_COLOR_GREEN}Password (first match wins):${CHIEF_NO_COLOR}
    (save it with chief.secrets_password-save; check with chief.secrets_password-status)
 3. Prompt
 
-${CHIEF_COLOR_GREEN}Which file (you choose; Chief never guesses):${CHIEF_NO_COLOR}
+${CHIEF_COLOR_GREEN}Which file:${CHIEF_NO_COLOR}
+  (none)          The only secrets file that exists. Chief does not ask. If more than one exists,
+                  or none do, Chief asks. A shared or personal file offers to commit and push
+                  so the other hosts get it. CHIEF_SECRETS_FILE is used only when that path
+                  exists and is not already one of the three files.
   --shared        <shared folder>/.chief_shared-secrets: every host (and person) using the repo
   --personal      <shared folder>/users/\$CHIEF_CFG_USER/secrets: follows you to every host
   --local         ~/.chief_user-secrets: this host only, never leaves it
-  <file>          Any file by path
-  (none)          The only one that exists, or Chief asks which. Editing a shared or personal file
-                  offers to commit and push it so your other hosts get it.
+  <file>          Any file by path. A custom path is only when you pass one.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   --load          Load (source) secrets into environment after editing
@@ -539,10 +543,11 @@ ${CHIEF_COLOR_RED}⚠ SHARED REPO:${CHIEF_NO_COLOR} shared secrets can be opened
   Anything too sensitive for that belongs in --local.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME                             # usual: the only secrets file; .chief_shared-secrets in the plugins repo is on every host
   $FUNCNAME --personal                  # your secrets, on every host
   $FUNCNAME --shared --load
   $FUNCNAME ~/.my-secrets --backend=gpg
-  $FUNCNAME --rekey                     # change the password of \$CHIEF_SECRETS_FILE
+  $FUNCNAME --rekey                     # change the password of the only file, or ask
   $FUNCNAME ~/.my-secrets --rekey --new-password-file=~/.new-pass
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
@@ -1454,9 +1459,11 @@ function chief.secrets_file-load() {
     CHIEF_SECRETS_FILE="$HOME/.chief_user-secrets"
   fi
 
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--shared|--personal|--local|<file>] [-q|--quiet]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+       $FUNCNAME [--shared|--personal|--local|<file>] [-q|--quiet]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+The usual command is $FUNCNAME with no file and no flag. It loads every secrets file that exists and does not ask. When the only file is .chief_shared-secrets in the plugins repo, that is the file it loads, and the same secrets are on every host that uses the repo. It does not ask when more than one exists; it loads each of them. --shared, --personal, --local, and a path load just that one file.
 Load (decrypt and source) an encrypted Bash secrets file into the current shell.
 Backend is auto-detected from the file (Ansible Vault or GPG); you never specify it for load.
 
@@ -1490,6 +1497,11 @@ ${CHIEF_COLOR_GREEN}Load at start-up (instead of a line in ~/.bash_profile):${CH
                                   Off by default: it puts your secrets in every script's environment.
   Turn on with: chief.config-set secrets_load true   (or in shared settings, per host)
   With CHIEF_CFG_VERBOSE=true, start-up says which files it loaded.
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME                             # usual: every secrets file; with only .chief_shared-secrets, that file, on every host
+  $FUNCNAME --shared                    # just the shared file
+  $FUNCNAME --quiet                     # same as no arguments, without the success line
 "
   local arg secrets_file="" __chief_secrets_quiet=false layer=""
   for arg in "$@"; do

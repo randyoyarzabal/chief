@@ -244,13 +244,16 @@ chief.git_init <repo_url>     # First commit of the current directory to a new r
 chief.git_commit              # Pull, commit, push (warns on large files; -f skips)
 chief.git_reset-hard -n       # Preview a hard reset (dry run)
 
-# Secrets plugin (encrypted file): create/edit and load into shell
-chief.secrets_file-edit         # Create/edit encrypted secrets file (Ansible Vault or GPG)
+# Secrets. No arguments: the only secrets file, and Chief does not ask.
+# When that file is .chief_shared-secrets in the plugins repo, it is on every host.
+# Edit asks only when more than one file exists. Load loads every file that exists.
+# --shared, --personal, --local, and a path are only for a different file.
+chief.secrets_file-edit
+chief.secrets_file-load
 chief.secrets_file-edit --rekey # Change its password (both backends), without editing
-chief.secrets_file-load         # Load secrets into shell (-q / --quiet: no success message)
 chief.config-set secrets_load true  # Load them in every new terminal (no ~/.bash_profile line)
 chief.secrets_password-save     # Save its password (Keychain / keyring / obfuscated file); no more prompts
-chief.secrets_file-edit --shared    # Secrets for every host, in the shared repo (also --personal, --local)
+chief.secrets_file-edit --shared    # name the shared file when more than one exists (also --personal, --local)
 
 # Shared repo (solo or team): same plugins, settings, profile and secrets on every host
 chief.plugin repo <url> [--user <name>]                 # dedicated repo (files at the root)

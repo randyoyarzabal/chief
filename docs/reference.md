@@ -173,7 +173,7 @@ Encrypted Bash secrets file (env vars, functions). Backends: Ansible Vault or GP
 # Edit or create encrypted secrets file
 chief.secrets_file-edit [secrets-file] [--load] [--backend=gpg|ansible] [-q]
   Arguments:
-    [secrets-file]  Optional path (default: $CHIEF_SECRETS_FILE)
+    [secrets-file]  Optional. With no file and no flag: the only secrets file that exists, or Chief asks
     --load          Load (source) secrets after editing
     --backend=...   For new files only: gpg or ansible
     -q, --quiet     No success or progress messages (errors and warnings still show)
@@ -874,6 +874,10 @@ chief.reload
 ## Contributing
 
 We welcome contributions! Here's how to get involved:
+
+People writing a plugin follow [Conventions](conventions.html). An agent changing Chief, a plugin, or `.chief_shared-config.sh` should read [AGENTS.md](https://github.com/randyoyarzabal/chief/blob/dev/AGENTS.md) first.
+
+Report bugs in a [GitHub issue](https://github.com/randyoyarzabal/chief/issues). Include the OS (`uname -a`), the Chief version (`chief.help`), the steps, the error text, and what you expected.
 
 ### Getting Started
 

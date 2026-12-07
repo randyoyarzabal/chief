@@ -34,12 +34,12 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 ### The same Chief on every host
 
-This is the setup that travels. Best practice is a dedicated Chief plugins repo: plugins, shared settings, and the start-up profile, and nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
+This is the setup that travels. Best practice is a dedicated Chief plugins repo: your plugins, `.chief_shared-config.sh` (settings on every host), `.chief_shared-profile.sh` (start-up code on every host), and `.chief_shared-secrets` (the shared secrets file). Nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
-**This host has no Chief.**
+**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root. `--repo` is new in v3.2.1; until that release, the install line uses the dev branch.
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git
 ```
 
@@ -52,7 +52,7 @@ chief.plugin repo git@github.com:yourusername/my-plugins.git
 **Subfolder.** Only when the repo is not dedicated to Chief and the files live in a folder such as `bash/plugins`:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/dotfiles.git \
   --repo-path bash/plugins
 
@@ -73,7 +73,9 @@ chief.shared config     # Chief settings for every host
 | `--user NAME` | Your Chief identity, the same on every host even when your login differs. For a team repo (its plugins folder has a `users/` folder). A repo only you use skips this |
 | `--repo-branch B` / `--repo-dir DIR` | Branch to use / where to clone it (default `~/chief_plugins`) |
 
-Open a new terminal. A team repo adds `--user <name>` to either command, the same name on every host. `--repo` on a host with no Chief, and `chief.plugin repo` on a host that already has it, is how you adopt a shared repo. More in [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+A save offers to commit and push. Closing the editor with no changes asks nothing. Restart the terminal and the other hosts pick up the shared settings and the profile. Running `chief.plugin repo` again with the same repo and user changes nothing. `chief.update` and `chief.plugin update` offer to pull. They do not update silently.
+
+A team repo adds `--user <name>` to either command, the same name on every host. `--repo` on a host with no Chief, and `chief.plugin repo` on a host that already has it, is how you adopt a shared repo. More in [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Alternative Installation Methods
 

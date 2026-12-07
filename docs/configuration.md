@@ -449,6 +449,8 @@ if ! chief.host_is 'root@*'; then CHIEF_CFG_SECRETS_LOAD=true; fi               
 
 ### Secrets: shared AND personal AND this host
 
+`chief.secrets_file-edit` and `chief.secrets_file-load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
+
 `chief.secrets_file-load` with no file loads **every** secrets file that exists, in this order (later files override earlier ones that set the same variable):
 
 | Layer | File | Follows you? |
@@ -458,7 +460,7 @@ if ! chief.host_is 'root@*'; then CHIEF_CFG_SECRETS_LOAD=true; fi               
 | `--local` | `~/.chief_user-secrets` | No; never leaves the host |
 
 - A failing file (wrong password, say) doesn't stop the others; Chief says which one it skipped.
-- **You choose the layer** when you create or edit: `chief.secrets_file-edit --shared` (or `--personal` / `--local`). With no flag, Chief opens the only file that exists or asks which. Editing a shared or personal file offers to commit and push it.
+- **No flag is the usual edit.** `chief.secrets_file-edit` opens the only secrets file that exists and does not ask. If more than one exists, or none do, it asks. `--shared`, `--personal`, and `--local` name a file when you do not want that one. Editing a shared or personal file offers to commit and push it.
 - **Personal secrets in a team repo:** teammates hold a copy of your encrypted file and could try to guess the password offline, so make it long and unique. Anything too sensitive for that belongs in `--local`.
 - Saved passwords (`chief.secrets_password-save --personal`, etc.) are per file and per host.
 
@@ -692,8 +694,14 @@ Chief provides two separate mechanisms:
 
 ### Secrets plugin: creating and loading encrypted files
 
+`chief.secrets_file-edit` and `chief.secrets_file-load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
+
 ```bash
-# Create the shared secrets file (encrypted; backend: gpg or ansible)
+# Usual: the only secrets file. A path is only when you want a different file.
+chief.secrets_file-edit
+chief.secrets_file-load
+
+# Create the shared secrets file by path (encrypted; backend: gpg or ansible)
 chief.secrets_file-edit .chief_shared-secrets
 
 # Create personal secrets file

@@ -28,7 +28,7 @@ Secrets do not live in the plugin file, in `files/`, or in the repo README. They
 | `--personal` | `users/<name>/secrets` | When the repo is a team repo |
 | `--local` | `~/.chief_user-secrets` | This host |
 
-Load and edit them with `chief.secrets_file-load` and `chief.secrets_file-edit` (`--shared`, `--personal`, `--local`). A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
+Edit and load them with `chief.secrets_file-edit` and `chief.secrets_file-load`. With no file and no flag, edit opens the only secrets file that exists and does not ask. Load with no flag loads every secrets file that exists. `--shared`, `--personal`, and `--local` name one when more than one exists, or when you do not want that file. A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
 
 ## Shared repo
 
@@ -42,7 +42,9 @@ Pass `--path` (or `--repo-path` on a new install) only when Chief's files are a 
 
 ## Package
 
-A plugin is a directory:
+The simple form is one file, `<name>_chief-plugin.sh`, in the plugins directory. Chief sources it. Nothing else is required. That layout still loads.
+
+When the plugin needs extra files, use a directory. The plugin file is sourced, not executed. `files/`, `scripts/`, and `templates/` are optional. Chief does not load plugins from those three directories.
 
 ```
 <name>/
@@ -53,7 +55,7 @@ A plugin is a directory:
   templates/
 ```
 
-`chief.plugin init <name>` creates it. A flat `<name>_chief-plugin.sh` in the plugins folder still loads. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
+`chief.plugin <name>` and `chief.plugin init <name>` create that directory. An existing flat file stays a flat file. `chief.plugin delete <name>` removes either form, and it asks first. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
 
 ---
 
