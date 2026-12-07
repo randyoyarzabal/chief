@@ -3207,6 +3207,27 @@ function __chief_steps_live_ok() {
   [[ -t 1 && -n "${TERM:-}" && "${TERM}" != dumb ]]
 }
 
+# A step run keeps its log when it stops early (so __chief_steps_show_log can show why), and
+# the log is named after the shell. Remove logs left by shells that have since exited.
+function __chief_steps_prune_logs() {
+  local f pid
+  for f in "${TMPDIR:-/tmp}"/chief-steps.*.log; do
+    [[ -e "$f" ]] || continue
+    pid="${f##*/chief-steps.}"
+    pid="${pid%%.*}"
+    [[ "$pid" =~ ^[0-9]+$ && "$pid" != "$$" ]] || continue
+    kill -0 "$pid" 2>/dev/null || rm -f "$f" "${f}.rc" 2>/dev/null
+  done
+  return 0
+}
+
+# Remove this run's log. __chief_steps_end does it; a command that stops early (after
+# __chief_steps_fail and __chief_steps_show_log) can call it before returning.
+function __chief_steps_cleanup() {
+  [[ -n "$__CHIEF_STEPS_LOG" ]] && rm -f "$__CHIEF_STEPS_LOG" "${__CHIEF_STEPS_LOG}.rc" 2>/dev/null
+  return 0
+}
+
 function __chief_steps_begin() {
   local title="$1"; shift
   __CHIEF_STEPS_NAMES=("$@")
@@ -3220,6 +3241,7 @@ function __chief_steps_begin() {
   __CHIEF_STEPS_CUR=-1
   __CHIEF_STEPS_FRAME=0
   __CHIEF_STEPS_SHOWING=false
+  __chief_steps_prune_logs
   __CHIEF_STEPS_LOG="${TMPDIR:-/tmp}/chief-steps.$$.log"
   : >| "$__CHIEF_STEPS_LOG" 2>/dev/null
   __CHIEF_STEPS_LIVE=false
@@ -3473,7 +3495,7 @@ function __chief_steps_ask() {
 function __chief_steps_end() {
   local title="${1:-}"; shift
   __chief_steps_clear_running
-  [[ -n "$__CHIEF_STEPS_LOG" ]] && rm -f "$__CHIEF_STEPS_LOG" 2>/dev/null
+  __chief_steps_cleanup
   [[ -z "$title" ]] && return 0
   echo
   echo -e "${CHIEF_COLOR_GREEN}${title}${CHIEF_NO_COLOR}"

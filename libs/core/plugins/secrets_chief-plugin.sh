@@ -246,7 +246,12 @@ function __chief_secrets_rekey() {
     [[ -n "$new_pw_file" ]] && args+=(--new-vault-password-file "$new_pw_file")
     spw="$(__chief_secrets_saved_password_for "$secrets_file" ansible)"
     errf="$(__chief_secrets_tmpname)"
-    if ! __chief_secrets_ansible_vault "$spw" "${args[@]}" "$secrets_file" 2> >(tee "$errf" >&2); then
+    # Show stderr (prompts, errors) and keep a copy. Synchronous on purpose: "2> >(tee ...)"
+    # ran tee in the background, so it could still be writing (or re-create the file) after
+    # the cleanup below, leaving a chief-secrets.* temp file behind.
+    local rekey_rc
+    { __chief_secrets_ansible_vault "$spw" "${args[@]}" "$secrets_file" 2>&1 1>&3 3>&- | tee "$errf" >&2; rekey_rc=${PIPESTATUS[0]}; } 3>&1
+    if ((rekey_rc != 0)); then
       __chief_secrets_ansible_report "$errf" rekey
       [[ -n "$spw" ]] && __chief_secrets_saved_password_hint "$secrets_file"
       unset spw new_known

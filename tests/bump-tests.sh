@@ -126,6 +126,11 @@ test_release_bump() {
 
     TOTAL_TESTS+=1
     local install_before; install_before="$(grep -c 'bash -c "$(curl -fsSL' "$copy/README.md")"
+    # Notes in the Keep a Changelog layout: one section filled, others empty, guidance comments
+    printf '%s\n' '# Chief v9.8.0-dev Release Notes' '' '<!-- summary guidance -->' 'A test release.' '' \
+        '## Added' '<!-- New features. -->' '- test addition' '' '## Changed' '<!-- Changes. -->' '' \
+        '## Fixed' '<!-- Bug fixes. -->' '- test fix' '' '## Security' '<!-- Security. -->' '' '---' '' 'Footer' \
+        > "$copy/release-notes/v9.8.0-dev.md"
     if run_bump "$copy" release --skip-tests --next v9.8.1; then
         log_success "release bump exit code 0"
     else
@@ -146,6 +151,11 @@ test_release_bump() {
     assert_not_contains "$copy/README.md" 'v9.8.0-dev'                        "README has no stray -dev version"
     assert_contains     "$copy/docs/index.md" 'Download-Release%20v9.8.0-green' "docs/index.md badge = released version"
     assert_file_exists  "$copy/release-notes/v9.8.0.md"                       "release notes renamed to final version"
+    assert_contains     "$copy/release-notes/v9.8.0.md" '## Added'            "notes keep filled sections"
+    assert_contains     "$copy/release-notes/v9.8.0.md" '- test fix'          "notes keep their entries"
+    assert_not_contains "$copy/release-notes/v9.8.0.md" '## Changed'          "notes drop empty sections"
+    assert_not_contains "$copy/release-notes/v9.8.0.md" '<!--'                "notes drop guidance comments"
+    assert_contains     "$copy/release-notes/v9.8.0.md" 'Footer'              "notes keep the footer"
     TOTAL_TESTS+=1
     if [[ ! -f "$copy/release-notes/v9.8.0-dev.md" ]]; then
         log_success "dev release notes file removed"
@@ -176,6 +186,9 @@ test_next_dev_bump() {
     assert_contains     "$copy/README.md" 'Stable-v9.8.0-green'               "Stable badge still = last release"
     assert_contains     "$copy/README.md" 'Dev%20Branch-v9.9.0--dev-orange'   "Dev Branch badge = new dev version"
     assert_contains     "$copy/README.md" '(Development Version)'             "README title marks the dev version"
+    assert_file_exists  "$copy/release-notes/v9.9.0-dev.md"                   "next-dev creates release notes"
+    assert_contains     "$copy/release-notes/v9.9.0-dev.md" '## Added'        "new notes have Keep a Changelog sections"
+    assert_contains     "$copy/release-notes/v9.9.0-dev.md" '## Fixed'        "new notes have a Fixed section"
     assert_contains     "$copy/README.md" 'This is the development branch'   "README has the dev-branch warning"
     TOTAL_TESTS+=1
     if [[ "$(grep -c 'bash -c "$(curl -fsSL' "$copy/README.md")" == "$install_before" ]] && ! grep -q 'bash -c "[0-9]' "$copy/README.md"; then

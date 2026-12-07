@@ -187,5 +187,22 @@ if [[ "$tpl_names" == "$out_names" ]]; then
 else echo -e "${RED}[FAIL]${NC} config-update order drifted from the template"; FAIL=$((FAIL + 1)); fi
 rm -rf "$DUPDIR"
 
+# Step logs: a log left by a shell that has exited is removed when the next step run starts;
+# this shell's own log is removed by __chief_steps_cleanup.
+LOGS="$(mktemp -d "${TMPDIR:-/tmp}/chief-steplog-test.XXXXXX")"
+: > "$LOGS/chief-steps.999999.log"
+steplog_out="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null TMPDIR="$LOGS/" CHIEF_STEPS_PLAIN=1 bash -c '
+    source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+    __chief_steps_begin "" "One"
+    [[ -e "$TMPDIR/chief-steps.999999.log" ]] && echo "STALE_KEPT" || echo "STALE_REMOVED"
+    [[ -e "$__CHIEF_STEPS_LOG" ]] && echo "OWN_PRESENT"
+    __chief_steps_cleanup
+    [[ -e "$__CHIEF_STEPS_LOG" ]] && echo "OWN_KEPT" || echo "OWN_REMOVED"' 2>/dev/null)"
+for want in STALE_REMOVED OWN_PRESENT OWN_REMOVED; do
+    if [[ "$steplog_out" == *"$want"* ]]; then echo -e "${GREEN}[PASS]${NC} step log: $want"; PASS=$((PASS + 1))
+    else echo -e "${RED}[FAIL]${NC} step log: $want (got: $steplog_out)"; FAIL=$((FAIL + 1)); fi
+done
+rm -rf "$LOGS"
+
 echo "Passed: $PASS  Failed: $FAIL"
 [[ $FAIL -eq 0 ]]

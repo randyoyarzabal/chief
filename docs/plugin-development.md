@@ -440,6 +440,7 @@ function myproject.deploy() {
 | `__chief_steps_would [detail]` | Marks the next step `○ Would:` for a `--dry-run` |
 | `__chief_steps_note "text"` | Prints a line that stays, such as a problem found |
 | `__chief_steps_end ["Summary title" [line...]]` | Finishes and prints a summary |
+| `__chief_steps_cleanup` | Removes the run's log. `__chief_steps_end` does this; call it yourself when you stop early (after `__chief_steps_fail` and `__chief_steps_show_log`) |
 
 Commands given to `__chief_steps_exec` run without the terminal (so stray output can't disturb the display); shell functions keep it, so password prompts inside them still work. `chief.release_publish` (maintainers) is a full example.
 

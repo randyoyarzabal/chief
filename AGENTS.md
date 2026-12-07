@@ -1,6 +1,6 @@
 # Chief agent conventions
 
-**For AI assistants.** This is the convention for Chief plugins and for a repo's shared settings file. Read it before creating, editing, or moving a plugin, and before editing `.chief_shared-config.sh`. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, `AGENTS.md`.
+**For AI assistants.** This is the convention for Chief plugins, for a repo's shared settings file, and for Chief's changelog. Read it before creating, editing, or moving a plugin, before editing `.chief_shared-config.sh`, and before any change to Chief itself. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, changelog, `AGENTS.md`.
 
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
@@ -129,6 +129,18 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 - Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
 - Do not copy the list into `.chief_shared-profile.sh`. The profile is start-up code. It points at the settings file.
 
+## Changelog
+
+Every improvement, change, or fix to Chief is logged in the changelog **in the same commit** as the change. No change lands without its entry.
+
+- The changelog for work in progress is `release-notes/vX.Y.Z-dev.md`, the file for the current `VERSION` on `dev`. `chief.release_publish` creates it when a dev cycle starts and turns it into `vX.Y.Z.md` at release.
+- Use the [Keep a Changelog](https://keepachangelog.com) sections, in this order: **Added** (new features), **Changed** (changes to existing behavior), **Deprecated** (still works, removed later), **Removed**, **Fixed** (bug fixes), **Security**, then **Upgrade notes** (anything users must do). The dev file starts with all of them; leave a section empty when nothing applies. At release, empty sections and the template's `<!-- ... -->` guidance comments are removed.
+- One entry per change, starting with `- `. Lead with what the user notices, in bold when it helps scanning, then what changed and why. Name commands, settings and files in backticks.
+- Log changes users never run but maintainers rely on (release tooling, tests, CI) too, and say so (for example "(Maintainers.)").
+- A behavior change someone might trip over (a new default, a different exit code, a renamed setting) also gets an **Upgrade notes** entry saying what to do.
+- Docs-only changes go under **Changed**.
+- Exception: a private user plugin is not in Chief's changelog (see rule 11 above).
+
 ## Do / don't
 
 - **Do** keep personal and hardware-specific plugins as user plugins.
@@ -139,3 +151,4 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 - **Don't** document a private plugin in Chief's public docs.
 - **Don't** enable a new contrib plugin by default.
 - **Don't** add a dev plugin unless the task is releasing Chief.
+- **Do** add a changelog entry (Added, Changed, Fixed, ...) in `release-notes/vX.Y.Z-dev.md` in the same commit as every change to Chief.

@@ -42,6 +42,23 @@ fi
 # CHIEF_RELEASE_TEST_CMD (command for the test step, default tests/run-tests.sh).
 
 
+# Tidy release notes for publishing (stdin -> stdout): drop HTML comments (the starter
+# template's guidance, whole-line or multi-line) and any "## " section that has no entries left.
+# Text before the first section and after a "---" line is kept as is.
+function __chief_release_tidy_notes() {
+  awk '
+    /^[[:space:]]*<!--/ { incomment = 1 }
+    incomment { if ($0 ~ /-->[[:space:]]*$/) incomment = 0; next }
+    /^---[[:space:]]*$/ { flush(); tail = 1; print; next }
+    tail { print; next }
+    /^## / { flush(); buf = $0 "\n"; insec = 1; has = 0; next }
+    insec { buf = buf $0 "\n"; if ($0 !~ /^[[:space:]]*$/) has = 1; next }
+    { print }
+    function flush() { if (insec && has) printf "%s", buf; insec = 0; buf = ""; has = 0 }
+    END { flush() }
+  ' | cat -s
+}
+
 # VERSION BUMP (moved from the core library; was __chief.bump)
 ########################################################################
 
@@ -255,17 +272,31 @@ pushes, or touches your config.
         cat > "$release_notes_file" << EOF
 # Chief ${new_version} Release Notes
 
-## 🚀 What's New
+<!-- One or two sentences on what this release is about. -->
 
-### 🔧 Version ${new_version} Development
+<!-- Sections follow Keep a Changelog (https://keepachangelog.com). Add "- " entries under the
+     ones that apply; at release, sections left empty and these comments are removed. -->
 
-- Ready for development work on ${new_version}
+## Added
+<!-- New features. -->
 
-## 📋 Upgrade Notes
+## Changed
+<!-- Changes to existing behavior. -->
 
-### For Developers
+## Deprecated
+<!-- Still works, but will be removed in a later release. -->
 
-- This is a development version - features and changes will be documented as they are implemented
+## Removed
+<!-- Removed in this release. -->
+
+## Fixed
+<!-- Bug fixes. -->
+
+## Security
+<!-- Security fixes. -->
+
+## Upgrade notes
+<!-- Anything users need to do when upgrading. -->
 
 ---
 
@@ -330,7 +361,7 @@ EOF
               -e 's/\*\*Status:\*\* Development in progress/\*\*Status:\*\* Released/g' \
               -e 's/\*\*Target Release:\*\* '"${new_version}"'/\*\*Release Date:\*\* '"${new_version}"'/g' \
               -e "1s/${new_version}-dev/${new_version}/" \
-              "$dev_release_notes" > "$final_release_notes"
+              "$dev_release_notes" | __chief_release_tidy_notes > "$final_release_notes"
         fi
         
         # Remove the development version file
@@ -1312,7 +1343,12 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
   __chief_release_ready || return 1
   local mode=status dry=false
+  local rc
   __chief_release_engine status false "" ""
+  rc=$?
+  # A run that stopped early keeps its step log for the failure output; remove it now.
+  __chief_steps_cleanup
+  return $rc
 }
 
 function chief.release_prepare() {
@@ -1340,7 +1376,12 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
   local mode=prepare
+  local rc
   __chief_release_engine prepare "$dry" "$next" ""
+  rc=$?
+  # A run that stopped early keeps its step log for the failure output; remove it now.
+  __chief_steps_cleanup
+  return $rc
 }
 
 function chief.release_publish() {
@@ -1378,5 +1419,10 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
   local mode=publish
+  local rc
   __chief_release_engine publish "$dry" "$next" "$track" "$admin"
+  rc=$?
+  # A run that stopped early keeps its step log for the failure output; remove it now.
+  __chief_steps_cleanup
+  return $rc
 }
