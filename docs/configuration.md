@@ -416,6 +416,7 @@ Then open a new terminal. On each host, save your secrets passwords once with `c
 
 Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.shared config` and `chief.shared config --personal` (plain `chief.config` edits this host's file). A save offers to commit and push. Closing the editor with no changes asks nothing.
 
+- **Which settings you can use:** `chief.shared config` keeps a list at the end of the file, every setting it can set with its default, commented out. Chief refreshes it each time you open the file. Copy a line above the list and remove the `#`; a line uncommented inside the list is moved above it on the next refresh.
 - **Host exceptions** go inside the shared files: `if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi`.
 - **Shared wins:** a setting in `.chief_shared-config.sh` overrides the same setting in every host's `~/.chief_config.sh`, including one you change there with `chief.config-set`. For a value that should differ on one host, put a `chief.host_is` block in the shared file, or leave the setting out of it.
 - **Where the repo is** (`CHIEF_CFG_PLUGINS_TYPE`, `_PATH`, `_GIT_REPO`, `_GIT_BRANCH`, `_GIT_PATH`) and **`CHIEF_CFG_USER`** always come from each host's own config. The repo can't redirect itself. Other `CHIEF_CFG_PLUGINS_*` settings, such as the disabled-plugin lists, can be shared.

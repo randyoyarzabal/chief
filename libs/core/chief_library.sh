@@ -1156,9 +1156,8 @@ EOF
 # Chief shared settings: ${who}.
 # Applied on every host that uses this repo, on top of that host's ~/.chief_config.sh.
 # Order: host config, then shared (.chief_shared-config.sh), then personal (users/<you>/config.sh, team repos).
-# Use the same names as in ~/.chief_config.sh, for example:
-#CHIEF_CFG_BANNER_STYLE="compact"
-#CHIEF_CFG_MULTILINE_PROMPT=true
+# Use the same names as in ~/.chief_config.sh. The settings you can use are listed at the end
+# of this file: copy a line up here and remove the #.
 #
 # Host exceptions:  if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi
 # All hosts except:  if ! chief.host_is my-laptop; then CHIEF_CFG_PROMPT=true; fi   (! negates)
@@ -1174,6 +1173,51 @@ EOF
     fi
   fi
   printf '%s\n%s\n' "$file" "$made"
+}
+
+# The settings a shared or personal settings file can use, one commented line each with the
+# template's default, under the template's section names. Local-only settings (where the repo is, CHIEF_CFG_USER) and CHIEF_CFG_BASH_WARN
+# (read before these files) are left out.
+function __chief_shared_settings_list() {
+  awk -v skip=" ${CHIEF_LOCAL_ONLY_SETTINGS} CHIEF_CFG_BASH_WARN " '
+    /^#+$/ { next }
+    /^# [A-Z][A-Z0-9 &\/()-]+$/ { hdr = substr($0, 3); next }
+    /^#?[[:space:]]*(export[[:space:]]+)?CHIEF_CFG_[A-Za-z0-9_]+=/ {
+      line = $0; sub(/^#?[[:space:]]*(export[[:space:]]+)?/, "", line)
+      name = line; sub(/=.*/, "", name)
+      if (index(skip, " " name " ")) next
+      if (hdr != "") { printf "#\n# %s\n", hdr; hdr = "" }
+      printf "#%s\n", line
+      next
+    }
+  ' "${CHIEF_PATH}/templates/chief_config_template.sh"
+}
+
+__CHIEF_SETTINGS_LIST_START="# ---- Settings you can use (Chief refreshes this list; copy a line above it and remove the # to use it) ----"
+__CHIEF_SETTINGS_LIST_END="# ---- End of the settings list ----"
+
+# Put the current settings list at the end of a shared or personal settings file, in place of
+# the one there. A setting someone uncommented inside the old list is kept, moved above it.
+# Returns 0 when it changed the file. Usage: __chief_shared_settings_refresh <file>
+function __chief_shared_settings_refresh() {
+  local file="$1" tmp list rc=1
+  [[ -f "$file" && -w "$file" ]] || return 1
+  list="$(__chief_shared_settings_list)" || return 1
+  [[ -n "$list" ]] || return 1
+  tmp="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || return 1
+  if START="$__CHIEF_SETTINGS_LIST_START" END="$__CHIEF_SETTINGS_LIST_END" awk '
+      $0 == ENVIRON["START"] { inlist = 1; next }
+      $0 == ENVIRON["END"]   { inlist = 0; next }
+      inlist { if ($0 !~ /^[[:space:]]*(#|$)/) print; next }
+      { print }
+    ' "$file" | awk 'NF { for (; blank > 0; blank--) print ""; print; next } { blank++ }' > "$tmp" &&
+     { echo; echo "$__CHIEF_SETTINGS_LIST_START"
+       echo "# Defaults shown. What each one does: chief.config-set --list, or the comments in ~/.chief_config.sh."
+       echo "$list"; echo "$__CHIEF_SETTINGS_LIST_END"; } >> "$tmp"; then
+    cmp -s "$tmp" "$file" || { cat "$tmp" > "$file" && rc=0; }
+  fi
+  rm -f "$tmp"
+  return $rc
 }
 
 # Open a shared file (from __chief_shared_file) in the editor. Returns 0 if it changed.
@@ -1338,6 +1382,9 @@ function __chief_shared_config_edit() {
   local personal="$1" gui="$2" out file made edited=true
   out="$(__chief_shared_file .chief_shared-config.sh config.sh "$personal" config)" || return 1
   { IFS= read -r file; IFS= read -r made; } <<< "$out"
+  # Bring the settings list at the end up to date (a new file gets it as part of its starter).
+  local listed=false
+  __chief_shared_settings_refresh "$file" && [[ -z "$made" ]] && listed=true
   local before=""
   if ! $personal; then
     before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "$file" "$before" 2>/dev/null
@@ -1350,6 +1397,11 @@ function __chief_shared_config_edit() {
     [[ -n "$before" ]] && rm -f "$before"
     [[ -n "$made" ]] && return 0
     edited=false
+    # No edits, but Chief brought the settings list up to date: that's a change to share.
+    if $listed; then
+      echo -e "${CHIEF_COLOR_BLUE}Chief updated the settings list${CHIEF_NO_COLOR} at the end of $(__chief_tilde "$file")."
+      edited=true
+    fi
   fi
   __chief_repo_offer_commit "$file" "config: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) settings" "$edited"
 }

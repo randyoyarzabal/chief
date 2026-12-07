@@ -174,6 +174,19 @@ check "chief.shared config: warns when your personal settings override the share
   "$( [[ "$out" == *"⚠ Warning: 1 setting you changed has no effect"*'CHIEF_CFG_BANNER="false" here, but your settings'*"chief.shared config --personal"* && "$out" != *"CHIEF_CFG_HINTS="* ]]; echo $?)" "$out"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
 
+# --- The shared settings files list the settings they can use -------------
+SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
+out="$(start "$HOMEA" -c 'chief.shared config' EDITOR=true)"
+check "chief.shared config: adds the settings list, defaults commented, local-only settings left out" \
+  "$( grep -qx '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF"; echo $?)" "$(cat "$SCF")"
+check "chief.shared config: with no edits, says the list was updated and offers to share it" \
+  "$( [[ "$out" == *"Chief updated the settings list"* ]]; echo $?)" "$out"
+printf '#!/bin/sh\nsleep 1\nsed -i.bak "s/^#CHIEF_CFG_COLORED_LS=false$/CHIEF_CFG_COLORED_LS=true/" "$1"; rm -f "$1.bak"\n' > "$WORK/uncomment-editor.sh"; chmod +x "$WORK/uncomment-editor.sh"
+out="$(start "$HOMEA" -c 'chief.shared config' EDITOR="$WORK/uncomment-editor.sh")"
+check "chief.shared config: a setting uncommented inside the list is kept, moved above it" \
+  "$( awk '/^# ---- Settings you can use/{exit} /^CHIEF_CFG_COLORED_LS=true$/{f=1} END{exit !f}' "$SCF" && grep -qx '#CHIEF_CFG_COLORED_LS=false' "$SCF"; echo $?)" "$(cat "$SCF")"
+"${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
+
 # --- Unset settings get the template's defaults --------------------------
 # A host config that leaves settings out (because the shared settings set them)
 # must behave like a fresh install, not treat a missing on/off setting as "on".
