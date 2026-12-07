@@ -141,13 +141,41 @@ test_plugin_functions() {
         log_info "Testing functions: $plugin_name"
     fi
     
-    # Look for function definitions in the plugin
-    local functions=()
+    # Shell function definitions only. A single-quoted program (awk's
+    # `function emit()`, for example) is not a command this file defines.
+    local functions=() in_sq=false in_dq=false
     while IFS= read -r line; do
-        if [[ "$line" =~ ^[[:space:]]*function[[:space:]]+([a-zA-Z0-9_\.-]+)\(\) ]] || 
-           [[ "$line" =~ ^[[:space:]]*([a-zA-Z0-9_\.-]+)\(\)[[:space:]]*\{ ]]; then
-            local func_name="${BASH_REMATCH[1]}"
-            functions+=("$func_name")
+        local visible="" i=0 char
+        local -i n=${#line}
+        while (( i < n )); do
+            char="${line:i:1}"
+            if $in_sq; then
+                [[ "$char" == "'" ]] && in_sq=false
+            elif $in_dq; then
+                if [[ "$char" == "\\" ]]; then
+                    i=$((i + 1))
+                elif [[ "$char" == '"' ]]; then
+                    in_dq=false
+                fi
+                visible+="$char"
+            elif [[ "$char" == "'" ]]; then
+                in_sq=true
+            elif [[ "$char" == '"' ]]; then
+                in_dq=true
+                visible+="$char"
+            elif [[ "$char" == '#' ]]; then
+                break
+            elif [[ "$char" == "\\" ]]; then
+                i=$((i + 1))
+                (( i < n )) && visible+="${line:i:1}"
+            else
+                visible+="$char"
+            fi
+            i=$((i + 1))
+        done
+        if [[ "$visible" =~ ^[[:space:]]*function[[:space:]]+([a-zA-Z0-9_\.-]+)\(\) ]] ||
+           [[ "$visible" =~ ^[[:space:]]*([a-zA-Z0-9_\.-]+)\(\)[[:space:]]*\{ ]]; then
+            functions+=("${BASH_REMATCH[1]}")
         fi
     done < "$plugin_file"
     
