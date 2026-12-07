@@ -41,12 +41,21 @@ chief.config-set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts 
 chief.config-set --list
 
 # Update configuration with new template options (perfect for upgrades)
-chief.config_update                   # Add missing options, handle renames, preserve customizations
-chief.config_update --dry-run         # Preview changes without applying them
+chief.config-update                   # Add missing options, handle renames, drop retired settings
+chief.config-update --dry-run         # Preview changes without applying them
 
 # Disable interactive prompts globally
 chief.config-set config_set_interactive false
 ```
+
+**When a change takes effect.** `chief.config-set` (and `chief.reload`) reload Chief's library and plugins, so most changes apply right away. A few settings are applied only when a terminal starts. For those, `chief.config-set` saves the change but skips the reload (it couldn't apply them, so it would only print noise) and prints a yellow **Note** with what to do:
+
+| Setting | When it takes effect |
+|---------|----------------------|
+| `PROMPT`, `COLORED_PROMPT`, `GIT_PROMPT`, `SHORT_PATH`, `COLORED_LS` | A new terminal (`chief.reload` doesn't re-apply them) |
+| `ALIAS` | Now, but a previous alias's commands stay until a new terminal |
+| `BANNER`, `HINTS`, `CHECK_UPDATES`, `BASH_WARN` | The next terminal you open (they only run at start-up) |
+| `SSH_LOAD_KEYS`, `SSH_KEYS_PATH` | Start-up or `chief.reload`; run `chief.ssh_load-keys` to load keys now |
 
 ---
 
@@ -57,10 +66,14 @@ chief.config-set config_set_interactive false
 | Configuration | Default | Description |
 |---------------|---------|-------------|
 | `CHIEF_CFG_BANNER` | `true` | Show startup banner |
-| `CHIEF_CFG_BANNER_SHOW_PLUGINS` | `true` | Show the `plugins:` line in the banner (requires `CHIEF_CFG_BANNER=true`) |
-| `CHIEF_CFG_BANNER_SHOW_TRACKING` | `true` | Show the `tracking:` line in the banner (requires `CHIEF_CFG_BANNER=true`) |
+| `CHIEF_CFG_BANNER_INDICATORS` | `"alias plugins tracking secrets"` | Status items to the right of the banner logo, in order (space- or comma-separated; `""` for none). See [Banner indicators](#banner-indicators) |
+| `CHIEF_CFG_BANNER_STYLE` | `"full"` | Banner logo: `full` (classic) or `compact` (a 3-line, 13-column logo that leaves more room on narrow screens) |
 | `CHIEF_CFG_HINTS` | `true` | Display helpful tips on startup |
-| `CHIEF_CFG_PROMPT` | `false` | Use Chief's custom prompt (keep disabled if using Oh My Bash/Starship) |
+| `CHIEF_CFG_VERBOSE` | `false` | Show output while plugins and SSH keys load at start-up |
+| `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config-set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
+| `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config-set default_editor_path "vim"` |
+| `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
+| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so Oh My Bash, Starship, or your own prompt stays in place |
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
@@ -72,8 +85,10 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_SSH_LOAD_KEYS` | `false` | Load SSH keys into ssh-agent at start-up and on `chief.reload` |
 | `CHIEF_CFG_SSH_KEYS_PATH` | _unset_ (`~/.ssh`) | Optional: a different directory to load keys from |
 | `CHIEF_CFG_ALIAS` | _unset_ | Create short alias (e.g., `"cf"`) |
-| `CHIEF_CFG_AUTOCHECK_UPDATES` | `false` | Check for updates on startup |
-| `CHIEF_CFG_UPDATE_BRANCH` | `"main"` | Branch to track for updates: any valid Git branch (⚠ non-main may be unstable) |
+| `CHIEF_CFG_CHECK_UPDATES` | `false` | Check for Chief updates on startup and ask before updating. A current checkout stays quiet. |
+| `CHIEF_CFG_GIT_COMMIT_WARN_MB` | `50` | `chief.git_commit` warns before committing staged files larger than this many MB (skip the check with `-f`) |
+| `CHIEF_CFG_DEV_TOOLS` | `false` | Maintainers only: load the release commands (`chief.release_status`, `chief.release_prepare`, `chief.release_publish`). Takes effect only when Chief's own checkout is on the `dev` branch |
+| `CHIEF_CFG_UPDATE_BRANCH` | `"auto"` | Branch to update from. `auto`: whatever branch `$CHIEF_PATH` is checked out on (switch with `git -C ~/.chief switch dev` / `main`; tag or detached HEAD → `main`). A branch name pins it (⚠ non-main may be unstable) |
 
 ### Environment Variables
 
@@ -103,11 +118,11 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGINS_GIT_BRANCH` | Git branch to use (default: "main") |
 | `CHIEF_CFG_PLUGINS_PATH` | Local plugin directory (also remote repo clone location) |
 | `CHIEF_CFG_PLUGINS_GIT_PATH` | [Remote only] Relative path within repo containing plugins (empty = repo root) |
-| `CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE` | Auto-update plugins on startup (with local changes protection) |
+| `CHIEF_CFG_PLUGINS_CHECK_UPDATES` | Check the remote plugins repo on startup and ask before updating. A current clone stays quiet. |
+| `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
 | `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws openshift vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
 | `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `bc,lab` or `bc lab`). Empty = all user plugins enabled. |
-| `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `cg`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
-| `CHIEF_CFG_CG_HELPER_FUNCTIONS` | [`cg` contrib plugin] Path to `.helper_functions.sh` in your local clone of the customer-success repo. No default; set it with `chief.config-set cg_helper_functions "<path>"`. |
+| `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `ddc`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
 
 ### Enabling and disabling plugins
 
@@ -153,18 +168,54 @@ chief.plugin status                  # Shows what's on and off
 Chief also ships optional plugins for specific teams or workflows in `libs/contrib/plugins/`. Chief scans that directory on every load, but **every contrib plugin is off by default**, so it has no effect until you turn it on:
 
 ```bash
-chief.plugin enable contrib.cg    # Turn on (adds it to CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
-chief.plugin disable contrib.cg   # Turn off again
-chief.plugin status               # Contrib plugins are listed in their own section
+chief.plugin enable contrib.ddc    # Turn on (adds it to CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
+chief.plugin disable contrib.ddc   # Turn off again
+chief.plugin status                # Contrib plugins are listed in their own section
 ```
+
+Chief does not ship `cg`. Copy that package into your plugins repo. On a host that uses it, put the helper-file path in `~/.config/cg/helper-path`.
 
 | Plugin | What it does |
 |--------|--------------|
-| `cg` | Exposes the Chainguard customer-success helper functions as `cg.*` commands (each with `-?`/`--help`; list them with `cg.help`). Chief ships only the wrapper: it sources your local copy of the helper functions from `CHIEF_CFG_CG_HELPER_FUNCTIONS`. No location is assumed; set it once with `chief.config-set cg_helper_functions "/path/to/customer-success/scripts/.helper_functions.sh"`. |
+| `ddc` | External-monitor inputs. Needs a monitor with DDC/CI on. `chief.plugin enable contrib.ddc`, then `ddc.setup`, which installs the host tool (m1ddc on Apple Silicon, winddcutil on WSL), detects the external monitors, and asks you to number them. `ddc.setup --reset` warns, then deletes those numbers only after yes. `ddc.help` lists the prerequisites. |
+| `kvm` | Switch the desk to computers you name. `kvm.setup` asks which monitor inputs change and whether an Easy-Switch mouse, keyboard, both, or neither moves. Answering mouse, keyboard, or both installs mxswitch. A Mac needs git and clang. Linux needs git. Windows and WSL need PowerShell; setup copies the script shipped with Chief and refreshes it on the next `kvm.setup`. A receiver is discovered from its short and long reports. You do not name it. Answering none installs nothing. `chief.plugin enable contrib.kvm`, then `kvm.setup`. Run `kvm.setup` again to rename a computer. `kvm.setup --reset` warns, then deletes the saved computers only after yes. `kvm.help` lists the prerequisites. |
 
 ---
 
 ## Advanced Features
+
+### Banner indicators
+
+The banner shows short status items to the right of the logo. Choose which ones and their order with `CHIEF_CFG_BANNER_INDICATORS`, and pick a smaller logo for narrow screens with `CHIEF_CFG_BANNER_STYLE`:
+
+```bash
+chief.config-set banner_indicators "tracking secrets"   # just these two, in this order
+chief.config-set banner_indicators ""                   # logo and version only
+chief.config-set banner_style compact                   # smaller logo
+```
+
+| Indicator | Example | Shows |
+|-----------|---------|-------|
+| `alias` | `alias: cf` | Your `CHIEF_CFG_ALIAS` (only when set) |
+| `plugins` | `plugins: 22 on, 4 off · git, manual update` | Plugins loaded and turned off (core, contrib, user), and where user plugins come from |
+| `tracking` | `tracking: dev (bleeding-edge, auto)` | The branch Chief updates from |
+| `secrets` | `secrets: loaded, silent` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (loaded with `--quiet`), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets_file-load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
+
+The banner keeps its size. Indicators fill the logo's lines (4 in the full style, 3 in the compact one), with any extras sharing the last line after a ` · `. An indicator with nothing to show takes no line.
+
+```
+  _____/ /_  (_)__  / __/ plugins: 22 on, 4 off · git, manual update
+ / ___/ __ \/ / _ \/ /_   tracking: dev (bleeding-edge, auto)
+/ /__/ / / / /  __/ __/   secrets: loaded, silent
+\___/_/ /_/_/\___/_/ v3.2.1-dev [MacOS]
+
+┌─┐┬ ┬┬┌─┐┌─┐  plugins: 22 on, 4 off · git, manual update
+│  ├─┤│├┤ ├┤   tracking: dev (bleeding-edge, auto)
+└─┘┴ ┴┴└─┘└    secrets: loaded, silent
+v3.2.1-dev [MacOS]
+```
+
+Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config-update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
 
 ### SSH Key Auto-loading
 
@@ -182,10 +233,10 @@ chief.config-set ssh_keys_path "$HOME/keys"
 
 ### Custom Prompt Features
 
-> **⚠ Important:** Only enable Chief's prompt if you're **not** using Oh My Bash, Starship, or other prompt customization tools. Chief's prompt is **disabled by default** to prevent conflicts.
+Chief leaves your prompt alone. Oh My Bash, Starship, or a prompt of your own stays in place until you opt in:
 
 ```bash
-# Enable git-aware prompt (only if not using other prompt tools)
+# Opt in to Chief's prompt
 CHIEF_CFG_PROMPT=true
 CHIEF_CFG_GIT_PROMPT=true
 
@@ -201,21 +252,21 @@ CHIEF_CFG_GIT_PROMPT=true
 CHIEF_CFG_PLUGINS_TYPE="remote"
 CHIEF_CFG_PLUGINS_GIT_REPO="git@github.com:yourusername/my-bash-plugins.git"
 
-# Auto-update on startup
-CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE="true"
+# Check on startup and ask before pulling
+CHIEF_CFG_PLUGINS_CHECK_UPDATES="true"
 ```
 
 ---
 
 ## Multi-System Setup
 
-### Primary Use Case: Single User, Multiple Systems
+### One person, several machines
 
-Chief is primarily designed as a **single-user system** that follows you across multiple environments:
+One command covers a single machine. The shared repo is what makes the next machine the same Chief: plugins, settings, start-up profile, and the opt-in features you enable once, such as contrib `kvm` and `ddc`.
 
-- **Personal workflows**: Your plugins and vault sync from laptop → server → development environments
-- **Consistent setup**: Same functions, aliases, and secrets everywhere you use Chief
-- **Zero reconfiguration**: Once set up, Chief works identically on all your systems
+- **Personal workflows**: Your plugins, settings, and profile sync from laptop to server to the next machine
+- **Opt-in features travel**: Turn one on in the shared settings and every host that uses the repo has it
+- **One machine can differ**: `chief.host_is` keeps a line on the host it belongs to
 
 ```bash
 # Your personal setup works the same everywhere:
@@ -228,45 +279,190 @@ Chief is primarily designed as a **single-user system** that follows you across 
 
 **Real-world example**: Set up Chief with remote plugins and vault that follows you across all systems.
 
-#### One-Time Setup (any new system)
+#### Onboard a host
 
 ```bash
-# 1. Install Chief (one command)
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+# This host has no Chief. Dedicated repo: files at the root, so no --repo-path.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
 
-# 2. Configure your plugin repository (replace with your repo)
-chief.config-set -y PLUGINS_GIT_REPO="git@github.com:yourusername/my-plugins.git"
-chief.config-set -y PLUGINS_PATH="${HOME}/chief_plugins"
-chief.config-set -y PLUGINS_GIT_BRANCH="main"
-chief.config-set -y PLUGINS_GIT_PATH="bash/plugins"   # or "" for repo root, this is plugins path relative to PLUGINS_PATH
-chief.config-set -y PLUGINS_GIT_AUTOUPDATE="false"    # manual updates
-chief.config-set -y PLUGINS_TYPE="remote"             # Enable remote sync
-
-# 3. (Optional) Enable multi-line prompt, useful when current working dir is deep.
-chief.config-set -y MULTILINE_PROMPT=true 
-
-# 4. (Optional) Load your encrypted secrets (if exists)
-chief.secrets_file-load  # Team secrets (.chief_shared-secrets - if exists)
-chief.secrets_file-load ~/.my-personal-secrets     # Personal secrets
+# This host already has Chief (switches it onto the shared settings and profile)
+chief.plugin repo git@github.com:yourusername/my-plugins.git
 ```
+
+Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.shared profile` and `chief.shared config` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
 
 For detailed secrets and vault setup, see: [Secrets and Vault Configuration](configuration.html#secrets-and-vault-configuration)
 
 #### Result
 
 - ✓ **Same plugins everywhere**: Functions, aliases, and tools sync across laptop, server, CI/CD
-- ✓ **Encrypted secrets**: Secrets files travel with your setup (team + personal)
+- ✓ **Encrypted secrets**: Secrets files travel with your setup (shared + personal)
 - ✓ **Zero reconfiguration**: New systems work identically after this setup
 - ✓ **Version controlled**: Track changes to your shell environment
 
 #### Daily Workflow
 
 ```bash
-chief.plugins-update           # Get latest team plugins
+chief.plugin update           # Get latest team plugins
 chief.secrets_file-load          # Load secrets when needed
 chief.plugin mytools           # Edit/create plugins
 chief.whereis my_function      # Find any function instantly
 ```
+
+---
+
+## Shared repo: the same Chief everywhere
+
+One command covers a single machine ([Getting Started](getting-started.html)). This is the setup that travels: plugins, settings, start-up code, secrets, and the opt-in features you enable, on every host.
+
+### TLDR
+
+```bash
+# This host has no Chief. Dedicated repo: files at the root, so no --repo-path.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
+
+# This host already has Chief. Switches it onto the shared settings and profile.
+chief.plugin repo git@github.com:yourusername/my-plugins.git
+
+# Subfolder only: Chief's files live in a repo that also holds other things.
+#   --repo-path bash/plugins
+#   chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
+
+# Once, if the repo has no shared files yet
+chief.shared profile    # start-up code for every host
+chief.shared config     # Chief settings for every host
+```
+
+Add `--user <name>` for a team repo. Open a new terminal.
+
+Point every host at that repo and you get the same environment everywhere.
+
+### Solo or team
+
+- **Solo** (the default): a repo only you use. Everything goes in the shared files, which apply on every host. No user setting is needed.
+- **Team:** add a `users/` folder, and each person gets `users/<name>/` for their own settings, profile and secrets, on top of the shared ones. Each person sets `CHIEF_CFG_USER` to their name on every host they use.
+
+Chief tells them apart by that folder alone: a repo with `users/` is a team repo. `chief.status` shows `Shared repo: …` for a solo repo and `Team repo: user <name> · …` for a team repo, with the layers in use.
+
+### What the repo can hold
+
+Everything lives at the repo root of a dedicated Chief plugins repo. `--path` and `--repo-path` are optional and default to that root. A subfolder (`CHIEF_CFG_PLUGINS_GIT_PATH`, for example `bash/plugins`) is only for a repo that also holds other things:
+
+| File | Whose | What |
+|------|-------|------|
+| `*_chief-plugin.sh` | Everyone | Plugins (functions, aliases) |
+| `.chief_shared-config.sh` | Shared | Chief settings for every host (everyone, in a team repo) |
+| `.chief_shared-profile.sh` | Shared | Start-up code for every host (a shared `~/.bash_profile`) |
+| `.chief_shared-secrets` | Shared | Encrypted secrets for every host (one shared password) |
+| `users/<you>/config.sh` | You (team repo) | Your settings |
+| `users/<you>/profile.sh` | You (team repo) | Your start-up code |
+| `users/<you>/secrets` | You (team repo) | Your encrypted secrets (your own password) |
+
+`<you>` is **`CHIEF_CFG_USER`**, your Chief identity, the same on every host even where your login name differs (for example `alice.smith` on a laptop and `deploy` on a server, both `alice`). It's **required in a team repo**: one whose plugins folder has a `users/` folder. A repo only you use, with no `users/` folder, doesn't need it; the shared files are yours there. The repo becomes a team repo when someone first creates `users/<name>/`: only the `--personal` commands do that (`chief.shared profile --personal`, `chief.shared config --personal`, `chief.secrets_file-edit --personal`), and they say so. Close the editor without changes and nothing is kept. From then on, Chief loads only the shared layers on hosts where the user isn't set, and warns at start-up how to set it. Onboarding asks for it when there's a terminal; otherwise use `chief.config-set user <name>`. `chief.status` shows the user and the layers in use.
+
+### Onboarding a host
+
+```bash
+# This host has no Chief. Dedicated repo: no --repo-path.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo <git-url>
+
+# This host already has Chief. Dedicated repo: no --path.
+chief.plugin repo <git-url>
+
+# Subfolder of a repo that also holds other things:
+#   --repo-path bash/plugins
+#   chief.plugin repo <git-url> --path bash/plugins
+```
+
+`--user` is for a team repo (one with `users/` folders); leave it out for a repo only you use.
+
+`chief.plugin repo` is **idempotent**: the same URL/path/user again prints **Already using …** and skips config writes. If the clone directory has local files but is not already a clone of that URL, those files are backed up to `<dir>_backup_<timestamp>` first (same idea as `chief.plugin update`). Config updates use a temp file + `cp` so shells with `noclobber` still work (macOS, Linux, WSL).
+
+Then open a new terminal. On each host, save your secrets passwords once with `chief.secrets_password-save` so they don't prompt.
+
+### Settings: shared, then yours
+
+Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.shared config` and `chief.shared config --personal` (plain `chief.config` edits this host's file). A save offers to commit and push. Closing the editor with no changes asks nothing.
+
+- **Host exceptions** go inside the shared files: `if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi`.
+- **Shared wins:** a setting in `.chief_shared-config.sh` overrides the same setting in every host's `~/.chief_config.sh`, including one you change there with `chief.config-set`. For a value that should differ on one host, put a `chief.host_is` block in the shared file, or leave the setting out of it.
+- **Where the repo is** (`CHIEF_CFG_PLUGINS_TYPE`, `_PATH`, `_GIT_REPO`, `_GIT_BRANCH`, `_GIT_PATH`) and **`CHIEF_CFG_USER`** always come from each host's own config. The repo can't redirect itself. Other `CHIEF_CFG_PLUGINS_*` settings, such as the disabled-plugin lists, can be shared.
+- **`CHIEF_CFG_BASH_WARN`** is read before the shared settings apply (Chief checks the Bash version first), so set it in each host's own config.
+- `chief.config-set` warns when the setting you change is also set in the shared layers, since those take precedence.
+- **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_CHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
+- `chief.config-update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
+
+### Profile: a shared `~/.bash_profile`
+
+`.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.shared profile` and `chief.shared profile --personal`.
+
+- They run **once per shell, before plugins load**, so plugins see their exports (for example variables a plugin reads while loading). `chief.reload` doesn't re-run them.
+- Order: shared, then yours, then each host's `~/.bash_profile`. Lines after `source …/chief.sh` there can override both.
+- **Commands that should run after the banner** are not ready in the profile. The profile runs before plugins load and before the banner, so a plugin command or anything that prints (a forecast, a status line) would show up first. Queue it with `chief.on_startup`. Chief runs that queue once, at the end of start-up, after the banner, SSH keys, and the update checks. `chief.reload` does not run it again. An `if` around the call decides whether to queue it. One argument is shell code. Several arguments are one command.
+  ```bash
+  chief.on_startup my_plugin.connect --quiet
+  if [[ $- == *i* ]]; then
+    chief.on_startup "curl -s -m 3 'wttr.in/?0uq'"
+  fi
+  ```
+  For secrets you don't need this: set `CHIEF_CFG_SECRETS_LOAD` (see [Load secrets at start-up](#load-secrets-at-start-up)).
+- **Host- or login-specific lines** go in a `chief.host_is` block. See [Host and login checks](#host-and-login-checks) below.
+
+**What stays in `~/.bash_profile`:** Chief's own lines (`CHIEF_PATH`, `CHIEF_CONFIG`, `source …/chief.sh`), anything Chief needs before it starts (such as `CHIEF_HOST`), and anything you don't want in git. Host-specific lines can live either there or in the shared profile under `chief.host_is`. In the repo they're versioned and come back automatically on a replacement machine.
+
+**Trust:** shared profiles are code that runs as you on every host. Anyone who can push to the repo can change them, the same as plugins.
+
+### Host and login checks
+
+`chief.host_is <pattern> [pattern...]` is true when this shell matches any of the patterns. A pattern **without `@` is a host name**; a pattern **with `@` is `login@host`**, so you can target a machine, an account, or both:
+
+| Pattern | Matches |
+|---|---|
+| `my-laptop` | the host my-laptop, any login |
+| `'build-*'` | any host whose name starts with `build-` |
+| `build-01 build-02` | either host (several patterns: any one matching is enough) |
+| `'deploy@*'` | the login `deploy`, on any host |
+| `'deploy@build-01'` | the login `deploy`, only on build-01 |
+| `'root@*'` | root shells, on any host |
+| `'*@build-01'` | any login on build-01 (same as `build-01`) |
+| `! chief.host_is build-01` | everywhere **except** build-01 (`!` negates) |
+| `! chief.host_is 'build-*' 'root@*'` | on **none** of these: not a build host, and not as root |
+
+- **Host name:** `$CHIEF_HOST` if it's set, otherwise the short `hostname`. Set `CHIEF_HOST` in a host's `~/.bash_profile`, before Chief loads, when the real hostname isn't the name you want to write (a laptop called `MacBook-Pro-3`, for example).
+- **Login:** `$USER`, the account the shell runs as. It's the login on that host, not `CHIEF_CFG_USER`.
+- **Wildcards** `*` and `?` work on both sides of the `@`. Quote patterns that use them, so the shell doesn't expand them as file names.
+- **Which to use:** check the host for anything tied to a machine (paths, mounts, hardware). Check the login for anything tied to the account, on whichever host it is (for example tools only a service account uses, or keeping something out of root's shell).
+- **Not on a host:** put `!` before the call: `if ! chief.host_is build-01; then ...; fi`. With several patterns it's true only when none of them match.
+- **The OS** isn't a host check: test `$PLATFORM` (`MacOS` or `Linux`) instead.
+- Run `chief.host_is -?` on a host to see what it calls itself, shown as `login@host`.
+
+```bash
+if chief.host_is my-laptop; then export BACKUP_DIR=~/backups; fi          # one machine
+if chief.host_is 'build-*' build-db; then alias ll='ls -alF'; fi           # a group of machines
+if chief.host_is 'deploy@*'; then export PATH="/opt/deploy/bin:$PATH"; fi  # one account, any host
+if ! chief.host_is build-01; then export PROXY=off; fi                     # everywhere except build-01
+if ! chief.host_is 'root@*'; then CHIEF_CFG_SECRETS_LOAD=true; fi                # (shared settings) not as root
+```
+
+### Secrets: shared AND personal AND this host
+
+`chief.secrets_file-edit` and `chief.secrets_file-load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
+
+`chief.secrets_file-load` with no file loads **every** secrets file that exists, in this order (later files override earlier ones that set the same variable):
+
+| Layer | File | Follows you? |
+|-------|------|--------------|
+| `--shared` | `.chief_shared-secrets` | Yes, to every host (everyone's, in a team repo) |
+| `--personal` | `users/<you>/secrets` (team repo) | Yes; only your password opens it |
+| `--local` | `~/.chief_user-secrets` | No; never leaves the host |
+
+- A failing file (wrong password, say) doesn't stop the others; Chief says which one it skipped.
+- **No flag is the usual edit.** `chief.secrets_file-edit` opens the only secrets file that exists and does not ask. If more than one exists, or none do, it asks. `--shared`, `--personal`, and `--local` name a file when you do not want that one. Editing a shared or personal file offers to commit and push it.
+- **Personal secrets in a team repo:** teammates hold a copy of your encrypted file and could try to guess the password offline, so make it long and unique. Anything too sensitive for that belongs in `--local`.
+- Saved passwords (`chief.secrets_password-save --personal`, etc.) are per file and per host.
 
 ---
 
@@ -289,6 +485,8 @@ chief.plugin mytools /path/to/your/shared_script.sh
 Chief creates `mytools_chief-plugin.sh` in the plugins directory as a symlink to that file.
 
 For **remote or shared repositories**, symlink targets must not be machine-specific. When the existing file lives under the **same directory tree** as the plugin symlink (both paths inside the same clone), Chief creates a **relative** symlink so `git clone` on another laptop or server still resolves the link. If the file is outside that tree (for example only under your home directory), Chief falls back to an **absolute** path and warns you—those links break for teammates unless they share the same layout. Prefer keeping linked scripts inside the repo, or add a real `*_chief-plugin.sh` file in the repo.
+
+**Links whose target is missing on a machine:** a plugin symlink can point into a checkout that only some machines have (for example a link into a sibling repo that exists on your laptop but not on servers). Chief skips such a plugin without failing the load. Interactive shells show a yellow warning naming the plugin and its link target, and `chief.reload` lists it as `missing:`. If the plugin is meant to be absent on that machine, disable it there (`chief.plugin disable <name>`, or `CHIEF_CFG_PLUGINS_DISABLED_USER` in that machine's config) and the warning goes away.
 
 Use `chief.plugin -?` for full help, including enable/disable and editor options.
 
@@ -387,7 +585,7 @@ chief.config-set plugins_git_repo "git@github.com:yourteam/existing-repo.git"
 chief.config-set plugins_git_branch "main"
 chief.config-set plugins_path "$HOME/team-repo"
 chief.config-set plugins_git_path "tools/bash-plugins"  # Relative path to plugin files
-chief.config-set plugins_git_autoupdate true
+chief.config-set plugins_check_updates true
 
 # Set to remote LAST - Chief will offer to update plugins when git config is ready
 chief.config-set plugins_type remote
@@ -478,7 +676,7 @@ git push -u origin main
 # Configure Chief for team repository
 chief.config-set plugins_git_repo "git@github.com:yourteam/team-bash-plugins.git"
 chief.config-set plugins_path "$HOME/team_plugins"
-chief.config-set plugins_git_autoupdate true
+chief.config-set plugins_check_updates true
 chief.config-set plugins_type remote
 
 # Team functions and vault are now available
@@ -496,8 +694,14 @@ Chief provides two separate mechanisms:
 
 ### Secrets plugin: creating and loading encrypted files
 
+`chief.secrets_file-edit` and `chief.secrets_file-load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
+
 ```bash
-# Create team secrets file (encrypted; backend: gpg or ansible)
+# Usual: the only secrets file. A path is only when you want a different file.
+chief.secrets_file-edit
+chief.secrets_file-load
+
+# Create the shared secrets file by path (encrypted; backend: gpg or ansible)
 chief.secrets_file-edit .chief_shared-secrets
 
 # Create personal secrets file
@@ -505,13 +709,51 @@ chief.secrets_file-edit ~/.my-personal-secrets
 
 # Load secrets into shell (decrypt and source)
 chief.secrets_file-load .chief_shared-secrets
+# ...without the "Success" line (errors still show)
+chief.secrets_file-load --quiet
+
+# Load them in every new terminal (instead of a line in ~/.bash_profile)
+chief.config-set secrets_load true
+
+# See what this shell loaded, how (manually / at start-up / by a start-up file) and whether silently
+chief.status
+chief.secrets_password-status
 chief.secrets_file-load ~/.my-personal-secrets
 ```
 
 - **Backends**: Ansible Vault (`ansible-vault`) or GPG (symmetric AES256). Use `--backend=gpg` or `--backend=ansible` when creating; backend is auto-detected when editing or loading.
-- **Password (optional)**: To avoid prompts, set a password file. Ansible: `ANSIBLE_VAULT_PASSWORD_FILE`. GPG: `CHIEF_SECRETS_PASSWORD_FILE`. Otherwise you are prompted.
-- **Team secrets**: `CHIEF_CFG_PLUGINS_PATH/.chief_shared-secrets` (shared). Legacy name `.chief_shared-vault` is deprecated.
+- **Password**: Chief takes the first of these that's available. Password file env vars (Ansible: `ANSIBLE_VAULT_PASSWORD_FILE`; GPG: `CHIEF_SECRETS_PASSWORD_FILE`), then a saved password, then a prompt.
+- **Saved password (no prompts, no clear-text file)**: `chief.secrets_password-save [file]` asks for the file's password at a prompt (never as an argument, environment variable or piped input), checks that it opens the file, and saves it:
+  - **macOS**: in your login Keychain.
+  - **Linux desktop**: in the keyring through `secret-tool` (libsecret), when a keyring service is running. That's a Linux desktop session, where GNOME Keyring or KWallet runs and unlocks when you log in. It needs `secret-tool`: package `libsecret-tools` on Debian/Ubuntu, `libsecret` on Fedora and Arch.
+  - **Linux servers** (you SSH in, no desktop): usually no keyring service runs, so Chief uses the file store below, and `chief.secrets_password-save` and `chief.secrets_password-status` say why. A keyring can be set up on a server (for example `gnome-keyring` unlocked through PAM at login), but it's only open while you're logged in and is rarely worth it. Otherwise, don't save the password there and type it when you load.
+  - **Elsewhere** (for example headless servers): in `~/.chief_secrets-store/` (folder 700), encrypted with a random key kept beside it (600). This is **obfuscation, not protection**: it keeps the password out of casual reads, backups and git, but anyone who can read your account can recover it. Force a store with `--store=keychain` or `--store=file`.
+  - **Already saved?** It says where, and whether that password still opens the file, then asks before replacing it. The default is to keep a working one and replace one that no longer works; `-y` replaces without asking. A replaced password in the other store (Keychain vs. file) is removed, so the new one is the one used.
+  - `chief.secrets_password-status [file]` shows where the password will come from; `chief.secrets_password-remove [file]` forgets it. A saved Keychain item stays tied to the secrets file's path. When that file has moved and the old path is gone, load uses the one saved `chief-secrets` item for that filename instead of asking again, and does not create a second item. Two old items for the same filename are left alone, and load asks. `--rekey` updates a saved GPG password automatically; for Ansible Vault (which asks for the new password itself) it removes the outdated one and tells you to save the new one.
+- **Changing the password (re-key)**: `chief.secrets_file-edit <file> --rekey` changes the password of an existing file without opening the editor, for both backends. It asks for the current password (or reads the password file above), then the new one twice; `--new-password-file=PATH` reads the new one from a file instead. If anything fails, the file is left as it was. Afterwards, update any password file that still holds the old password. For a shared team file, tell your team the new password.
+- **Layers**: with a shared repo there are shared, personal (team repo) and host secrets, and `chief.secrets_file-load` loads all that exist. See [Shared repo: Secrets](#secrets-shared-and-personal-and-this-host).
+- **Shared secrets**: `CHIEF_CFG_PLUGINS_PATH/.chief_shared-secrets`. Legacy name `.chief_shared-vault` is deprecated.
 - **Personal secrets**: `~/.chief_user-secrets` (or legacy `~/.chief_user-vault`).
+
+### Load secrets at start-up
+
+Instead of a `chief.secrets_file-load` line in `~/.bash_profile`, let Chief load them. It loads every secrets file that exists (shared, personal, this host), quietly, after plugins load and before the banner, so the banner's secrets indicator shows `loaded`.
+
+| Setting | Values | Shells |
+|---|---|---|
+| `CHIEF_CFG_SECRETS_LOAD` | `false` (default) · `true`: the saved password, else a prompt · `saved`: only files with a saved password; never prompts | interactive (a terminal you type in) |
+| `CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE` | `false` (default) · `true`: files with a saved password only, never prompts, no output | non-interactive (scripts, editors, AI tools) |
+
+```bash
+chief.secrets_password-save        # once per host, so start-up doesn't prompt
+chief.config-set secrets_load true # then remove any chief.secrets_file-load line from ~/.bash_profile
+```
+
+- **Why two settings:** loading in non-interactive shells puts your secrets in the environment of every script and tool that starts Chief, AI tools included. Keep it off unless scripts on that host need them.
+- **`saved`** never stops a new terminal at a password prompt: a file with no saved password gets a one-line note saying how to load it, and the others still load.
+- **Per host:** they're ordinary settings, so they can go in shared settings with `chief.host_is`, for example `if chief.host_is 'build-*'; then CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE=true; fi`.
+- **Visible:** it loads quietly; with `CHIEF_CFG_VERBOSE=true`, start-up prints `Secrets loaded: shared (…), this host (…)`. Either way the banner says `secrets: loaded`, and `chief.status` lists each file as loaded `at start-up (CHIEF_CFG_SECRETS_LOAD)`.
+- They apply when a terminal starts. After changing them, open a new terminal, or run `chief.secrets_file-load` in this one.
 
 ### Vault plugin: HashiCorp Vault KV
 
@@ -554,7 +796,7 @@ chief.config-set banner false
 chief.config-set hints false
 chief.config-set prompt false
 chief.config-set config_set_interactive false
-chief.config-set plugins_git_autoupdate true
+chief.config-set plugins_check_updates true
 ```
 
 ### Team Lead Setup
@@ -563,8 +805,8 @@ chief.config-set plugins_git_autoupdate true
 # Full team collaboration features
 chief.config-set plugins_type "remote"
 chief.config-set plugins_git_repo "git@github.com:yourteam/plugins.git"
-chief.config-set plugins_git_autoupdate true
-chief.config-set autocheck_updates true
+chief.config-set plugins_check_updates true
+chief.config-set check_updates true
 ```
 
 ---
@@ -574,8 +816,8 @@ chief.config-set autocheck_updates true
 ### Common Configuration Issues
 
 ```bash
-# Check current configuration
-chief.config_show
+# Show the settings in your config
+grep "^CHIEF_CFG_" ~/.chief_config.sh
 
 # Reset configuration to defaults
 cp ~/.chief/templates/chief_config_template.sh ~/.chief_config.sh
@@ -584,7 +826,7 @@ cp ~/.chief/templates/chief_config_template.sh ~/.chief_config.sh
 bash -n ~/.chief_config.sh
 
 # Update configuration after upgrade
-chief.config_update
+chief.config-update
 ```
 
 ### Plugin Sync Issues
@@ -595,7 +837,7 @@ cd "$CHIEF_CFG_PLUGINS_PATH"
 git status
 
 # Force update plugins
-chief.plugins-update --force
+chief.plugin update --force
 
 # Reset plugin repository
 rm -rf "$CHIEF_CFG_PLUGINS_PATH"

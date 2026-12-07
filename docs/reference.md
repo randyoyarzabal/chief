@@ -63,23 +63,23 @@ chief.plugin mytools
 
 ```bash
 # View current configuration
-chief.config_show
+grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 
 # Set configuration values
 chief.config-set PROMPT true
 chief.config-set default_editor_path "vim"
 
-# Interactive configuration editor
-chief.config
+# This host's config. Shared settings: chief.shared config
+chief.config [--code]
 
 # Update config with new features (after upgrade)
-chief.config_update
-chief.config_update --dry-run
+chief.config-update
+chief.config-update --dry-run
 
 # Reload Chief after changes
 chief.reload
 
-# Show banner and stats (functions, core/user plugins, enabled/disabled)
+# Show banner and stats (functions, core/user plugins, enabled/disabled, secrets loaded in this shell)
 chief.status
 ```
 
@@ -103,8 +103,15 @@ chief.whereis function_name   # Find where function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management
-chief.plugins-update          # Update remote plugins (if configured)
-chief.plugins_root             # Navigate to plugins directory
+chief.plugin update           # Update remote plugins (if configured)
+chief.plugin root             # Navigate to plugins directory
+
+# Share a user plugin (one-level package, or a flat <name>_chief-plugin.sh)
+chief.plugin init weather
+chief.plugin delete weather   # asks first; removes the package or the flat file
+chief.plugin pack weather
+chief.plugin install ./weather-chief-plugin.tgz
+chief.plugin install https://github.com/example/tools --path plugins/weather
 ```
 
 #### `chief.plugin` symlink mode (portable plugin links)
@@ -126,8 +133,8 @@ chief.update
 # Check for updates
 chief.update --check
 
-# Version information
-chief.version
+# Version, plugins and their enabled state
+chief.status
 
 # Uninstall Chief
 chief.uninstall
@@ -137,23 +144,67 @@ chief.uninstall
 
 ## Built-in Plugin Command Reference
 
+### Shared Repo (solo or team)
+
+```bash
+# Adopt a shared plugins repo on this host (clone, point the config, set your user)
+chief.plugin repo <git-url> [--path <folder>] [--user <name>] [--branch <b>] [--dir <clone-dir>]
+
+# Shared start-up code and Chief settings. A save offers to commit and push.
+chief.shared profile
+chief.shared profile --personal
+chief.shared config
+chief.shared config --personal
+
+# In shared files: is this host/login one of these? (no @ = host; login@host; wildcards * ?)
+chief.host_is <pattern> [pattern...]
+
+# In a shared profile: queue a command for after the banner (once; not on chief.reload)
+chief.on_startup <command> [args...]
+```
+
+New installs: `tools/install.sh --repo <url> [--user <name>]` (`--user` only for a team repo). `--repo-path` is optional and defaults to the repo root; pass it only when Chief's files are a subfolder of a repo that also holds other things. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+
 ### Secrets Plugin (encrypted file)
 
 Encrypted Bash secrets file (env vars, functions). Backends: Ansible Vault or GPG. Use `chief.secrets_file-edit -?` and `chief.secrets_file-load -?` for full help.
 
 ```bash
 # Edit or create encrypted secrets file
-chief.secrets_file-edit [secrets-file] [--load] [--backend=gpg|ansible]
+chief.secrets_file-edit [secrets-file] [--load] [--backend=gpg|ansible] [-q]
   Arguments:
-    [secrets-file]  Optional path (default: $CHIEF_SECRETS_FILE)
+    [secrets-file]  Optional. With no file and no flag: the only secrets file that exists, or Chief asks
     --load          Load (source) secrets after editing
     --backend=...   For new files only: gpg or ansible
+    -q, --quiet     No success or progress messages (errors and warnings still show)
 
-# Load secrets into current shell
-chief.secrets_file-load [secrets-file]
+# Change the password of an existing file (Ansible Vault or GPG), no editing
+chief.secrets_file-edit [secrets-file] --rekey [--new-password-file=PATH] [--load]
+    --rekey         Asks for the current password, then the new one twice
+    --new-password-file=PATH  Read the new password from PATH instead of prompting
+
+# Load secrets (no file: shared AND personal AND this host, all that exist; -q: no success message)
+chief.secrets_file-load [--shared|--personal|--local|<file>] [-q|--quiet]
+
+# Load them at start-up instead: true (saved password, else prompt) | saved (never prompts)
+chief.config-set secrets_load true
 ```
 
-Optional password files (avoid prompts): Ansible Vault → `ANSIBLE_VAULT_PASSWORD_FILE`; GPG → `CHIEF_SECRETS_PASSWORD_FILE`.
+Where the password comes from (first match wins):
+1. A password file: Ansible Vault → `ANSIBLE_VAULT_PASSWORD_FILE`; GPG → `CHIEF_SECRETS_PASSWORD_FILE`.
+2. A saved password: `chief.secrets_password-save` (see below).
+3. A prompt.
+
+```bash
+# Save a file's password so load/edit/--rekey don't prompt (typed at a prompt only; checked first)
+chief.secrets_password-save [secrets-file] [--store=auto|keychain|file]
+# Where Chief will get the password from, and which keychain is available
+chief.secrets_password-status [secrets-file]
+# Forget a saved password (the secrets file is not touched)
+chief.secrets_password-remove [secrets-file]
+```
+
+Stores: the **keychain** (macOS Keychain, or the Linux desktop keyring via `secret-tool`) is encrypted by the OS and unlocked by your login. The **file** store (`~/.chief_secrets-store/`, used where there's no keychain, such as headless servers) is obfuscation only: anyone who can read your account can recover the password. Saved passwords are tied to the secrets file's path.
 
 ### Vault Plugin (HashiCorp Vault KV)
 
@@ -236,7 +287,7 @@ chief.etc_chmod-d <permissions> [directory]
     -n, --dry-run          Show what would be changed without making changes
 
 # Dotfiles Management
-chief.etc_copy_dotfiles <source_directory> <destination_directory> [options]
+chief.etc_copy-dotfiles <source_directory> <destination_directory> [options]
   Options:
     -v, --verbose           Show each file being copied
     -n, --dry-run          Show what would be copied without making changes
@@ -244,16 +295,16 @@ chief.etc_copy_dotfiles <source_directory> <destination_directory> [options]
     -b, --backup           Create backups of existing files (.bak extension)
 
 # Bootable Media Creation
-chief.etc_create_bootusb <iso_file> <disk_number> [options]
+chief.etc_create-bootusb <iso_file> <disk_number> [options]
   Options:
     -f, --force             Skip confirmations (use with extreme caution)
     -k, --keep              Keep temporary conversion file
 
 # Network and Storage
-chief.etc_mount_share <share_path> <mount_path> <username>
+chief.etc_mount-share <share_path> <mount_path> <username>
 
 # Scheduling and Automation
-chief.etc_at_run <time> <command>
+chief.etc_at-run <time> <command>
 chief.etc_broadcast <message>
 
 # Terminal Collaboration
@@ -261,12 +312,12 @@ chief.etc_shared-term-create <session_name>
 chief.etc_shared-term-connect <session_name>
 
 # Utilities
-chief.etc_create_cipher [file_path] [--force]
-chief.etc_folder_diff <folder1> <folder2>
-chief.etc_isvalid_ip <ip_address>
-chief.etc_ask_yes_or_no <message>
+chief.etc_create-cipher [file_path] [--force]
+chief.etc_folder-diff <folder1> <folder2>
+chief.etc_isvalid-ip <ip_address>
+chief.etc_ask-yes-or-no <message>
 chief.etc_prompt <prompt_message>
-chief.type_writer <message> [delay_seconds]
+chief.type-writer <message> [delay_seconds]
 chief.etc_spinner <message> <command> <output_variable>
 ```
 
@@ -281,7 +332,7 @@ chief.oc_login <cluster_name> [options]
     -i                      Skip TLS verification (insecure)
 
 # Certificate Management
-chief.oc_approve_csrs [options]
+chief.oc_approve-csrs [options]
   Options:
     -a, --all               Approve all pending CSRs without confirmation
     -l, --list              List pending CSRs without approving
@@ -289,13 +340,13 @@ chief.oc_approve_csrs [options]
     -n, --dry-run          Show what would be approved without making changes
 
 # Resource Management
-chief.oc_show_stuck_resources <namespace> [options]
+chief.oc_show-stuck-resources <namespace> [options]
   Options:
     --fix                   Automatically remove finalizers from terminating resources
     --dry-run              Show what would be fixed without making changes
 
 # Namespace Management
-chief.oc_delete_stuck_ns <namespace> [options]
+chief.oc_delete-stuck-ns <namespace> [options]
   Options:
     --dry-run              Show what would be done without making changes
     --no-confirm           Skip confirmation prompts (dangerous)
@@ -312,6 +363,8 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 ```
 
 > **Note:** This installation only affects your Bash environment. Your current shell (Zsh, Fish, etc.) and any custom configurations remain completely untouched.
+
+To carry a dedicated plugins repo's settings and start-up profile: a host with no Chief uses `install.sh --repo <url>`. A host that already has Chief uses `chief.plugin repo <url>`. `--repo-path` and `--path` are optional and default to the repo root; pass them only when Chief's files are a subfolder of a repo that also holds other things. Create the shared files once with `chief.shared profile` and `chief.shared config`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Method 2: Manual Install
 
@@ -366,7 +419,7 @@ function devops.deploy() {
             kubectl apply -f k8s/staging/
             ;;
         production)
-            if chief.etc_confirm "Deploy to PRODUCTION?"; then
+            if chief.etc_ask-yes-or-no "Deploy to PRODUCTION?"; then
                 kubectl apply -f k8s/production/
             fi
             ;;
@@ -543,7 +596,7 @@ chief.reload
 bash -n ~/.chief_config.sh
 
 # View current configuration
-chief.config_show
+grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 ```
 
 #### Q: Secrets file or Vault functions not working
@@ -595,7 +648,7 @@ ls ~/chief_plugins/*_chief-plugin.sh
 bash -n ~/chief_plugins/myplugin_chief-plugin.sh
 
 # Check plugin path configuration
-chief.config_show | grep PLUGINS_PATH
+grep PLUGINS_PATH "$CHIEF_CONFIG"
 
 # Reload plugins
 chief.reload
@@ -610,7 +663,7 @@ git status
 git remote -v
 
 # Force update
-chief.plugins-update --force
+chief.plugin update --force
 
 # Reset repository
 rm -rf "$CHIEF_CFG_PLUGINS_PATH"
@@ -767,7 +820,7 @@ sudo mount -t cifs -v //server/share /mnt/share -o username=user
 # Disable non-essential features
 chief.config-set banner false
 chief.config-set hints false
-chief.config-set autocheck_updates false
+chief.config-set check_updates false
 
 # Check for large plugin files
 find ~/chief_plugins -name "*.sh" -size +1M
@@ -821,6 +874,10 @@ chief.reload
 ## Contributing
 
 We welcome contributions! Here's how to get involved:
+
+People writing a plugin follow [Conventions](conventions.html). An agent changing Chief, a plugin, or `.chief_shared-config.sh` should read [AGENTS.md](https://github.com/randyoyarzabal/chief/blob/dev/AGENTS.md) first.
+
+Report bugs in a [GitHub issue](https://github.com/randyoyarzabal/chief/issues). Include the OS (`uname -a`), the Chief version (`chief.help`), the steps, the error text, and what you expected.
 
 ### Getting Started
 

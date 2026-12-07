@@ -66,27 +66,50 @@ if [[ $1 == "--lib-only" ]]; then
   return 0
 fi
 
+# Bash < 4 in a non-interactive shell (scripts, editors, AI tools running macOS's
+# /bin/bash 3.2 with `bash -c`): plugins can fail there with "declare: -A" errors,
+# and re-exec'ing a newer Bash would drop the command being run. So load only the
+# core library (as with --lib-only), quietly: no warning, banner, plugins or SSH keys.
+# Interactive shells keep the warning below, which explains how to switch Bash.
+if (( ${CHIEF_TEST_BASH_VERSINFO_MAJOR:-${BASH_VERSINFO[0]:-0}} < 4 )) && [[ $- != *i* ]]; then
+  return 0
+fi
+
 # Warn (once, before plugins load) if running on Bash < 4, e.g. the macOS system bash.
 __chief_check_bash_version
 
 # Load core libraries (including plugins) for full interactive mode
 __chief_load_library
 
-# Load SSH keys at start-up if enabled (CHIEF_CFG_SSH_LOAD_KEYS)
-if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
-  chief.etc_spinner "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out
-  echo -e "${tmp_out}"
+# With a shared repo, CHIEF_CFG_USER is required: warn (interactive shells) if it's missing.
+__chief_user_check
+
+# Load secrets at start-up if enabled (CHIEF_CFG_SECRETS_LOAD; for scripts and tools,
+# CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE). Before the banner, so its secrets indicator shows it.
+if declare -F __chief_secrets_autoload >/dev/null; then
+  __chief_secrets_autoload
 fi
 
-# Load banner and hints
+# Load banner and hints. __chief_starting tells banner indicators this is start-up (e.g. the
+# secrets indicator says "found", since ~/.bash_profile only loads secrets after this).
 if ${CHIEF_CFG_BANNER}; then
+  __chief_starting=1
   __chief.banner
+  unset __chief_starting
   __chief.hints_text --no-tracking
 fi
 
-# Check for updates
-if ${CHIEF_CFG_AUTOCHECK_UPDATES}; then
-  chief.update
+# SSH keys and both update checks run after the banner, so the spinners read as Chief.
+# Quiet when that checkout is already current.
+if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+  __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out
+  [[ -n "${tmp_out}" ]] && echo -e "${tmp_out}"
+fi
+if ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
+  __chief_plugins_startup_check
+fi
+if ${CHIEF_CFG_CHECK_UPDATES:-false}; then
+  chief.update --startup
 fi
 
 # Apply colored LS
@@ -152,3 +175,6 @@ if ${CHIEF_CFG_PROMPT}; then
     PROMPT_COMMAND='__chief_build_git_prompt'
   fi
 fi
+
+# Last: run what the shared/personal profile queued with chief.on_startup (once per shell).
+__chief_run_on_startup

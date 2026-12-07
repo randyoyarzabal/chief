@@ -33,6 +33,12 @@ CHIEF_CONFIG="$HOME/.chief_config.sh"
 CHIEF_PATH="$HOME/.chief"
 LOCAL_INSTALL=false
 BRANCH_SPECIFIED=false
+# Shared plugins repo to adopt (--repo): plugins, shared/personal settings, profile and secrets.
+REPO_URL=""
+REPO_PATH=""
+REPO_BRANCH=""
+REPO_DIR="$HOME/chief_plugins"
+CHIEF_USER_NAME=""
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
@@ -54,6 +60,26 @@ while [[ $# -gt 0 ]]; do
       CHIEF_CONFIG="$2"
       shift 2
       ;;
+    --repo)
+      REPO_URL="$2"
+      shift 2
+      ;;
+    --repo-path)
+      REPO_PATH="$2"
+      shift 2
+      ;;
+    --repo-branch)
+      REPO_BRANCH="$2"
+      shift 2
+      ;;
+    --repo-dir)
+      REPO_DIR="$2"
+      shift 2
+      ;;
+    --user)
+      CHIEF_USER_NAME="$2"
+      shift 2
+      ;;
     --help|-h)
       echo "Usage: $0 [OPTIONS]"
       echo ""
@@ -66,6 +92,24 @@ while [[ $# -gt 0 ]]; do
       echo "                    Note: Ignored when using --local"
       echo "  --path PATH       Installation directory (default: ~/.chief)"
       echo "  --config CONFIG   Configuration file path (default: ~/.chief_config.sh)"
+      echo ""
+      echo "Adopt a shared plugins repo (onboard a new host in one step):"
+      echo "  --repo URL        Git URL of your shared plugins repo (plugins, shared settings,"
+      echo "                    profile and secrets)"
+      echo "  --repo-path DIR   Optional. Default: the repo root. Pass it only"
+      echo "                    when Chief's files are a subfolder of a repo"
+      echo "                    that also holds other things (e.g. bash/plugins)"
+      echo "  --repo-branch B   Branch to use (default: the repo's default branch)"
+      echo "  --repo-dir DIR    Where to clone it (default: ~/chief_plugins)"
+      echo "  --user NAME       Your Chief identity: your folder users/NAME/ in the repo."
+      echo "                    Needed when the repo has a users/ folder (a team repo);"
+      echo "                    asked for when there's a terminal"
+      echo ""
+      echo "Example (dedicated repo, files at the root):"
+      echo "  $0 --repo git@github.com:yourusername/my-plugins.git --user alice"
+      echo "Subfolder of a repo that also holds other things:"
+      echo "  $0 --repo git@github.com:yourusername/dotfiles.git \\"
+      echo "     --repo-path bash/plugins --user alice"
       echo "  --help, -h        Show this help message"
       echo ""
       exit 0
@@ -136,6 +180,22 @@ if $LOCAL_INSTALL && $BRANCH_SPECIFIED; then
   echo -e "${CYAN}Local installations use the files present in the current directory,${NC}"
   echo -e "${CYAN}not a specific git branch. This is intended for disconnected environments.${NC}"
   echo ""
+fi
+
+# --repo: ask for --user (your Chief identity) now if there's a terminal. Without one, carry on;
+# setup_repo warns if the repo turns out to be a team repo (it has users/), where it's needed.
+if [[ -n "$REPO_URL" ]]; then
+  REPO_PATH="${REPO_PATH#/}"; REPO_PATH="${REPO_PATH%/}"
+  REPO_DIR="${REPO_DIR/#\~/$HOME}"
+  if [[ -z "$CHIEF_USER_NAME" ]] && { : </dev/tty; } 2>/dev/null; then
+    printf 'Your Chief user name (your folder users/<name>/ in a team repo; the same on every host) [%s]: ' "${USER:-$(id -un)}"
+    read -r CHIEF_USER_NAME </dev/tty
+    CHIEF_USER_NAME="${CHIEF_USER_NAME:-${USER:-$(id -un)}}"
+  fi
+  if [[ -n "$CHIEF_USER_NAME" && ! "$CHIEF_USER_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo -e "${RED}ERROR: '$CHIEF_USER_NAME' isn't a valid user name (letters, digits, . _ -).${NC}"
+    exit 1
+  fi
 fi
 
 # Configuration lines to add to .bash_profile
@@ -315,23 +375,25 @@ setup_config() {
     echo -e "${YELLOW}INFO: Configuration file already exists at $CHIEF_CONFIG${NC}"
   fi
 
-  # Update config to match the installed branch if not default (skip for local installs)
-  if ! $LOCAL_INSTALL && [[ "$CHIEF_INSTALL_GIT_BRANCH" != "main" ]]; then
-    echo -e "${CYAN}Updating configuration to track ${CHIEF_INSTALL_GIT_BRANCH} branch...${NC}"
-    if grep -q "CHIEF_CFG_UPDATE_BRANCH=" "$CHIEF_CONFIG"; then
-      # Update existing setting
-      if sed -i.bak "s/CHIEF_CFG_UPDATE_BRANCH=.*/CHIEF_CFG_UPDATE_BRANCH=\"${CHIEF_INSTALL_GIT_BRANCH}\"/" "$CHIEF_CONFIG" 2>/dev/null; then
-        rm -f "$CHIEF_CONFIG.bak" 2>/dev/null
-        echo -e "${GREEN}SUCCESS: Configuration updated to track ${CHIEF_INSTALL_GIT_BRANCH} branch${NC}"
-      else
-        echo -e "${YELLOW}WARNING: Could not update branch tracking in config file${NC}"
+  # Follow the installed branch automatically: "auto" tracks whatever branch the checkout is
+  # on (skip for local installs). New configs already have it from the template.
+  if ! $LOCAL_INSTALL; then
+    if grep -q "^CHIEF_CFG_UPDATE_BRANCH=" "$CHIEF_CONFIG"; then
+      if ! grep -q '^CHIEF_CFG_UPDATE_BRANCH="auto"' "$CHIEF_CONFIG" && [[ "$CHIEF_INSTALL_GIT_BRANCH" != "main" ]]; then
+        # An existing config pinned elsewhere: follow the branch just installed instead.
+        if sed -i.bak 's/^CHIEF_CFG_UPDATE_BRANCH=.*/CHIEF_CFG_UPDATE_BRANCH="auto"/' "$CHIEF_CONFIG" 2>/dev/null; then
+          rm -f "$CHIEF_CONFIG.bak" 2>/dev/null
+          echo -e "${GREEN}SUCCESS: Configuration now follows the installed branch (${CHIEF_INSTALL_GIT_BRANCH}) automatically${NC}"
+        else
+          echo -e "${YELLOW}WARNING: Could not update branch tracking in config file${NC}"
+        fi
       fi
     else
-      # Add setting if it doesn't exist (for older config files)
+      # Older config files without the setting
       echo "" >> "$CHIEF_CONFIG"
-      echo "# Branch tracking configuration (added by installer)" >> "$CHIEF_CONFIG"
-      echo "CHIEF_CFG_UPDATE_BRANCH=\"${CHIEF_INSTALL_GIT_BRANCH}\"" >> "$CHIEF_CONFIG"
-      echo -e "${GREEN}SUCCESS: Added branch tracking configuration (${CHIEF_INSTALL_GIT_BRANCH})${NC}"
+      echo "# Branch tracking: \"auto\" follows the branch Chief's checkout is on (added by installer)" >> "$CHIEF_CONFIG"
+      echo 'CHIEF_CFG_UPDATE_BRANCH="auto"' >> "$CHIEF_CONFIG"
+      echo -e "${GREEN}SUCCESS: Added branch tracking (auto: follows ${CHIEF_INSTALL_GIT_BRANCH})${NC}"
     fi
   elif $LOCAL_INSTALL; then
     echo -e "${CYAN}Disconnected installation: Setting stable branch configuration${NC}"
@@ -441,6 +503,97 @@ setup_prompt() {
   fi
 }
 
+# Set VAR="value" in the config file (replace an existing or commented line, else append).
+# Temp file + cp -f: works with noclobber on macOS, Linux, and WSL (noclobber only
+# blocks shell > redirects, not cp).
+config_write() {
+  local file="$1" var="$2" value="$3" line out="" done=false q tmp
+  q="${value//\\/\\\\}"; q="${q//\"/\\\"}"; q="${q//\$/\\\$}"; q="${q//\`/\\\`}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if ! $done && [[ "$line" =~ ^#?${var}= ]]; then
+      out+="${var}=\"${q}\""$'\n'
+      done=true
+    else
+      out+="${line}"$'\n'
+    fi
+  done < "$file"
+  $done || out+="${var}=\"${q}\""$'\n'
+  tmp="$(mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" || return 1
+  # mktemp already created $tmp; >| overwrites it even when noclobber is on
+  # (bash on macOS, Linux, WSL). Final install uses cp -f, which noclobber does not block.
+  if ! printf '%s' "$out" >| "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! command cp -f "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  rm -f "$tmp"
+  return 0
+}
+
+# Clone the shared plugins repo (--repo) and point the new config at it.
+setup_repo() {
+  [[ -n "$REPO_URL" ]] || return 0
+  echo ""
+  echo -e "${BLUE}Adopting shared plugins repo...${NC}"
+  if [[ -d "$REPO_DIR/.git" ]]; then
+    local origin
+    origin="$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null)"
+    if [[ "$origin" != "$REPO_URL" ]]; then
+      echo -e "${RED}ERROR: $REPO_DIR is already a clone of ${origin:-another repo}. Use --repo-dir to pick another place.${NC}"
+      exit 1
+    fi
+    echo -e "${YELLOW}INFO: Using the existing clone in $REPO_DIR${NC}"
+  else
+    # Non-empty local plugins folder (not a clone of this URL): move aside, then clone.
+    if [[ -e "$REPO_DIR" && -n "$(ls -A "$REPO_DIR" 2>/dev/null)" ]]; then
+      local backup_path="${REPO_DIR}_backup_$(date +%Y%m%d_%H%M%S)"
+      echo -e "${YELLOW}INFO: $REPO_DIR exists and isn't empty (local plugins?). Backing up to $backup_path${NC}"
+      if ! mv "$REPO_DIR" "$backup_path"; then
+        echo -e "${RED}ERROR: Could not back up $REPO_DIR. Use --repo-dir to pick another place.${NC}"
+        exit 1
+      fi
+      echo -e "${GREEN}SUCCESS: Backed up local plugins to $backup_path${NC}"
+    elif [[ -d "$REPO_DIR" ]]; then
+      rmdir "$REPO_DIR" 2>/dev/null || true
+    fi
+    if ! git clone -q ${REPO_BRANCH:+--branch "$REPO_BRANCH"} "$REPO_URL" "$REPO_DIR"; then
+      echo -e "${RED}ERROR: Could not clone $REPO_URL (see git's message above).${NC}"
+      exit 1
+    fi
+    echo -e "${GREEN}SUCCESS: Cloned $REPO_URL into $REPO_DIR${NC}"
+  fi
+  [[ -n "$REPO_BRANCH" ]] || REPO_BRANCH="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  local folder="${REPO_DIR}${REPO_PATH:+/$REPO_PATH}"
+  if [[ ! -d "$folder" ]]; then
+    mkdir -p "$folder"
+    echo -e "${YELLOW}INFO: '$REPO_PATH' didn't exist in the repo yet; created it locally${NC}"
+  fi
+  config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_TYPE remote
+  config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_REPO "$REPO_URL"
+  config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_BRANCH "${REPO_BRANCH:-main}"
+  config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_GIT_PATH "$REPO_PATH"
+  config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_PATH "$REPO_DIR"
+  [[ -n "$CHIEF_USER_NAME" ]] && config_write "$CHIEF_CONFIG" CHIEF_CFG_USER "$CHIEF_USER_NAME"
+  echo -e "${GREEN}SUCCESS: Configuration points at the repo${REPO_PATH:+ (folder $REPO_PATH)}${CHIEF_USER_NAME:+, as user $CHIEF_USER_NAME}${NC}"
+  if [[ -z "$CHIEF_USER_NAME" && -d "$folder/users" ]]; then
+    echo -e "${YELLOW}WARNING: This is a team repo (it has a users/ folder). Set your Chief user to load your own settings, profile and secrets: chief.config-set user <name>${NC}"
+  fi
+  local found=() user_dir="$folder/users/${CHIEF_USER_NAME:-__none__}"
+  [[ -f "$folder/.chief_shared-config.sh" ]] && found+=("shared settings")
+  [[ -f "$folder/.chief_shared-profile.sh" ]] && found+=("shared profile")
+  [[ -f "$folder/.chief_shared-secrets" ]] && found+=("shared secrets")
+  [[ -f "$user_dir/config.sh" ]] && found+=("your settings")
+  [[ -f "$user_dir/profile.sh" ]] && found+=("your profile")
+  [[ -f "$user_dir/secrets" ]] && found+=("your secrets")
+  if (( ${#found[@]} > 0 )); then
+    local list; list="$(printf '%s, ' "${found[@]}")"
+    echo -e "${GREEN}SUCCESS: Found ${list%, } in the repo; they apply from your next terminal${NC}"
+  fi
+}
+
 # Main installation flow
 echo -e "${CYAN}========================================${NC}"
 echo -e "${CYAN}        CHIEF INSTALLATION${NC}"
@@ -452,6 +605,7 @@ install_chief
 
 echo -e "${BLUE}Step 2: Setting up configuration...${NC}"
 setup_config  
+setup_repo
 
 echo -e "${BLUE}Step 3: Configuring prompt...${NC}"
 setup_prompt
@@ -468,6 +622,9 @@ else
   echo -e "${CYAN}  • Downloaded Chief files from GitHub to: ${YELLOW}$CHIEF_PATH${NC}"
 fi
 echo -e "${CYAN}  • Created/updated configuration file: ${YELLOW}$CHIEF_CONFIG${NC}"
+if [[ -n "$REPO_URL" ]]; then
+  echo -e "${CYAN}  • Cloned your shared plugins repo to: ${YELLOW}$REPO_DIR${NC}${CHIEF_USER_NAME:+${CYAN} (as user ${YELLOW}$CHIEF_USER_NAME${CYAN})}${NC}"
+fi
 if [[ -f "$CHIEF_BASH_PROFILE" ]]; then
   echo -e "${CYAN}  • Added 3 export/source lines to: ${YELLOW}$CHIEF_BASH_PROFILE${NC}"
 else

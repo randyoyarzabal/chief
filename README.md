@@ -2,11 +2,16 @@
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
-[![GitHub release](https://img.shields.io/badge/Download%20Release-v3.2.0-blue.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-v3.2.1--dev-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://img.shields.io/badge/Stable-v3.2.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
 
-Chief is a lightweight, powerful Bash library system that helps you organize your shell environment through a plugin-based architecture. Think of it as a package manager for your bash functions, aliases, and tools.
+[![GitHub release](https://img.shields.io/badge/Download%20Release-v3.3.0-blue.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-v3.3.1--dev-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://img.shields.io/badge/Stable-v3.3.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
 
-## Quick Install
+Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
+
+**Coming:** [Chief-BB](https://github.com/randyoyarzabal/chief-bb) is an upcoming app for the [BUSY Bar](https://busy.app). It shows, on the bar, what Chief's `bb` commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The `bb` plugin it needs is not published yet either.
+
+![Git-aware prompt: the branch appears after changing into the Chief checkout](docs/assets/chief-demo-prompt.gif)
+
+## One host
 
 ```bash
 # Install stable version
@@ -20,7 +25,17 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)"
 ```
 
-**That's it!** Restart your terminal and start using Chief.
+**That's it.** Restart your terminal.
+
+**Switching an existing install** between stable and development is just a checkout; Chief follows the branch it's on (`auto`, the default) and the banner's `tracking:` line shows it:
+
+```bash
+git -C ~/.chief switch dev    # or: main
+chief.reload                  # load the switched files into this shell
+chief.update                  # optional: pull the latest of that branch
+```
+
+If you forget to reload, the banner (start-up, `chief.help`, `chief.status`) points it out.
 
 ### Disconnected Installation
 
@@ -31,40 +46,52 @@ For environments without git connectivity:
 ./tools/install.sh --local
 ```
 
-## Quick Start: Portable Setup
+## The same Chief on every host
 
-**Real-world example**: Set up Chief with remote plugins and vault that follows you across all systems.
+This is the setup that travels. Best practice is a dedicated Chief plugins repo: plugins, shared settings, and the start-up profile, and nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
-### One-Time Setup (any new system)
+**This host has no Chief.**
 
 ```bash
-# 1. Install Chief (one command)
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
-
-# 2. Configure your plugin repository (replace with your repo)
-chief.config-set -y PLUGINS_GIT_REPO="git@github.com:yourusername/my-plugins.git"
-chief.config-set -y PLUGINS_PATH="${HOME}/chief_plugins"
-chief.config-set -y PLUGINS_GIT_BRANCH="main"
-chief.config-set -y PLUGINS_GIT_PATH="bash/plugins"   # or "" for repo root, this is plugins path relative to PLUGINS_PATH
-chief.config-set -y PLUGINS_GIT_AUTOUPDATE="false"    # manual updates
-chief.config-set -y PLUGINS_TYPE="remote"             # Enable remote sync
-
-# 3. (Optional) Enable multi-line prompt, useful when current working dir is deep.
-chief.config-set -y MULTILINE_PROMPT=true 
-
-# 4. (Optional) Load your encrypted secrets (if exists)
-chief.secrets_file-load  # Team secrets (.chief_shared-secrets - if exists)
-chief.secrets_file-load ~/.my-personal-secrets     # Personal secrets
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
 ```
 
-For detailed secrets and vault setup, see: [Secrets and Vault Configuration](https://chief.randyo.dev/configuration.html#-secrets-and-vault-configuration)
+**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
-### Result
+```bash
+chief.plugin repo git@github.com:yourusername/my-plugins.git
+```
 
-- **Same plugins everywhere**: Functions, aliases, and tools sync across laptop, server, CI/CD
-- **Encrypted secrets**: Secrets files travel with your setup (team + personal)
-- **Zero reconfiguration**: New systems work identically after this setup
-- **Version controlled**: Track changes to your shell environment
+**Subfolder.** Only when the repo is not dedicated to Chief and the files live in a folder such as `bash/plugins`:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/dotfiles.git \
+  --repo-path bash/plugins
+
+chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
+```
+
+A plugins folder that is not already a clone of that repo is moved to `<dir>_backup_<timestamp>` first. Running it again with the same repo, path, and user reports **Already using …** and changes nothing.
+
+**Once, if the repo has no shared files yet** (on a host that already uses it):
+
+```bash
+chief.shared profile    # start-up code for every host
+chief.shared config     # Chief settings for every host
+```
+
+Open a new terminal. A team repo (its plugins folder has a `users/` folder) adds `--user <name>` to either command, the same name on every host. One person, one repo, skips `--user`. `--repo` on a host with no Chief, and `chief.plugin repo` on a host that already has it, is how you adopt a shared repo.
+
+| In the plugins folder | What it is |
+|---|---|
+| `*_chief-plugin.sh` | your plugins |
+| `.chief_shared-config.sh` | Chief settings for every host |
+| `.chief_shared-profile.sh` | start-up code, a shared `~/.bash_profile` |
+| `.chief_shared-secrets` | encrypted secrets, when you want them (`chief.secrets_file-edit --shared`) |
+
+A line that should differ on one machine goes in `if chief.host_is my-laptop; then ...; fi`. The rest is in [Shared repo](https://chief.randyo.dev/configuration.html#shared-repo-the-same-chief-everywhere).
 
 ## 30-Second Demo
 
@@ -84,9 +111,9 @@ chief.plugin mytools
 
 ## Key Features
 
+- **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
 - **Vault System** - Encrypt sensitive environment variables
-- **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities
-- **Remote Plugin Sync** - Share plugins across teams via Git 
+- **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
 - **Git-Aware Prompts** - Beautiful, intelligent terminal prompts
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
@@ -100,13 +127,15 @@ Chief comes with **8 powerful plugins** providing **58+ functions** for your dai
 
 - `chief.help` - Interactive help system with plugin browsing
 - `chief.whereis <function>` - Find any function across all plugins
-- `chief.plugins-*` - Plugin management and discovery tools
+- `chief.plugin repo|update|root` - Adopt a shared plugins repo, update it, and open its directory
 - `chief.plugin enable|disable [core.|contrib.]<name>` - Enable or disable core, contrib or user plugins; `chief.plugin status` shows state
 
-### Secrets Plugin (2 functions)
+### Secrets Plugin (5 functions)
 
 - `chief.secrets_file-edit` - Edit encrypted secrets file (Ansible Vault or GPG)
 - `chief.secrets_file-load` - Load encrypted environment variables into shell
+- `chief.secrets_password-save` - Save a file's password in the macOS Keychain / Linux keyring (or an obfuscated file) so loading doesn't prompt
+- `chief.secrets_password-status` / `chief.secrets_password-remove` - See where the password comes from; forget a saved one
 
 ### Vault Plugin (HashiCorp) (3 functions) — opt-in
 
@@ -116,7 +145,7 @@ Off by default; enable with `chief.plugin enable core.vault`.
 - `chief.vault_write-secret` - Write secret to HashiCorp Vault KV
 - `chief.vault_list-secrets` - List keys or paths in HashiCorp Vault KV
 
-### OpenShift/Kubernetes Plugin (9 functions) — opt-in
+### OpenShift/Kubernetes Plugin (10 functions) — opt-in
 
 Off by default; enable with `chief.plugin enable core.openshift`.
 
@@ -129,8 +158,9 @@ Off by default; enable with `chief.plugin enable core.openshift`.
 - `chief.oc_login` - Enhanced login with context management
 - `chief.oc_vault-kubeadmin` - Display kubeadmin credentials from Vault
 - `chief.oc_whoami` - Show current user, API server, and console information
+- `chief.oc_status` - Status report across the clusters found in Vault
 
-### SSL/TLS Plugin (4 functions)
+### SSL/TLS Plugin (5 functions)
 
 - `chief.ssl_create-ca` - Create certificate authorities with minimal setup
 - `chief.ssl_create-tls-cert` - Generate TLS certificates signed by your CA
@@ -150,13 +180,13 @@ Core SSH helpers (always available):
 - `chief.ssh_status` - Show agent keys; with 3 or more keys loaded, lists hosts that don't pin a key
 - `chief.ssh_host-key <host> <key>` - Pin one key to a host in `~/.ssh/config` (`IdentityFile` + `IdentitiesOnly yes`), so many loaded keys don't trigger "Too many authentication failures"
 
-### System Utilities Plugin (18 functions)
+### System Utilities Plugin (17 functions)
 
 - `chief.etc_create-bootusb` - Create bootable USB drives safely
 - `chief.etc_folder-sync` - Professional rsync-based directory synchronization  
 - `chief.etc_copy-dotfiles` - Copy configuration files with backup support
-- `chief.etc_shared_term_*` - Create and manage shared tmux sessions
-- `chief.etc_chmod_*` - Enhanced file permission management
+- `chief.etc_shared-term-create` / `-connect` - Create and join shared tmux sessions
+- `chief.etc_chmod-f` / `-d` - Enhanced file permission management
 - `chief.etc_mount-share` - Network share mounting utilities
 - File comparison, IP validation, system prompts, and more...
 
@@ -165,18 +195,37 @@ Core SSH helpers (always available):
 - `chief.git_init` - Initially commit current directory to a repository
 - `chief.git_clone` - Enhanced git cloning with safety checks
 - `chief.git_commit` - Streamlined pull, commit, and push workflow (large-file warning; pull failures warn and continue)
-- `chief.git_reset_*` - Safe reset operations with dry-run support
+- `chief.git_reset-soft` / `-hard` - Safe reset operations with dry-run support
 - `chief.git_branch` - Advanced branch management
 - `chief.git_config-user` - Quick user configuration setup
 - Complete workflow support: tagging, amending, credential caching, URL management
 
-### Chainguard Plugin `cg` (contrib, off by default)
+### Chainguard helpers `cg` (not shipped)
 
-Enable with `chief.plugin enable contrib.cg`. Chief ships only the wrapper: it sources your local copy of the Chainguard customer-success helper functions (set the path with `chief.config-set cg_helper_functions "<path>"`) and exposes them as `cg.*` commands, each with `-?`/`--help`:
+Chief does not ship `cg`. Copy the `cg` package into your plugins repo. On a host that uses it, put the helper-file path in `~/.config/cg/helper-path`. `cg.help` lists the commands.
 
-- `cg.help` - List the cg commands
-- `cg.setup_customer_org`, `cg.create_customer_yaml`, `cg.get_customer_id`, `cg.cli`, `cg.console`, `cg.tag_history`, and more
-- `cg.reload` - Re-source the helper functions after pulling updates
+### Monitor inputs `ddc` (contrib, off by default)
+
+Enable with `chief.plugin enable contrib.ddc`. You number each external monitor. The numbers stay on that machine.
+
+- `ddc.setup` - Install the host tool, then number the monitors. `ddc.setup --reset` warns, then deletes the saved numbers only after yes
+- `ddc.status` - Current input, brightness, contrast, and color
+- `ddc.input` - List, read, or switch one monitor
+- `ddc.sync` - Copy one monitor's brightness and color onto another
+- `ddc.help` - Commands, the tool each host uses, and which hosts are not supported
+
+You need an external monitor with DDC/CI on. The built-in display is ignored. `ddc.setup` installs the tool for this host, detects those monitors, and asks you to number them. Apple Silicon gets m1ddc, which needs git and clang (`xcode-select --install`). WSL, a Linux shell on Windows, downloads winddcutil with curl. A monitor that does not answer is shown as no reply. Native Linux is not available yet. Fully tested on macOS with a Dell P2725QE and a Dell S2725QC.
+
+### Desk switch `kvm` (contrib, off by default)
+
+Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each computer, which monitor inputs change, and whether an Easy-Switch mouse, keyboard, both, or neither should move. Enable `contrib.ddc` and run `ddc.setup` first when monitors change. `ddc.setup` installs the monitor tool for that host.
+
+Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). A Mac needs git and clang (`xcode-select --install`); setup then opens Input Monitoring. Linux needs git. Windows and WSL need PowerShell. Setup copies the script shipped with Chief into the Windows user profile and refreshes it the next time you run `kvm.setup`. That script pairs a receiver's short and long reports. You do not name the receiver. Answering none installs nothing. Fully tested on macOS and from WSL with a Logitech MX Keys S Combo for Mac (wireless keyboard and mouse), a Dell P2725QE, and a Dell S2725QC. Native Linux has not been tested.
+
+- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it. `kvm.setup --reset` warns, then deletes the saved computers only after yes
+- `kvm.status` - Show the saved map. It does not switch anything
+- `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing. `kvm.switch -?` lists the computers saved on this machine
+- `kvm.help` - Commands, the mxswitch credit, and the limits of a switch
 
 ### Python Plugin (4 functions)
 
@@ -194,10 +243,11 @@ Off by default; enable with `chief.plugin enable core.aws`.
 
 ## Safe for Everyone
 
-- **Zsh/Oh My Zsh Users**: Chief won't touch your existing setup
-- **Custom Prompts**: Prompt features disabled by default
-- **Easy Removal**: Clean uninstall available anytime
-- **Dry-Run Safety**: Critical operations support `--dry-run` to preview changes safely
+- **Zsh and Oh My Zsh**: Chief loads only in Bash, so that setup stays as it is
+- **Oh My Bash, Starship, or your own prompt**: Chief leaves the prompt alone. Opt in to Chief's with `chief.config-set PROMPT true`, or keep the one you have
+- **Easy removal**: `chief.uninstall` removes Chief and leaves the rest of your shell setup
+- **Dry-run**: Destructive commands take `--dry-run` or `-n`, so you can preview them first
+- **Opt-in extras**: AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ## Bug Reports & Support
 
@@ -223,9 +273,13 @@ This helps us quickly identify and fix issues!
 
 **[Plugin Development](https://chief.randyo.dev/plugin-development)** - Create and share your own plugins
 
+**[AGENTS.md](AGENTS.md)** - Conventions for agents and contributors: user, contrib, core, and dev plugins. Attach this file when the workspace is not the Chief repo.
+
 ## Contributing
 
 Contributions welcome! See our [documentation](https://chief.randyo.dev/reference#contributing) for guidelines.
+
+People writing a plugin follow [Conventions](docs/conventions.md). An agent changing Chief, a plugin, or `.chief_shared-config.sh` should read [AGENTS.md](AGENTS.md) first.
 
 ## Acknowledgments
 

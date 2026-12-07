@@ -1346,13 +1346,16 @@ ${CHIEF_COLOR_BLUE}Symbol Meanings:${CHIEF_NO_COLOR}
   ${CHIEF_COLOR_GREEN}=${CHIEF_NO_COLOR}  Local and remote versions match (up to date)
   ${CHIEF_COLOR_YELLOW}<${CHIEF_NO_COLOR}  Pull needed (remote has new changes)
   ${CHIEF_COLOR_YELLOW}>${CHIEF_NO_COLOR}  Push needed (local has unpushed commits)
+  ${CHIEF_COLOR_YELLOW}<>${CHIEF_NO_COLOR} Diverged (pull and push both needed)
   ${CHIEF_COLOR_RED}*${CHIEF_NO_COLOR}  Unstaged changes (modified files)
   ${CHIEF_COLOR_GREEN}+${CHIEF_NO_COLOR}  Staged changes (ready to commit)
   ${CHIEF_COLOR_BLUE}\$${CHIEF_NO_COLOR}  Stashed changes (saved work)
   ${CHIEF_COLOR_MAGENTA}%${CHIEF_NO_COLOR}  Untracked files (new files not in Git)
+  |MERGING  Also |REBASE, |AM, |BISECTING, |CHERRY-PICKING, |REVERTING
+  |SPARSE   Sparse checkout
 
 ${CHIEF_COLOR_MAGENTA}Configuration:${CHIEF_NO_COLOR}
-Set CHIEF_CFG_GIT_PROMPT=true in chief.config to enable Git prompt indicators.
+Enable Git prompt indicators with: chief.config-set git_prompt true
 
 ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
   user@host ~/project (main *+) \$  # On main branch with unstaged and staged changes
@@ -1368,11 +1371,14 @@ ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
   echo -e "  ${CHIEF_COLOR_GREEN}=${CHIEF_NO_COLOR}  Local and remote versions match"
   echo -e "  ${CHIEF_COLOR_YELLOW}<${CHIEF_NO_COLOR}  Pull needed to get remote changes"
   echo -e "  ${CHIEF_COLOR_YELLOW}>${CHIEF_NO_COLOR}  Push needed to send local changes"
+  echo -e "  ${CHIEF_COLOR_YELLOW}<>${CHIEF_NO_COLOR} Diverged: pull and push both needed"
   echo -e "  ${CHIEF_COLOR_RED}*${CHIEF_NO_COLOR}  Unstaged changes (modified files)"
   echo -e "  ${CHIEF_COLOR_GREEN}+${CHIEF_NO_COLOR}  Staged changes (ready to commit)"
   echo -e "  ${CHIEF_COLOR_BLUE}\$${CHIEF_NO_COLOR}  Stashed changes (temporarily saved)"
   echo -e "  ${CHIEF_COLOR_MAGENTA}%${CHIEF_NO_COLOR}  Untracked files (new, not in Git)"
+  echo -e "  |MERGING  Also |REBASE, |AM, |BISECTING, |CHERRY-PICKING, |REVERTING"
+  echo -e "  |SPARSE   Sparse checkout"
   echo ""
-  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config → CHIEF_CFG_GIT_PROMPT=true"
+  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config-set git_prompt true"
 }
 
