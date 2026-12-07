@@ -77,6 +77,10 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
+| `CHIEF_CFG_PROMPT_STYLE` | `"legacy"` | `legacy`, `rainbow`, `classic` or `lean`. See [Prompt styles](#prompt-styles) |
+| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (rainbow, classic, lean): status, venv, last command's time, clock |
+| `CHIEF_CFG_PROMPT_HOST` | `"always"` | Show the host: `always`, `never`, or `auto` (only over SSH or as root) |
+| `CHIEF_CFG_PROMPT_USER` | `"always"` | Show the user: `always`, `never`, or `auto` (only over SSH or as root) |
 | `CHIEF_CFG_SHORT_PATH` | `false` | Show only current directory name in prompt |
 | `CHIEF_CFG_COLORED_LS` | `false` | Colorize ls command output |
 | `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config-set` |
@@ -244,6 +248,30 @@ CHIEF_CFG_GIT_PROMPT=true
 # Shows: user@host:~/project (main|+2-1) $ 
 #        ↑              ↑     ↑    ↑  ↑
 #        user           path  branch +staged -unstaged
+```
+
+#### Prompt styles
+
+`CHIEF_CFG_PROMPT_STYLE` picks the look. Each style works on one line or two (`CHIEF_CFG_MULTILINE_PROMPT`):
+
+| Style | Looks like |
+|-------|------------|
+| `legacy` (default) | Chief's original prompt: `user@host:~/project (main\|*)$` |
+| `rainbow` | Colored blocks with arrows between them (the Powerlevel10k "Rainbow" look) |
+| `classic` | Dark gray blocks with thin dividers (the Powerlevel10k "Classic" look) |
+| `lean` | Colored text, no blocks, with `❯` to type at (the Powerlevel10k "Lean" look) |
+
+- `rainbow` and `classic` draw their arrows with a [Powerline](https://github.com/powerline/fonts) or [Nerd](https://www.nerdfonts.com/) font. Without one the arrows show as boxes; use `lean`, which works with any font. Without a UTF-8 locale, Chief leaves the arrows out.
+- When you set `rainbow` or `classic` (`chief.config-set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. With `--yes` it doesn't ask; it prints the command instead.
+- `rainbow`, `classic` and `lean` need Bash 4.4 or newer. On an older Bash (such as macOS's `/bin/bash` 3.2) Chief warns once at start-up and uses `legacy`. An unknown style name does the same.
+- `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side: ✓ or ✘ with the last exit code, the Python virtual environment (moved from the front), how long the last command took (shown when over 2 seconds), and the time. On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt.
+- `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (every style): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
+
+```bash
+chief.config-set prompt_style lean
+chief.config-set prompt_right true
+chief.config-set prompt_host auto
+chief.config-set prompt_user auto
 ```
 
 ### Personal Plugin Sync

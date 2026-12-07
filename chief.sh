@@ -186,11 +186,25 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
     else
       __chief_print "Applying default non-colored git prompt..."
     fi
-    # Add to PROMPT_COMMAND instead of replacing it (direnv, iTerm2, history sync, ... use it too),
-    # and only once, so chief.reload doesn't add it again.
-    if [[ "${PROMPT_COMMAND}" != *__chief_build_git_prompt* ]]; then
-      PROMPT_COMMAND="__chief_build_git_prompt${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
-    fi
+  fi
+
+  # Build the prompt before each one (every style, with or without the git prompt). Added to
+  # PROMPT_COMMAND instead of replacing it (direnv, iTerm2, history sync, ... use it too), and
+  # only once, so chief.reload doesn't add it again.
+  if [[ "${PROMPT_COMMAND}" != *__chief_build_git_prompt* ]]; then
+    PROMPT_COMMAND="__chief_build_git_prompt${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
+  fi
+  # A style this Bash can't draw, or a name Chief doesn't know: say so once, use legacy.
+  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
+    legacy) ;;
+    rainbow|classic|lean)
+      __chief_prompt_styles_ok || echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2 ;;
+    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, rainbow, classic or lean); using the legacy prompt." >&2 ;;
+  esac
+  # When each command starts, for the right side's timer: PS0 (Bash 4.4+) is expanded just
+  # before a command runs; this part of it prints nothing and records SECONDS.
+  if __chief_prompt_styles_ok && [[ "${PS0:-}" != *__CHIEF_CMD_T0* ]]; then
+    PS0="${PS0:-}"'${__CHIEF_PS0[__CHIEF_CMD_T0=SECONDS,0]}'
   fi
 fi
 

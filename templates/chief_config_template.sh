@@ -189,6 +189,24 @@ CHIEF_CFG_SHORT_PATH=false
 # line shows the actual prompt symbol.
 CHIEF_CFG_MULTILINE_PROMPT=false
 
+# Prompt style: legacy (Chief's original prompt), rainbow (colored blocks with arrows),
+# classic (dark blocks with thin dividers) or lean (colored text, no blocks).
+#   rainbow and classic draw arrows from a Powerline or Nerd font; without one they show as
+#   boxes, so use lean. rainbow, classic and lean need Bash 4.4 or newer; on older Bash Chief
+#   warns at start-up and uses legacy. CHIEF_CFG_MULTILINE_PROMPT picks one line or two.
+CHIEF_CFG_PROMPT_STYLE="legacy"
+
+# Right side of the prompt (rainbow, classic and lean): the last command's status, the Python
+# virtual environment, how long the last command took (over 2 seconds) and the time. On two
+# lines it sits at the end of the first line; on one line, at the right edge of the terminal.
+CHIEF_CFG_PROMPT_RIGHT=false
+
+# Show the host and the user in the prompt (every style): always, never, or auto (only over
+# SSH or as root). auto keeps your own machine's prompt short and still says where you are
+# when you log in elsewhere. CHIEF_HOST (below) still changes the host name shown.
+CHIEF_CFG_PROMPT_HOST="always"
+CHIEF_CFG_PROMPT_USER="always"
+
 # Override hostname display in prompt: Set this environment variable to customize the 
 # hostname shown in Chief's prompt. Useful for systems where you want to mark/identify
 # the system but don't want to or can't change the actual system hostname.

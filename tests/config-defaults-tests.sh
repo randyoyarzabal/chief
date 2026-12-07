@@ -306,6 +306,38 @@ lib_eval() { # <code> -> output with the library loaded
 }
 out="$(lib_eval '__git_ps1() { :; }; false; __chief_build_git_prompt; echo "rc=$?"; true; __chief_build_git_prompt; echo "rc=$?"')"
 pass_fail "__chief_build_git_prompt keeps the previous exit status" "$( [[ "$out" == *"rc=1"*"rc=0"* ]]; echo $?)" "$out"
+
+# Prompt styles (CHIEF_CFG_PROMPT_STYLE), the right side, and showing the host and user.
+pstyle() { # <settings and code before the build> -> PS1 and __CHIEF_PS
+    lib_eval "PLATFORM=Linux; LANG=en_US.UTF-8; COLUMNS=100; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; CHIEF_HOST=box; USER=me; $1; __chief_build_git_prompt; printf 'PS1=[%s]\n' \"\$PS1\"; printf 'PS=[%s]\n' \"\${__CHIEF_PS[@]}\""
+}
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy')"
+pass_fail "Prompt: legacy is Chief's original prompt" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_CFG_PROMPT_USER=auto')"
+pass_fail "Prompt: host and user on auto are hidden on this computer" "$( [[ "$out" == *'PS1=[\w\$ ]'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_CFG_PROMPT_USER=never; SSH_CONNECTION="1 2 3 4"')"
+pass_fail "Prompt: host on auto shows over SSH; user never stays hidden" "$( [[ "$out" == *'PS1=[box:\w\$ ]'* ]]; echo $?)" "$out"
+for st in rainbow classic lean; do
+    out="$(pstyle "CHIEF_CFG_PROMPT_STYLE=$st")"
+    pass_fail "Prompt: $st draws the user@host and path, and the prompt character" \
+        "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"PS1=["*'${__CHIEF_PS[0]}'*"❯ ]"* ]]; echo $?)" "$out"
+done
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
+pass_fail "Prompt: the right side shows the failed status, the time taken and the clock, on two lines" \
+    "$( [[ "$out" == *"PS=[✘ 3]"* && "$out" == *"PS=[5s]"* && "$out" == *'\A'*'\n'* ]]; echo $?)" "$out"
+out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=lean')"
+pass_fail "Prompt: a folder name goes in __CHIEF_PS as text, not into PS1 where it would run" \
+    "$( [[ "$out" == *'PS=['*'$(touch PWNED)]'* && "$out" != *'PS1=['*'$(touch'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=sparkly')"
+pass_fail "Prompt: an unknown style uses legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
+out="$(pstyle '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=lean')"
+pass_fail "Prompt: on Bash older than 4.4 a new style falls back to legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
+out="$(lib_eval '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=rainbow; __chief_prompt_style_note')"
+pass_fail "Prompt: setting a new style on old Bash warns that legacy is used" "$( [[ "$out" == *"needs Bash 4.4 or newer"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=rainbow; SSH_CONNECTION="1 2 3 4"; __chief_prompt_style_note')"
+pass_fail "Prompt: over SSH the font note says it comes from your own computer" "$( [[ "$out" == *"computer you connect from"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
+pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
 out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
 pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
     "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"
