@@ -11,14 +11,26 @@
 # If set to true, will display a banner at start-up.
 CHIEF_CFG_BANNER=true
 
-# Per-line visibility for banner header items. These only take effect when
-# CHIEF_CFG_BANNER=true. Setting either to false hides just that status line's
-# right-side text while keeping the ASCII art unchanged.
+# Banner indicators: short status items shown to the right of the logo, one per line,
+# in this order (space- or comma-separated). Remove a name to hide it; set it to ""
+# for just the logo and version. The banner keeps its size: up to 4 lines (3 in the
+# compact style), and any extra indicators share the last line, joined by " · ".
+# Indicators with nothing to show take no line (e.g. alias when no alias is set).
 #
-# CHIEF_CFG_BANNER_SHOW_PLUGINS:  show the "plugins: ..." line (local / git [auto-update ...])
-# CHIEF_CFG_BANNER_SHOW_TRACKING: show the "tracking: ..." line (branch + channel)
-CHIEF_CFG_BANNER_SHOW_PLUGINS=true
-CHIEF_CFG_BANNER_SHOW_TRACKING=true
+#   alias     alias: cf                                  (only when CHIEF_CFG_ALIAS is set)
+#   plugins   plugins: 22 on, 4 off · git, manual update (loaded/off; where user plugins come from)
+#   tracking  tracking: dev (bleeding-edge, auto)        (the branch Chief updates from)
+#   secrets   secrets: loaded | loaded, silent | not loaded | found (at start-up)
+#             (silent = loaded with --quiet; chief.status shows the details)
+CHIEF_CFG_BANNER_INDICATORS="alias plugins tracking secrets"
+
+# Banner logo: "full" (the classic Chief logo) or "compact" (a 3-line, 13-column logo
+# that leaves more room for the indicators on narrow screens).
+CHIEF_CFG_BANNER_STYLE="full"
+
+# Older configs: CHIEF_CFG_BANNER_SHOW_PLUGINS=false / CHIEF_CFG_BANNER_SHOW_TRACKING=false
+# still hide those indicators until chief.config-update, which leaves those lines out.
+# Hide an indicator by taking its name out of CHIEF_CFG_BANNER_INDICATORS.
 
 # If set to true, will warn at start-up when Chief is loaded by Bash older than 4.0
 # (e.g. the macOS system bash, 3.2) and show how to install/use a newer one.
@@ -31,25 +43,23 @@ CHIEF_CFG_VERBOSE=false
 # If set to true, will display hints at start-up.
 CHIEF_CFG_HINTS=true
 
-# If set to true, will check and inform of updates available in GitHub at start-up.
-# Note: if there are any local changes, Chief will not detect any remote updates as
-# it assumes you are using a forked version. Also note, depending on GitHub's current stability,
-# this could take annoyingly long, so feel free to disable if it bothers you.
-# You can also check for updates manually with the command: 
+# If set to true, a new terminal checks for Chief updates and asks before pulling.
+# A current checkout stays quiet. Local changes skip the check.
+# You can also check by hand:
 # $> chief.update
-CHIEF_CFG_AUTOCHECK_UPDATES=false
+CHIEF_CFG_CHECK_UPDATES=false
 
 # UPDATE CONFIGURATION
 ####################################
 
-# Branch to track for Chief updates. Can be any valid Git branch name.
-# Common options: "main" (stable release), "dev" (bleeding-edge), or custom branches.
-# When set to "main", Chief will track the stable release branch.
-# When set to "dev", Chief will track the development branch with bleeding-edge features.
-# Custom branches can be used for specific versions or team-specific branches.
-# WARNING: Non-main branches may contain unstable features and should be used with caution.
-# This setting affects both automatic update checks and manual updates via chief.update.
-CHIEF_CFG_UPDATE_BRANCH="main"
+# Branch Chief updates from (manual chief.update and the automatic update check).
+# "auto" (default): follow whatever branch Chief's own checkout ($CHIEF_PATH) is on. To move
+#   between stable and bleeding-edge, just switch the checkout; the banner shows which:
+#     git -C "$CHIEF_PATH" switch dev     (or: main)
+#   On a tag or detached HEAD there's no branch to follow, so "main" is used.
+# A branch name pins it instead: "main" (stable), "dev" (bleeding-edge, may be unstable),
+#   or any other branch. chief.update then offers to switch the checkout to that branch.
+CHIEF_CFG_UPDATE_BRANCH="auto"
 
 # PLUG-INS CONFIGURATION
 ####################################
@@ -83,11 +93,22 @@ CHIEF_CFG_PLUGINS_GIT_BRANCH="main"
 #   CHIEF_CFG_PLUGINS_GIT_PATH="scripts"    # Plugins in subdir: CHIEF_CFG_PLUGINS_PATH/scripts/*.sh
 CHIEF_CFG_PLUGINS_GIT_PATH=""
 
-# Load/update remote plugins when Chief starts.
-# If this is set to true, it will clone/update the remote repository when Chief starts.
-# If set to false, you will need to manually update the plugins with the command:
-# $> chief.plugins-update
-CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE="false"
+# Your Chief identity in a team repo: a shared plugins repo whose plugins folder has a users/
+# folder (per-user files). REQUIRED in a team repo; not needed otherwise, including a repo
+# only you use to sync your own hosts.
+# It names your folder in the repo's plugins folder, users/<name>/, which can hold your own
+# settings (config.sh), start-up code (profile.sh) and encrypted secrets (secrets), loaded after
+# the shared ones (.chief_shared-config.sh, .chief_shared-profile.sh, .chief_shared-secrets).
+# Use the same name on every host, even where your login name differs. Letters, digits, . _ -
+# Set it with: chief.config-set user <name>   (or: chief.plugin repo <url> --user <name>)
+# The repo becomes a team repo when someone first creates users/<name>/ (for example with
+# chief.shared profile --personal); from then on Chief warns on hosts where it isn't set.
+CHIEF_CFG_USER=""
+
+# If set to true, a new terminal checks the remote plugins repo and asks before pulling.
+# A current clone stays quiet. You can also update by hand:
+# $> chief.plugin update
+CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 
 # Plugins are loaded in alphabetical order, so you can control the order of loading by naming them accordingly.
 # If the directory does not exist, it will be created automatically.
@@ -126,15 +147,10 @@ CHIEF_CFG_PLUGINS_DISABLED_CORE="aws openshift vault"
 CHIEF_CFG_PLUGINS_DISABLED_USER=""
 
 # Contrib plugins are shipped with Chief (libs/contrib/plugins) for specific teams or workflows.
-# Chief scans them on every load, but each is OFF until enabled (currently: cg).
+# Chief scans them on every load, but each is OFF until enabled (ddc, kvm, and any added later).
 # Turn one on with: chief.plugin enable contrib.<name>   (off again: chief.plugin disable contrib.<name>)
+# Chief does not ship the cg plugin. Copy that package into your plugins repo.
 CHIEF_CFG_PLUGINS_ENABLED_CONTRIB=""
-
-# [cg contrib plugin] Path to your local copy of the Chainguard customer-success helper
-# functions. The cg plugin sources it and exposes its functions as cg.* (see: cg.help).
-# No default: set it to wherever your clone lives, e.g.
-#   chief.config-set cg_helper_functions "/path/to/customer-success/scripts/.helper_functions.sh"
-CHIEF_CFG_CG_HELPER_FUNCTIONS=""
 
 # DEV TOOLS (Chief maintainers only)
 # Loads maintainer tooling from libs/dev/plugins, such as chief.release_status,
@@ -215,6 +231,22 @@ CHIEF_CFG_SSH_LOAD_KEYS=false
 
 # Where the keys are. Optional: Chief uses ~/.ssh unless you set a different directory here.
 #CHIEF_CFG_SSH_KEYS_PATH="$HOME/.ssh"
+
+# Load your encrypted secrets at start-up, instead of a chief.secrets_file-load line in
+# ~/.bash_profile. Loads every secrets file that exists (shared, personal, this host), quietly.
+#   false  don't (default)
+#   true   in interactive shells: use the saved password, else prompt for it
+#   saved  in interactive shells: only files with a saved password; never prompts
+# Save a file's password once with: chief.secrets_password-save
+# Quiet unless CHIEF_CFG_VERBOSE=true, which names the files it loaded; the banner shows it either way.
+# Turn on with: chief.config-set secrets_load true   (or per host in shared settings)
+CHIEF_CFG_SECRETS_LOAD=false
+
+# Also load them in non-interactive shells (scripts, editors, AI tools): saved passwords only,
+# never prompts, no output. Off by default: with it on, every script and tool that starts Chief
+# gets your secrets in its environment. Turn on only where scripts need them, e.g. per host:
+#   if chief.host_is 'build-*'; then CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE=true; fi
+CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE=false
 
 # If you want to create a custom alias for the chief command, you can do so here.
 # By default it is set to "chief.*", but you can change it to something else.

@@ -144,7 +144,7 @@ export CHIEF_CONFIG="$CHIEF_PATH/templates/chief_config_template.sh"
 export CHIEF_CFG_BANNER=false
 export CHIEF_CFG_VERBOSE=false
 export CHIEF_CFG_HINTS=false
-export CHIEF_CFG_AUTOCHECK_UPDATES=false
+export CHIEF_CFG_CHECK_UPDATES=false
 export CHIEF_CFG_COLORED_LS=false
 
 # Try to source chief.sh in lib-only mode

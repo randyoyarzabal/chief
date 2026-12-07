@@ -35,6 +35,7 @@ fi
 #   chief.release_status                       Where the release stands and what to run next
 #   chief.release_prepare                      Optional: stage the release on dev (tests, bump, commit, push)
 #   chief.release_publish --next vX.Y.Z        The whole release, resuming wherever it stands
+#   chief.release_pages                        Preview docs/ the way GitHub Pages will build it
 #
 # Overridable for tests: CHIEF_RELEASE_REMOTE (default origin), CHIEF_RELEASE_REPO (owner/name),
 # CHIEF_RELEASE_CI_INTERVAL (seconds, default 10), CHIEF_RELEASE_CI_TIMEOUT (seconds, default 1800),
@@ -1228,6 +1229,76 @@ function __chief_release_parse_opts() {
 
 # COMMANDS
 ########################################################################
+
+# Ruby that can run the github-pages gem. System Ruby on macOS is too old.
+function __chief_release_pages_ruby() {
+  local candidate
+  for candidate in /opt/homebrew/opt/ruby@3.3/bin /usr/local/opt/ruby@3.3/bin; do
+    if [[ -x "${candidate}/bundle" && -x "${candidate}/ruby" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+function chief.release_pages() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+  Serves docs/ at http://127.0.0.1:4000 with the same Jekyll theme GitHub Pages uses.
+  This is a local preview. It does not push. The live site builds from main.
+  Ctrl+C stops it.
+  Needs Homebrew Ruby 3.3 (brew install ruby@3.3). The first run installs the
+  Pages gems into docs/vendor, which is not committed.
+
+${CHIEF_COLOR_GREEN}Demo animations:${CHIEF_NO_COLOR}
+  docs/plugin-development.md, under Releasing Chief
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help     Show this help
+
+${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
+  and dev_tools is on (chief.config-set dev_tools true)."
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
+  if [[ -n "$1" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+    echo -e "$USAGE"
+    return 1
+  fi
+
+  local rubybin docs
+  rubybin="$(__chief_release_pages_ruby)" || {
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Ruby 3.3 is not installed. Run: brew install ruby@3.3" >&2
+    return 1
+  }
+  docs="${CHIEF_PATH}/docs"
+  if [[ ! -f "${docs}/_config.yml" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${docs}/_config.yml was not found." >&2
+    return 1
+  fi
+
+  export PATH="${rubybin}:/opt/homebrew/bin:${PATH}"
+  (
+    cd "$docs" || exit 1
+    if [[ ! -f Gemfile ]]; then
+      cat > Gemfile <<'EOF'
+source "https://rubygems.org"
+
+gem "github-pages", group: :jekyll_plugins
+gem "liquid", ">= 4.0.4"
+gem "webrick"
+EOF
+    fi
+    bundle config set --local path vendor/bundle >/dev/null
+    if ! bundle check >/dev/null 2>&1; then
+      echo "Installing the GitHub Pages gems (once)..."
+      bundle install || exit 1
+    fi
+    echo "Pages preview: http://127.0.0.1:4000  (Ctrl+C to stop)"
+    exec bundle exec jekyll serve --host 127.0.0.1 --port 4000
+  )
+}
 
 function chief.release_status() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME

@@ -141,13 +141,41 @@ test_plugin_functions() {
         log_info "Testing functions: $plugin_name"
     fi
     
-    # Look for function definitions in the plugin
-    local functions=()
+    # Shell function definitions only. A single-quoted program (awk's
+    # `function emit()`, for example) is not a command this file defines.
+    local functions=() in_sq=false in_dq=false
     while IFS= read -r line; do
-        if [[ "$line" =~ ^[[:space:]]*function[[:space:]]+([a-zA-Z0-9_\.-]+)\(\) ]] || 
-           [[ "$line" =~ ^[[:space:]]*([a-zA-Z0-9_\.-]+)\(\)[[:space:]]*\{ ]]; then
-            local func_name="${BASH_REMATCH[1]}"
-            functions+=("$func_name")
+        local visible="" i=0 char
+        local -i n=${#line}
+        while (( i < n )); do
+            char="${line:i:1}"
+            if $in_sq; then
+                [[ "$char" == "'" ]] && in_sq=false
+            elif $in_dq; then
+                if [[ "$char" == "\\" ]]; then
+                    i=$((i + 1))
+                elif [[ "$char" == '"' ]]; then
+                    in_dq=false
+                fi
+                visible+="$char"
+            elif [[ "$char" == "'" ]]; then
+                in_sq=true
+            elif [[ "$char" == '"' ]]; then
+                in_dq=true
+                visible+="$char"
+            elif [[ "$char" == '#' ]]; then
+                break
+            elif [[ "$char" == "\\" ]]; then
+                i=$((i + 1))
+                (( i < n )) && visible+="${line:i:1}"
+            else
+                visible+="$char"
+            fi
+            i=$((i + 1))
+        done
+        if [[ "$visible" =~ ^[[:space:]]*function[[:space:]]+([a-zA-Z0-9_\.-]+)\(\) ]] ||
+           [[ "$visible" =~ ^[[:space:]]*([a-zA-Z0-9_\.-]+)\(\)[[:space:]]*\{ ]]; then
+            functions+=("${BASH_REMATCH[1]}")
         fi
     done < "$plugin_file"
     
@@ -316,6 +344,56 @@ test_python_dependencies() {
     fi
 }
 
+# A user plugin that is a symlink to a missing file (e.g. a link into a checkout
+# that only exists on some machines) must not stop Chief loading. Interactive
+# shells get a yellow warning with the disable command; non-interactive shells
+# stay quiet; disabling the plugin silences the warning.
+test_missing_link_plugin() {
+    # Chief needs Bash 4+; under older Bash a non-interactive load is core-only by design.
+    if (( BASH_VERSINFO[0] < 4 )); then
+        log_warning "Missing-link plugin tests skipped (Bash ${BASH_VERSION} < 4; Chief needs 4+)"
+        return 0
+    fi
+    local dir="$TEMP_DIR/missing-link"
+    local plugins="$dir/plugins"
+    mkdir -p "$plugins"
+    printf 'function zzok.hello() { echo hi; }\n' > "$plugins/zzok_chief-plugin.sh"
+    ln -sf ../not-here/zzgone_chief-plugin.sh "$plugins/zzgone_chief-plugin.sh"
+
+    # $1 = shell flag (-c or -ic), $2 = CHIEF_CFG_PLUGINS_DISABLED_USER value
+    _load() {
+        local cfg="$dir/config.sh"
+        printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_DISABLED_USER="%s"\n' "$plugins" "$2" > "$cfg"
+        NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfg" \
+            "$BASH" --norc --noprofile "$1" 'source "$CHIEF_PATH/chief.sh"; type -t zzok.hello >/dev/null && echo "ok-loaded"' 2>&1 </dev/null
+    }
+
+    local out
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_load -ic "")"
+    if grep -q "ok-loaded" <<<"$out" && grep -q "plugin 'zzgone' is a link to a file that isn't here" <<<"$out" && grep -q "chief.plugin disable zzgone" <<<"$out"; then
+        log_success "Missing-link plugin: interactive shell warns and Chief still loads"
+    else
+        log_error "Missing-link plugin: expected warning and a full load; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_load -c "")"
+    if grep -q "ok-loaded" <<<"$out" && ! grep -q "isn't here" <<<"$out"; then
+        log_success "Missing-link plugin: non-interactive shell loads quietly"
+    else
+        log_error "Missing-link plugin: expected a quiet full load; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_load -ic "zzgone")"
+    if grep -q "ok-loaded" <<<"$out" && ! grep -q "isn't here" <<<"$out"; then
+        log_success "Missing-link plugin: disabling it silences the warning"
+    else
+        log_error "Missing-link plugin: expected no warning once disabled; got: $out"
+    fi
+}
+
 # Main execution
 main() {
     echo -e "${CYAN}========================================${NC}"
@@ -364,7 +442,10 @@ main() {
     
     # Test Python dependencies if applicable
     test_python_dependencies
-    
+
+    # A plugin symlink with a missing target warns but never blocks loading
+    test_missing_link_plugin
+
     echo ""
     echo -e "${CYAN}========================================${NC}"
     echo -e "${CYAN}         PLUGIN TEST SUMMARY${NC}"

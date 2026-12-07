@@ -5,6 +5,22 @@
 
 /* Custom additions for Dinky theme */
 
+/* Code face paired with the body stack (Helvetica Neue). System monospace only:
+   the theme does not load a webfont. Ligatures stay off so shell operators stay readable. */
+code,
+kbd,
+pre,
+samp,
+tt {
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 14px;
+    font-variant-ligatures: none;
+}
+
+pre {
+    line-height: 1.85;
+}
+
 /* Copy button for code blocks - styled for Dinky theme */
 .copy-button {
     /* Use sticky positioning to prevent movement with horizontal scroll */
@@ -23,8 +39,8 @@
     border: 1px solid rgba(0, 0, 0, 0.2);
     border-radius: 4px;
     cursor: pointer;
-    opacity: 0.8;
-    transition: all 0.2s ease;
+    opacity: 0;
+    transition: opacity 0.15s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     z-index: 10;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 
@@ -55,6 +71,18 @@
     }
 }
 
+pre:hover > .copy-button,
+pre:focus-within > .copy-button {
+    opacity: 0.8;
+}
+
+pre:hover > .copy-button:hover,
+pre:focus-within > .copy-button:focus,
+pre > .copy-button.copied,
+pre > .copy-button.copy-error {
+    opacity: 1;
+}
+
 /* Ensure code blocks can contain the copy button */
 pre {
     position: relative;
@@ -70,5 +98,166 @@ pre {
         height: 48px;
         pointer-events: none;
         z-index: 5;
+    }
+}
+
+/* Home topic switcher. Radios stay in the page; one panel shows at a time.
+   Dinky floats section. Panels are divs and stay in normal flow. */
+
+.chief-switch {
+    position: relative;
+    float: none;
+    clear: both;
+    width: auto;
+    margin: 8px 0 0;
+}
+
+.chief-switch > input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.chief-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin: 0 0 22px;
+    padding: 4px;
+    background: #efeae3;
+    border-radius: 8px;
+}
+
+.chief-tabs label {
+    display: inline-block;
+    margin: 0;
+    padding: 7px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #4a463f;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.chief-tabs label:hover {
+    color: #1c1c1c;
+    background: transparent;
+}
+
+#chief-show-demos:checked ~ .chief-tabs label[for="chief-show-demos"],
+#chief-show-install:checked ~ .chief-tabs label[for="chief-show-install"],
+#chief-show-shared:checked ~ .chief-tabs label[for="chief-show-shared"],
+#chief-show-secrets:checked ~ .chief-tabs label[for="chief-show-secrets"],
+#chief-show-docs:checked ~ .chief-tabs label[for="chief-show-docs"],
+#chief-demo-prompt:checked ~ .chief-tabs label[for="chief-demo-prompt"],
+#chief-demo-plugins:checked ~ .chief-tabs label[for="chief-demo-plugins"],
+#chief-demo-help:checked ~ .chief-tabs label[for="chief-demo-help"],
+#chief-demo-banner:checked ~ .chief-tabs label[for="chief-demo-banner"],
+#chief-demo-commands:checked ~ .chief-tabs label[for="chief-demo-commands"],
+#chief-demo-secrets:checked ~ .chief-tabs label[for="chief-demo-secrets"],
+#chief-demo-profile:checked ~ .chief-tabs label[for="chief-demo-profile"],
+#chief-demo-install:checked ~ .chief-tabs label[for="chief-demo-install"],
+#chief-demo-multiline:checked ~ .chief-tabs label[for="chief-demo-multiline"],
+#chief-demo-update:checked ~ .chief-tabs label[for="chief-demo-update"],
+#chief-demo-repo:checked ~ .chief-tabs label[for="chief-demo-repo"] {
+    background: #fff;
+    color: #1c1c1c;
+    box-shadow: 0 1px 2px rgba(28, 28, 28, 0.12);
+}
+
+#chief-show-demos:focus-visible ~ .chief-tabs label[for="chief-show-demos"],
+#chief-show-install:focus-visible ~ .chief-tabs label[for="chief-show-install"],
+#chief-show-shared:focus-visible ~ .chief-tabs label[for="chief-show-shared"],
+#chief-show-secrets:focus-visible ~ .chief-tabs label[for="chief-show-secrets"],
+#chief-show-docs:focus-visible ~ .chief-tabs label[for="chief-show-docs"],
+#chief-demo-prompt:focus-visible ~ .chief-tabs label[for="chief-demo-prompt"],
+#chief-demo-plugins:focus-visible ~ .chief-tabs label[for="chief-demo-plugins"],
+#chief-demo-help:focus-visible ~ .chief-tabs label[for="chief-demo-help"],
+#chief-demo-banner:focus-visible ~ .chief-tabs label[for="chief-demo-banner"],
+#chief-demo-commands:focus-visible ~ .chief-tabs label[for="chief-demo-commands"],
+#chief-demo-secrets:focus-visible ~ .chief-tabs label[for="chief-demo-secrets"],
+#chief-demo-profile:focus-visible ~ .chief-tabs label[for="chief-demo-profile"],
+#chief-demo-install:focus-visible ~ .chief-tabs label[for="chief-demo-install"],
+#chief-demo-multiline:focus-visible ~ .chief-tabs label[for="chief-demo-multiline"],
+#chief-demo-update:focus-visible ~ .chief-tabs label[for="chief-demo-update"],
+#chief-demo-repo:focus-visible ~ .chief-tabs label[for="chief-demo-repo"] {
+    outline: 2px solid #2879d0;
+    outline-offset: 2px;
+}
+
+.chief-switch > .chief-panel {
+    display: none;
+    float: none;
+    clear: both;
+    width: auto;
+    position: static;
+    margin: 0;
+    padding: 0;
+}
+
+.chief-panel h2 {
+    margin-top: 0;
+}
+
+#chief-show-demos:checked ~ .chief-panel-demos,
+#chief-show-install:checked ~ .chief-panel-install,
+#chief-show-shared:checked ~ .chief-panel-shared,
+#chief-show-secrets:checked ~ .chief-panel-secrets,
+#chief-show-docs:checked ~ .chief-panel-docs,
+#chief-demo-prompt:checked ~ .chief-panel-prompt,
+#chief-demo-plugins:checked ~ .chief-panel-plugins,
+#chief-demo-help:checked ~ .chief-panel-help,
+#chief-demo-banner:checked ~ .chief-panel-banner,
+#chief-demo-commands:checked ~ .chief-panel-commands,
+#chief-demo-secrets:checked ~ .chief-panel-secrets,
+#chief-demo-profile:checked ~ .chief-panel-profile,
+#chief-demo-install:checked ~ .chief-panel-install,
+#chief-demo-multiline:checked ~ .chief-panel-multiline,
+#chief-demo-update:checked ~ .chief-panel-update,
+#chief-demo-repo:checked ~ .chief-panel-repo {
+    display: block;
+}
+
+.chief-panel img {
+    display: block;
+    float: none;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    margin: 14px 0;
+    padding: 0;
+    border: 1px solid #d5d0c8;
+    border-radius: 8px;
+    background: #1c1c1c;
+}
+
+.chief-note {
+    margin: 16px 0 4px;
+    padding: 2px 0 2px 12px;
+    border-left: 3px solid #d5d0c8;
+    font-size: 14px;
+}
+
+.chief-note-label {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: #6b6560;
+}
+
+@media (max-width: 700px) {
+    .chief-tabs label {
+        font-size: 13px;
+        padding: 6px 10px;
     }
 }

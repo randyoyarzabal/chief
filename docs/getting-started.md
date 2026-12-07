@@ -24,13 +24,58 @@ description: "Installation, setup, and first steps with Chief"
 
 ## Installation
 
-### Quick Install (Recommended)
+### One host
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 ```
 
-**That's it!** Restart your terminal and start using Chief.
+**That's it.** Restart your terminal.
+
+### The same Chief on every host
+
+This is the setup that travels. Best practice is a dedicated Chief plugins repo: your plugins, `.chief_shared-config.sh` (settings on every host), `.chief_shared-profile.sh` (start-up code on every host), and `.chief_shared-secrets` (the shared secrets file). Nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
+
+**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root. `--repo` is new in v3.2.1; until that release, the install line uses the dev branch.
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
+```
+
+**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
+
+```bash
+chief.plugin repo git@github.com:yourusername/my-plugins.git
+```
+
+**Subfolder.** Only when the repo is not dedicated to Chief and the files live in a folder such as `bash/plugins`:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/dotfiles.git \
+  --repo-path bash/plugins
+
+chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
+```
+
+**Once, if the repo has no shared files yet** (on a host that already uses it):
+
+```bash
+chief.shared profile    # start-up code for every host
+chief.shared config     # Chief settings for every host
+```
+
+| Option | Meaning |
+|--------|---------|
+| `--repo URL` | Your git repo |
+| `--repo-path DIR` | Optional. Default is the repo root. Pass it only when Chief's files are a subfolder of a repo that also holds other things |
+| `--user NAME` | Your Chief identity, the same on every host even when your login differs. For a team repo (its plugins folder has a `users/` folder). A repo only you use skips this |
+| `--repo-branch B` / `--repo-dir DIR` | Branch to use / where to clone it (default `~/chief_plugins`) |
+
+A save offers to commit and push. Closing the editor with no changes asks nothing. Restart the terminal and the other hosts pick up the shared settings and the profile. Running `chief.plugin repo` again with the same repo and user changes nothing. `chief.update` and `chief.plugin update` offer to pull. They do not update silently.
+
+A team repo adds `--user <name>` to either command, the same name on every host. `--repo` on a host with no Chief, and `chief.plugin repo` on a host that already has it, is how you adopt a shared repo. More in [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Alternative Installation Methods
 
@@ -135,6 +180,8 @@ echo $BASH_VERSION
 Changing your login shell with `chsh -s /opt/homebrew/bin/bash` also works, but requires adding that path to `/etc/shells` first.
 To silence the start-up warning: `chief.config-set -y BASH_WARN=false`.
 
+**Non-interactive shells** (scripts, editors and AI coding tools that run `/bin/bash -c ...`) can't switch Bash: re-running a newer Bash would drop the command they were asked to run. So when Chief is loaded by Bash older than 4.0 in a non-interactive shell, it loads only its core library, quietly: no warning, banner, plugins or SSH keys, and no `declare` errors. Scripts that need Chief's plugins should start with `#!/usr/bin/env bash` and have Homebrew's Bash first in `PATH` (`brew shellenv` does this).
+
 ### Check Your Environment
 
 ```bash
@@ -157,16 +204,17 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional)"
 
 ### Safe for Everyone
 
-- **Zero Disruption** - Only affects Bash, won't interfere with existing setups
-- **Safe for Zsh Users** - Chief only affects your Bash shell environment
-- **Custom Prompts Safe** - Prompt customizations are disabled by default
-- **🔄 Easy Removal** - Clean uninstall available anytime
+- **Zsh and Oh My Zsh** - Chief loads only in Bash, so that setup stays as it is
+- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config-set PROMPT true`, or keep the one you have
+- **Easy removal** - `chief.uninstall` removes Chief and leaves the rest of your shell setup
+- **Dry-run** - Destructive commands take `--dry-run` or `-n`, so you can preview them first
+- **Opt-in extras** - AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ### Compatibility Notes
 
-> **Safe for Zsh Users:** Chief only affects your Bash shell environment. If you're currently using Zsh, Oh My Zsh, or any other shell, Chief won't interfere with your existing setup. It only activates when you explicitly run `bash` or switch to a Bash session.
+> **Other shells:** Chief loads from Bash. Zsh, Oh My Zsh, Fish, and your login shell stay as they are. Chief starts when that session is Bash.
 
-> **Using Oh My Bash or Custom Prompts?** Chief's prompt customizations are **disabled by default** (`CHIEF_CFG_PROMPT=false`). If you have Oh My Bash, Starship, or other prompt tools, keep this setting disabled to avoid conflicts.
+> **Your prompt:** Chief leaves it alone. Oh My Bash, Starship, or a prompt of your own stays in place. Chief's own prompt is off until you opt in: `chief.config-set PROMPT true`.
 
 ---
 
@@ -198,7 +246,7 @@ After restarting your terminal:
 chief.help
 
 # See your current configuration
-chief.config_show
+grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 ```
 
 ### 2. Explore Basic Commands
@@ -297,8 +345,8 @@ chief.config-set SHORT_PATH false
 
 ```bash
 # Update Chief with automatic config reconciliation
-chief.config_update                   # Updates config with new options
-chief.config_update --dry-run         # Preview changes before applying
+chief.config-update                   # Updates config with new options
+chief.config-update --dry-run         # Preview changes before applying
 ```
 
 ### Manual Reinstall
@@ -310,24 +358,35 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 ### Branch Tracking
 
-Chief supports tracking any valid Git branch for updates:
+By default (`auto`), Chief updates from whatever branch its own checkout is on, so switching between stable and development is just a checkout. The banner's `tracking:` line shows which branch, marked `auto`.
 
 ```bash
-# Track stable releases (default)
-chief.config-set update_branch main
+# Switch to development features (⚠ may be unstable), load them, then update
+git -C ~/.chief switch dev
+chief.reload
+chief.update
 
-# Track development features (⚠ use with caution)  
-chief.config-set update_branch dev
-
-# Update to your configured branch
+# Back to stable releases
+git -C ~/.chief switch main
+chief.reload
 chief.update
 ```
 
-**What `chief.config_update` does:**
+Switching the checkout changes the files, not what's loaded in a running shell, so run `chief.reload` (or open a new terminal). If Chief's files changed since your shell loaded them (a branch switch, a `git pull`, an update from another terminal), the banner says so: *"~/.chief is now v3.2.0, but this shell loaded v3.2.1-dev. Run: chief.reload"*.
+
+To pin a branch instead, so `chief.update` offers to move the checkout back to it if it ever differs:
+
+```bash
+chief.config-set update_branch main   # or dev, or any branch
+chief.config-set update_branch auto   # back to following the checkout
+```
+
+**What `chief.config-update` does:**
 
 - ✓ **Adds new features** - Automatically adds new configuration options
 - ✓ **Handles renames** - Seamlessly migrates renamed variables
-- ✓ **Preserves customizations** - Keeps all your existing settings
+- ✓ **Preserves customizations** - Keeps your values for settings the template still has
+- ✓ **Drops retired settings** - A `CHIEF_CFG_` name the template no longer has is left out
 - ✓ **Creates backup** - Makes timestamped backup before changes
 - ✓ **Validates syntax** - Ensures new config is valid before applying
 
