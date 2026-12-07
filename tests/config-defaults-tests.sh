@@ -378,6 +378,29 @@ for want in STALE_REMOVED OWN_PRESENT OWN_REMOVED; do
 done
 rm -rf "$LOGS"
 
+# Shared settings files follow the template: order, unset commented, options above, own code at the end.
+SRF="$(mktemp "${TMPDIR:-/tmp}/chief-shared-refresh.XXXXXX")"
+cat > "$SRF" <<'EOF'
+# My header.
+
+if chief.host_is box; then
+  CHIEF_CFG_BANNER=false
+fi
+# About the style.
+CHIEF_CFG_PROMPT_STYLE=lean
+CHIEF_CFG_BANNER_STYLE="compact" # any of
+CHIEF_CFG_RSA_KEYS_PATH="$HOME/keys"
+EOF
+out="$(lib_eval "__chief_shared_settings_refresh '$SRF'; echo rc=\$?; __chief_shared_settings_refresh '$SRF'; echo rc2=\$?")"
+pass_fail "shared refresh: changes the file once, then nothing" "$( [[ "$out" == *"rc=0"*"rc2=1"* ]]; echo $?)" "$out"
+pass_fail "shared refresh: header kept, settings in the template's order, own code at the end" \
+  "$( head -1 "$SRF" | grep -qx '# My header.' &&
+      awk '/^CHIEF_CFG_BANNER_STYLE=/{a=NR} /^CHIEF_CFG_PROMPT_STYLE=lean$/{b=NR} /^CHIEF_CFG_SSH_KEYS_PATH=/{c=NR} /^if chief.host_is box/{d=NR} END{exit !(a && a<b && b<c && c<d)}' "$SRF"; echo $?)" "$(cat "$SRF")"
+pass_fail "shared refresh: unset settings commented with the default; options above; old names renamed" \
+  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SRF" | grep -qx '# Options: legacy | rainbow | classic | lean' &&
+      ! grep -q 'RSA_KEYS_PATH\|About the style' "$SRF" && ! grep -q 'CHIEF_CFG_USER=' "$SRF"; echo $?)" "$(cat "$SRF")"
+rm -f "$SRF"
+
 # Tab completion (CHIEF_CFG_COMPLETION): off by default; when on, chief.* commands complete.
 comp() { # <settings> <words...> -> COMPREPLY after __chief_complete
     local w q=""

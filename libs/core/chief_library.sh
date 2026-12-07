@@ -1158,8 +1158,9 @@ EOF
 # Chief shared settings: ${who}.
 # Applied on every host that uses this repo, on top of that host's ~/.chief_config.sh.
 # Order: host config, then shared (.chief_shared-config.sh), then personal (users/<you>/config.sh, team repos).
-# Use the same names as in ~/.chief_config.sh. The settings you can use are listed at the end
-# of this file: copy a line up here and remove the #.
+# Every setting is below, in the order of ~/.chief_config.sh (what each does is explained there).
+# Remove the # to set one here; a commented one comes from each host's own config. Chief keeps
+# the order (chief.config-update). Put if-blocks and other code at the end.
 #
 # Host exceptions:  if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi
 # All hosts except:  if ! chief.host_is my-laptop; then CHIEF_CFG_PROMPT=true; fi   (! negates)
@@ -1177,7 +1178,7 @@ EOF
   printf '%s\n%s\n' "$file" "$made"
 }
 
-# The valid values of a setting that isn't simply true/false, for the settings list.
+# The valid values of a setting that isn't simply true/false, for the shared settings files and tab completion.
 # Usage: __chief_setting_values <CHIEF_CFG_NAME>
 function __chief_setting_values() {
   local names f where
@@ -1205,56 +1206,139 @@ function __chief_setting_values() {
   esac
 }
 
-# The settings a shared or personal settings file can use, one commented line each with the
-# template's default, under the template's section names. A setting that isn't simply
-# true/false gets its valid values as a comment. Local-only settings (where the repo is, CHIEF_CFG_USER) and CHIEF_CFG_BASH_WARN
-# (read before these files) are left out.
-function __chief_shared_settings_list() {
+# The settings a shared or personal settings file can hold, in the template's order and under
+# its section names: one "S<TAB>section" or "V<TAB>VAR<TAB>default line<TAB>options" line each.
+# options is empty for a true/false setting. Local-only settings (where the repo is,
+# CHIEF_CFG_USER) and CHIEF_CFG_BASH_WARN (read before these files) are left out.
+function __chief_shared_settings_skeleton() {
   awk -v skip=" ${CHIEF_LOCAL_ONLY_SETTINGS} CHIEF_CFG_BASH_WARN " '
     /^#+$/ { next }
     /^# [A-Z][A-Z0-9 &\/()-]+$/ { hdr = substr($0, 3); next }
     /^#?[[:space:]]*(export[[:space:]]+)?CHIEF_CFG_[A-Za-z0-9_]+=/ {
       line = $0; sub(/^#?[[:space:]]*(export[[:space:]]+)?/, "", line)
       name = line; sub(/=.*/, "", name)
-      if (index(skip, " " name " ")) next
-      if (hdr != "") { printf "#\n# %s\n", hdr; hdr = "" }
-      printf "#%s\n", line
-      next
+      if (index(skip, " " name " ") || seen[name]++) next
+      if (hdr != "") { printf "S\t%s\n", hdr; hdr = "" }
+      printf "V\t%s\t%s\n", name, line
     }
-  ' "${CHIEF_PATH}/templates/chief_config_template.sh" | while IFS= read -r line; do
-    local values=""
-    if [[ "$line" =~ ^#(CHIEF_CFG_[A-Za-z0-9_]+)= ]]; then
-      values="$(__chief_setting_values "${BASH_REMATCH[1]}")"
+  ' "${CHIEF_PATH}/templates/chief_config_template.sh" | while IFS=$'\t' read -r kind a b; do
+    if [[ $kind == V ]]; then
+      printf 'V\t%s\t%s\t%s\n' "$a" "$b" "$(__chief_setting_values "$a")"
+    else
+      printf 'S\t%s\n' "$a"
     fi
-    if [[ -n "$values" ]]; then printf '%-46s # %s\n' "$line" "$values"; else echo "$line"; fi
   done
 }
 
-__CHIEF_SETTINGS_LIST_START="# ---- Settings you can use (Chief refreshes this list; copy a line above it and remove the # to use it) ----"
-__CHIEF_SETTINGS_LIST_END="# ---- End of the settings list ----"
-
-# Put the current settings list at the end of a shared or personal settings file, in place of
-# the one there. A setting someone uncommented inside the old list is kept, moved above it.
-# Returns 0 when it changed the file. Usage: __chief_shared_settings_refresh <file>
+# Rewrite a shared or personal settings file to match the template, like chief.config-update
+# does for ~/.chief_config.sh, but short: the file's own header, then every setting in the
+# template's order under its section name. A setting the file sets keeps its line; the rest
+# are commented out with the template's default. A setting that isn't true/false has its
+# options in a comment above it. Anything else (if-blocks, exports, your comments) is kept, in
+# its order, at the end, so it still runs after the plain settings. Old setting names are
+# renamed. Returns 0 when it changed the file. Usage: __chief_shared_settings_refresh <file>
 function __chief_shared_settings_refresh() {
-  local file="$1" tmp list rc=1
+  local file="$1" tmp skel rc=1
   [[ -f "$file" && -w "$file" ]] || return 1
-  list="$(__chief_shared_settings_list)" || return 1
-  [[ -n "$list" ]] || return 1
-  tmp="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || return 1
-  if START="$__CHIEF_SETTINGS_LIST_START" END="$__CHIEF_SETTINGS_LIST_END" awk '
-      $0 == ENVIRON["START"] { inlist = 1; next }
-      $0 == ENVIRON["END"]   { inlist = 0; next }
-      inlist { if ($0 !~ /^[[:space:]]*(#|$)/) print; next }
-      { print }
-    ' "$file" | awk 'NF { for (; blank > 0; blank--) print ""; print; next } { blank++ }' > "$tmp" &&
-     { echo; echo "$__CHIEF_SETTINGS_LIST_START"
-       echo "# Defaults shown. What each one does: chief.config-set --list, or the comments in ~/.chief_config.sh."
-       echo "$list"; echo "$__CHIEF_SETTINGS_LIST_END"; } >> "$tmp"; then
+  skel="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || return 1
+  tmp="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || { rm -f "$skel"; return 1; }
+  if __chief_shared_settings_skeleton > "$skel" && [[ -s "$skel" ]] &&
+     RENAMES="$(__chief_get_config_renames | tr '\n' ' ')" awk -F'\t' '
+      # Shell blocks are counted on the code only: a comment ("" for none) is not a loop.
+      function code(s) { if (s ~ /^[ \t]*#/) return ""; sub(/[ \t]#.*$/, "", s); return s }
+      function opens(s,   n, t) { n = 0; s = code(s); t = " " s " "
+        n += gsub(/[;&|( \t](if|case|for|while|until)[ \t]/, "&", t)
+        if (s ~ /\{[ \t]*$/) n++
+        return n }
+      function closes(s,   n, t) { n = 0; s = code(s); t = " " s " "
+        n += gsub(/[;& \t](fi|esac|done)[; \t)]/, "&", t)
+        if (s ~ /^[ \t]*\}/) n++
+        return n }
+      function flush(   i) { for (i = 1; i <= np; i++) other[++no] = pend[i]; np = 0 }
+      FNR == NR {   # the skeleton
+        if ($1 == "V") { known[$2] = 1 }
+        sk[++nsk] = $0; next
+      }
+      FNR == 1 {
+        n = split(ENVIRON["RENAMES"], rr, " ")
+        for (i = 1; i <= n; i++) { split(rr[i], p, ":"); ren[p[1]] = p[2] }
+        inhdr = 1
+      }
+      {
+        line = $0
+        # The header: the comments at the top, up to the first setting or section name.
+        if (inhdr) {
+          if (line ~ /^[ \t]*$/ || (line ~ /^#/ && line !~ /^#[ \t]*(export[ \t]+)?CHIEF_CFG_[A-Za-z0-9_]+=/ && line !~ /^# [A-Z][A-Z0-9 &\/()-]+$/ && line !~ /^# ---- /)) {
+            hdr[++nh] = line; next
+          }
+          inhdr = 0
+        }
+        if (depth > 0 || opens(line) > 0) {
+          flush()
+          other[++no] = line
+          depth += opens(line) - closes(line); if (depth < 0) depth = 0
+          next
+        }
+        if (line ~ /^(export[ \t]+)?CHIEF_CFG_[A-Za-z0-9_]+=/) {
+          v = line; sub(/^export[ \t]+/, "", v); name = v; sub(/=.*/, "", name)
+          if (name in ren) { sub("^" name, ren[name], v); name = ren[name] }
+          if (name in known) { set[name] = v; np = 0; next }
+          flush(); other[++no] = line; next
+        }
+        # What Chief writes itself is written again: commented settings, section names,
+        # option notes, separators, and the old settings list.
+        if (line ~ /^#[ \t]*(export[ \t]+)?CHIEF_CFG_[A-Za-z0-9_]+=/) { np = 0; next }
+        if (line ~ /^# [A-Z][A-Z0-9 &\/()-]+$/ ||
+            line ~ /^#+$/ || line ~ /^# Options: / || line ~ /^# ---- / || line ~ /^# Defaults shown\. / ||
+            line ~ /^[ \t]*$/) next
+        # A comment goes with what comes next: dropped above a setting (its Options line
+        # says enough), kept above your own code.
+        if (line ~ /^[ \t]*#/) { pend[++np] = line; next }
+        flush(); other[++no] = line
+      }
+      END {
+        while (nh > 0 && hdr[nh] ~ /^[ \t]*$/) nh--
+        for (i = 1; i <= nh; i++) print hdr[i]
+        for (i = 1; i <= nsk; i++) {
+          split(sk[i], f, "\t")
+          if (f[1] == "S") { print ""; print "# " f[2]; continue }
+          if (f[4] != "") print "# Options: " f[4]
+          print ((f[2] in set) ? set[f[2]] : "#" f[3])
+        }
+        if (no > 0) {
+          print ""; print "# ---- Your own code (kept as written; it runs after the settings above) ----"
+          for (i = 1; i <= no; i++) print other[i]
+        }
+      }
+    ' "$skel" "$file" > "$tmp" && bash -n "$tmp" 2>/dev/null; then
     cmp -s "$tmp" "$file" || { cat "$tmp" > "$file" && rc=0; }
   fi
-  rm -f "$tmp"
+  rm -f "$tmp" "$skel"
   return $rc
+}
+
+# chief.config-update: bring the shared settings file (and yours, users/<you>/config.sh) in
+# line with the template too, then offer to commit and push. With dry_run=true only say which
+# would change. Files that don't exist are left alone. Usage: __chief_shared_settings_update_all <dry_run>
+function __chief_shared_settings_update_all() {
+  local dry="$1" dir user_dir f copy
+  dir="$(__chief_shared_dir 2>/dev/null)"
+  [[ -n "$dir" && -d "$dir" ]] || return 0
+  local -a files=("${dir}/.chief_shared-config.sh")
+  user_dir="$(__chief_user_dir 2>/dev/null)" && [[ -n "$user_dir" ]] && files+=("${user_dir}/config.sh")
+  for f in "${files[@]}"; do
+    [[ -f "$f" ]] || continue
+    if [[ "$dry" == true ]]; then
+      copy="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || continue
+      cp "$f" "$copy" && __chief_shared_settings_refresh "$copy" &&
+        echo -e "${CHIEF_COLOR_BLUE}Would also update${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
+      rm -f "$copy"
+    elif __chief_shared_settings_refresh "$f"; then
+      echo -e "${CHIEF_COLOR_GREEN}✓ Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
+      __chief_repo_offer_commit "$f" "config: settings in the template's order" true
+    fi
+  done
+  return 0
 }
 
 # Open a shared file (from __chief_shared_file) in the editor. Returns 0 if it changed.
@@ -1419,7 +1503,7 @@ function __chief_shared_config_edit() {
   local personal="$1" gui="$2" out file made edited=true
   out="$(__chief_shared_file .chief_shared-config.sh config.sh "$personal" config)" || return 1
   { IFS= read -r file; IFS= read -r made; } <<< "$out"
-  # Bring the settings list at the end up to date (a new file gets it as part of its starter).
+  # Settings in the template's order, unset ones commented (a new file gets them now too).
   local listed=false
   __chief_shared_settings_refresh "$file" && [[ -z "$made" ]] && listed=true
   local before=""
@@ -1434,9 +1518,9 @@ function __chief_shared_config_edit() {
     [[ -n "$before" ]] && rm -f "$before"
     [[ -n "$made" ]] && return 0
     edited=false
-    # No edits, but Chief brought the settings list up to date: that's a change to share.
+    # No edits, but Chief put the settings in the template's order: that's a change to share.
     if $listed; then
-      echo -e "${CHIEF_COLOR_BLUE}Chief updated the settings list${CHIEF_NO_COLOR} at the end of $(__chief_tilde "$file")."
+      echo -e "${CHIEF_COLOR_BLUE}Chief updated${CHIEF_NO_COLOR} $(__chief_tilde "$file"): settings in the template's order."
       edited=true
     fi
   fi
@@ -5060,7 +5144,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   local previous_value=""
   local was_commented=false
   if [[ -n "$layer" ]]; then
-    # Only a line that's in effect counts; the settings list's commented lines don't.
+    # Only a line that's in effect counts; commented lines don't.
     previous_value="$(grep "^${config_var}=" "${target_cfg}" | tail -1 | cut -d'=' -f2-)"
     [[ -n "$previous_value" ]] || previous_value="<not set>"
   elif grep -q "^${config_var}=" "${target_cfg}"; then
@@ -5145,13 +5229,12 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_BLUE}Updating configuration file...${CHIEF_NO_COLOR}"
   
   if [[ -n "$layer" ]]; then
-    # Replace the line in effect, or add one above the settings list; then refresh the list.
+    # Replace the line in effect, or add one; the refresh then puts it in the template's place.
     local tmp_l
     tmp_l="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief_config.XXXXXX")" || return 1
     if __chief_cfg_line="${config_var}=${config_value}" __chief_cfg_var="${config_var}" \
-        __chief_cfg_has="$(grep -c "^${config_var}=" "${target_cfg}")" START="$__CHIEF_SETTINGS_LIST_START" awk '
+        awk '
           $0 ~ ("^" ENVIRON["__chief_cfg_var"] "=") { if (!done) print ENVIRON["__chief_cfg_line"]; done = 1; next }
-          $0 == ENVIRON["START"] && ENVIRON["__chief_cfg_has"] == 0 && !done { print ENVIRON["__chief_cfg_line"]; print ""; done = 1 }
           { print }
           END { if (!done) print ENVIRON["__chief_cfg_line"] }
         ' "${target_cfg}" > "$tmp_l" && cat "$tmp_l" > "${target_cfg}"; then
@@ -5602,6 +5685,9 @@ ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
 - Writes settings in the template's order
+- Does the same for the shared repo's settings files (.chief_shared-config.sh and yours,
+  users/<you>/config.sh): every setting in that order, unset ones commented, then offers
+  to commit and push
 - Reloads Chief with the updated configuration
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
@@ -5656,6 +5742,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # The merge below needs associative arrays: under Bash 3.2 they fail and the rewrite would drop
   # almost every setting from the config.
   __chief_require_bash4 "$FUNCNAME" || return 1
+
+  # The shared repo's settings files follow the template too.
+  __chief_shared_settings_update_all "$dry_run"
 
   # Validate required files exist
   if [[ ! -f "$CHIEF_CONFIG" ]]; then

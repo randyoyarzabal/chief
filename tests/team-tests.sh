@@ -181,8 +181,8 @@ out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style lean; echo "
 check "config-set --shared: sets it in the shared settings, applies it, and says how to push (--yes)" \
   "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" && [[ "$out" == *"rc=0 style=lean"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
 $(cat "$SCF")"
-check "config-set --shared: the line goes above the settings list, and the list stays" \
-  "$( awk '/^# ---- Settings you can use/{exit} /^CHIEF_CFG_PROMPT_STYLE=lean$/{f=1} END{exit !f}' "$SCF" && grep -q '^#CHIEF_CFG_PROMPT_STYLE="legacy" *# legacy | rainbow | classic | lean$' "$SCF"; echo $?)" "$(cat "$SCF")"
+check "config-set --shared: the line takes the setting's place, under its Options comment" \
+  "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" | grep -qx '# Options: legacy | rainbow | classic | lean' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
 out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style classic; chief.config-set --shared -y prompt_style lean')"
 check "config-set --shared: setting it again replaces the line instead of adding one" \
   "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"
@@ -197,14 +197,14 @@ check "config-set --shared: refuses a setting that comes from each host's own co
 # --- The shared settings files list the settings they can use -------------
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 out="$(start "$HOMEA" -c 'chief.shared config' EDITOR=true)"
-check "chief.shared config: adds the settings list, defaults commented, local-only settings left out" \
-  "$( grep -q '^#CHIEF_CFG_PROMPT_STYLE="legacy" *# legacy | rainbow | classic | lean$' "$SCF" && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF"; echo $?)" "$(cat "$SCF")"
-check "chief.shared config: with no edits, says the list was updated and offers to share it" \
-  "$( [[ "$out" == *"Chief updated the settings list"* ]]; echo $?)" "$out"
+check "chief.shared config: every setting in order, unset ones commented with options above, local-only left out" \
+  "$( grep -B1 -x '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" | grep -qx '# Options: legacy | rainbow | classic | lean' && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF" && ! grep -q '^# ---- Settings you can use' "$SCF"; echo $?)" "$(cat "$SCF")"
+check "chief.shared config: with no edits, says the file was updated and offers to share it" \
+  "$( [[ "$out" == *"Chief updated"*"template's order"* ]]; echo $?)" "$out"
 printf '#!/bin/sh\nsleep 1\nsed -i.bak "s/^#CHIEF_CFG_COLORED_LS=false$/CHIEF_CFG_COLORED_LS=true/" "$1"; rm -f "$1.bak"\n' > "$WORK/uncomment-editor.sh"; chmod +x "$WORK/uncomment-editor.sh"
 out="$(start "$HOMEA" -c 'chief.shared config' EDITOR="$WORK/uncomment-editor.sh")"
-check "chief.shared config: a setting uncommented inside the list is kept, moved above it" \
-  "$( awk '/^# ---- Settings you can use/{exit} /^CHIEF_CFG_COLORED_LS=true$/{f=1} END{exit !f}' "$SCF" && grep -qx '#CHIEF_CFG_COLORED_LS=false' "$SCF"; echo $?)" "$(cat "$SCF")"
+check "chief.shared config: a setting uncommented in place is kept there" \
+  "$( grep -qx 'CHIEF_CFG_COLORED_LS=true' "$SCF" && ! grep -q '^#CHIEF_CFG_COLORED_LS=' "$SCF"; echo $?)" "$(cat "$SCF")"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
 
 # --- Unset settings get the template's defaults --------------------------
