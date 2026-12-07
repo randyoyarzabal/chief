@@ -3179,13 +3179,19 @@ function __chief_steps_cur_state() {
 }
 
 # Current terminal width (the real one, not a possibly stale $COLUMNS) into __CHIEF_STEPS_COLS.
+# stty and tput are external. With monitor mode on, macOS bash calls setpgid(child, child)
+# for them and prints "child setpgid (N to N): Operation not permitted". Those two run
+# with monitor mode off.
 function __chief_steps_width() {
-  local size cols=""
+  local size cols="" __chief_steps_monitor=false
+  [[ $- == *m* ]] && __chief_steps_monitor=true && set +m
   size="$(stty size </dev/tty 2>/dev/null)" && cols="${size##* }"
   [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols="${COLUMNS:-}"
   [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols="$(tput cols 2>/dev/null)"
   [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols=80
   __CHIEF_STEPS_COLS="$cols"
+  if $__chief_steps_monitor; then set -m || true; fi
+  return 0
 }
 
 # Cut text to at most <max> characters. Used for the line that updates in place (it must
@@ -3325,8 +3331,13 @@ function __chief_steps_fail() {
 }
 
 function __chief_steps_exec() {
-  local rc pid
+  local rc pid __chief_steps_monitor=false
   : >| "$__CHIEF_STEPS_LOG" 2>/dev/null
+  # This is the interactive shell, so monitor mode is on. Turn it off before the step is
+  # backgrounded and before this wait loop's sleep. Otherwise macOS bash prints
+  # "child setpgid (N to N): Operation not permitted" on the step. Restore it after.
+  # The step is not started with bash -m.
+  [[ $- == *m* ]] && __chief_steps_monitor=true && set +m
   [[ "$(__chief_steps_cur_state)" == running ]] || __chief_steps_start
   if $__CHIEF_STEPS_LIVE; then
     # Run external commands in their own session, without the terminal, so nothing they
@@ -3341,8 +3352,8 @@ function __chief_steps_exec() {
     local rcfile="${__CHIEF_STEPS_LOG}.rc"
     rm -f "$rcfile"
     pid="$(
-      # This subshell inherits job control. Without turning it off, macOS bash prints
-      # "child setpgid: Operation not permitted" when the command is backgrounded.
+      # The subshell can inherit monitor mode. Keep it off so the background command
+      # is not placed in its own process group.
       set +m
       { ${runner[@]+"${runner[@]}"} "$@" >>"$__CHIEF_STEPS_LOG" 2>&1 </dev/null; echo $? > "$rcfile"; } >/dev/null 2>&1 &
       echo $!
@@ -3357,6 +3368,7 @@ function __chief_steps_exec() {
   else
     "$@" >>"$__CHIEF_STEPS_LOG" 2>&1 </dev/null; rc=$?
   fi
+  if $__chief_steps_monitor; then set -m || true; fi
   return $rc
 }
 
@@ -3371,7 +3383,7 @@ function __chief_steps_exec() {
 function __chief_spin() {
   local __cs_legacy=false
   [[ "$1" == --legacy ]] && __cs_legacy=true && shift
-  local __cs_msg="$1" __cs_cmd="$2" __cs_var="${3:-}" __cs_out __cs_rc __cs_pid __cs_f=0
+  local __cs_msg="$1" __cs_cmd="$2" __cs_var="${3:-}" __cs_out __cs_rc __cs_pid __cs_f=0 __cs_monitor=false
   local -a __cs_frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   local -a __cs_classic=('|' '/' '-' '\')
   # Name-only temp: shell > creates it (noclobber-safe on macOS/Linux/WSL). mktemp alone
@@ -3382,6 +3394,9 @@ function __chief_spin() {
     __cs_out="${TMPDIR:-/tmp}/chief-spin.${RANDOM}${RANDOM}$$"
   done
   if __chief_steps_live_ok; then
+    # Same window as __chief_steps_exec: monitor mode off before the background command
+    # and the spinner's sleep, or macOS bash prints "child setpgid (N to N)".
+    [[ $- == *m* ]] && __cs_monitor=true && set +m
     __chief_steps_width
     __cs_msg="$(__chief_steps_fit "$__cs_msg" $((__CHIEF_STEPS_COLS - 6)))"
     __cs_pid="$(
@@ -3404,6 +3419,7 @@ function __chief_spin() {
     __cs_rc="$(cat "${__cs_out}.rc" 2>/dev/null)"
     rm -f "${__cs_out}.rc"
     [[ "$__cs_rc" =~ ^[0-9]+$ ]] || __cs_rc=1
+    if $__cs_monitor; then set -m || true; fi
   else
     # A subshell, as in terminal mode: an "exit" in the command must not end the caller.
     ( set +m; eval "$__cs_cmd" ) >"$__cs_out" 2>&1
