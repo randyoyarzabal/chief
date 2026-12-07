@@ -38,7 +38,16 @@ DDC_BIN_DIR="${HOME}/.local/bin"
 DDC_SRC_DIR="${HOME}/.local/src/m1ddc"
 DDC_CONFIG="${HOME}/.config/ddc/monitors.conf"
 DDC_REPO="https://github.com/waydabber/m1ddc.git"
-DDC_WINDDCUTIL_URL="https://github.com/scottaxcell/winddcutil/releases/download/v2.0.0/winddcutil.exe"
+# The m1ddc commit setup builds. Pinned so a change upstream is not built
+# unseen. To move to a newer one: export DDC_M1DDC_COMMIT=<full commit id>
+# (git ls-remote https://github.com/waydabber/m1ddc.git HEAD), then ddc.setup --build.
+DDC_M1DDC_COMMIT="${DDC_M1DDC_COMMIT:-13d3c78010cf0d6e04cbfd5875cf55c2eaa2d5c7}"
+# How long, in seconds, one scan of the WSL monitors is reused.
+DDC_WINDDCUTIL_CACHE_SECS="${DDC_WINDDCUTIL_CACHE_SECS:-10}"
+# winddcutil.exe v2.0.0 and its sha256. Setup refuses a download with another hash.
+# To use another release, set both: DDC_WINDDCUTIL_URL and DDC_WINDDCUTIL_SHA256.
+DDC_WINDDCUTIL_URL="${DDC_WINDDCUTIL_URL:-https://github.com/scottaxcell/winddcutil/releases/download/v2.0.0/winddcutil.exe}"
+DDC_WINDDCUTIL_SHA256="${DDC_WINDDCUTIL_SHA256:-a996f32846ebd71ad1c9fedeb934995fa237ca35c09671914b46dc252179d1ef}"
 
 # Plain VCP input codes (what m1ddc documents). Some Dells read them back with
 # both bytes set (USB-C 27 comes back as 6939). setup records which form each
@@ -93,29 +102,6 @@ __ddc_use_backend() {
       return 1
       ;;
   esac
-}
-
-__ddc_is_ssh() {
-  [[ -n ${SSH_CONNECTION:-} || -n ${SSH_CLIENT:-} || -n ${SSH_TTY:-} ]]
-}
-
-__ddc_state_dir() { dirname "$DDC_CONFIG"; }
-__ddc_allow_ssh_file() { printf '%s\n' "$(__ddc_state_dir)/allow-ssh"; }
-
-# Local sessions pass. An SSH session passes with --here, or after ddc.setup --here.
-__ddc_session_ok() {
-  local here="${1:-false}"
-  __ddc_is_ssh || return 0
-  [[ $here == true ]] && return 0
-  [[ -f $(__ddc_allow_ssh_file) ]] && return 0
-  __ddc_err "This is an SSH session. ddc talks to the monitors plugged into this host, not the computer you are sitting at. Switching an input from here can leave that screen on another computer, with no way to switch it back from this session. To control the monitors on this host, run the same command with --here. ddc.setup --here remembers that choice on this host."
-  return 1
-}
-
-__ddc_remember_ssh() {
-  __ddc_is_ssh || return 0
-  mkdir -p "$(__ddc_state_dir)"
-  printf '%s\n' "This host's monitors may be controlled from an SSH session. Delete this file to stop that." >| "$(__ddc_allow_ssh_file)"
 }
 
 __ddc_bin() {
@@ -348,10 +334,39 @@ __ddc_winddcutil_works() {
 __ddc_winddcutil_hint() {
   printf '%s\n' "Setup could not download winddcutil.exe from ${DDC_WINDDCUTIL_URL}"
   printf '%s\n' "Save that file as %USERPROFILE%\\AppData\\Local\\ddc\\winddcutil.exe and run ddc.setup again."
+  printf '%s\n' "Its sha256 should be ${DDC_WINDDCUTIL_SHA256}"
+}
+
+# One scan costs detect plus capabilities per monitor, and each get or set needs the
+# id, so the rows are reused for DDC_WINDDCUTIL_CACHE_SECS. __ddc_ready rescans at
+# the start of every command, so a monitor that went away or moved is seen by the
+# next command. Only a scan that found monitors is kept.
+__ddc_now() { date +%s; }
+
+__ddc_winddcutil_cache_refresh() {
+  local rows
+  __DDC_WROWS=""
+  __DDC_WROWS_AT=""
+  rows="$(__ddc_winddcutil_scan)" || return 0
+  [[ -n $rows ]] || return 0
+  __DDC_WROWS="$rows"
+  __DDC_WROWS_AT="$(__ddc_now)"
 }
 
 # index, match key, model. The key is the model. Two of the same model get model#index.
 __ddc_winddcutil_rows() {
+  local now
+  if [[ -n ${__DDC_WROWS_AT:-} && -n ${__DDC_WROWS:-} ]]; then
+    now="$(__ddc_now)"
+    if (( now >= __DDC_WROWS_AT && now - __DDC_WROWS_AT <= DDC_WINDDCUTIL_CACHE_SECS )); then
+      printf '%s\n' "$__DDC_WROWS"
+      return 0
+    fi
+  fi
+  __ddc_winddcutil_scan
+}
+
+__ddc_winddcutil_scan() {
   local bin id desc caps model pair
   local -a pairs=()
   declare -A count=()
@@ -532,8 +547,21 @@ __ddc_tool_works() {
   esac
 }
 
+# sha256 of a file: sha256sum (Linux, WSL), else shasum -a 256.
+__ddc_sha256() {
+  local out
+  if command -v sha256sum >/dev/null 2>&1; then
+    out="$(sha256sum "$1")" || return 1
+  elif command -v shasum >/dev/null 2>&1; then
+    out="$(shasum -a 256 "$1")" || return 1
+  else
+    return 1
+  fi
+  printf '%s\n' "${out%% *}" | tr '[:upper:]' '[:lower:]'
+}
+
 __ddc_install_winddcutil() {
-  local dest tmp sig
+  local dest tmp sig sum want
   dest="$(__ddc_winddcutil_dest)" || {
     echo "Could not find the Windows user profile to store winddcutil.exe." >&2
     __ddc_winddcutil_hint >&2
@@ -557,6 +585,25 @@ __ddc_install_winddcutil() {
     rm -f "$tmp"
     echo "The download was not a Windows program." >&2
     __ddc_winddcutil_hint >&2
+    return 1
+  fi
+  want="$(printf '%s' "${DDC_WINDDCUTIL_SHA256:-}" | tr '[:upper:]' '[:lower:]')"
+  if [[ ! $want =~ ^[0-9a-f]{64}$ ]]; then
+    rm -f "$tmp"
+    echo "DDC_WINDDCUTIL_SHA256 must be a 64-character sha256, not '${DDC_WINDDCUTIL_SHA256:-}'." >&2
+    return 1
+  fi
+  if ! sum="$(__ddc_sha256 "$tmp")"; then
+    rm -f "$tmp"
+    echo "Could not check the download: neither sha256sum nor shasum is installed." >&2
+    return 1
+  fi
+  if [[ $sum != "$want" ]]; then
+    rm -f "$tmp"
+    echo "The download from ${DDC_WINDDCUTIL_URL} does not match the expected sha256, so it was deleted and not installed." >&2
+    echo "  expected ${want}" >&2
+    echo "  got      ${sum}" >&2
+    echo "If you meant to use another release, set DDC_WINDDCUTIL_URL and DDC_WINDDCUTIL_SHA256 together." >&2
     return 1
   fi
   if ! cp -f "$tmp" "$dest"; then
@@ -602,6 +649,35 @@ __ddc_wire_code() {
   fi
 }
 
+# Shallow checkout of DDC_REPO at DDC_M1DDC_COMMIT in DDC_SRC_DIR. Nothing to do
+# when it is already there.
+__ddc_checkout() {
+  local commit="$DDC_M1DDC_COMMIT" have
+  if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then
+    echo "DDC_M1DDC_COMMIT must be a full 40-character commit id, not '${commit}'." >&2
+    return 1
+  fi
+  if [[ -d $DDC_SRC_DIR/.git ]]; then
+    have="$(git -C "$DDC_SRC_DIR" rev-parse HEAD 2>/dev/null)" || have=""
+    [[ $have == "$commit" ]] && return 0
+  else
+    git init -q "$DDC_SRC_DIR" || return 1
+  fi
+  git -C "$DDC_SRC_DIR" fetch -q --depth 1 "$DDC_REPO" "$commit" || return 1
+  git -C "$DDC_SRC_DIR" checkout -q --detach FETCH_HEAD || return 1
+  [[ "$(git -C "$DDC_SRC_DIR" rev-parse HEAD)" == "$commit" ]]
+}
+
+# False when setup's own m1ddc checkout is on another commit than the pin.
+# An m1ddc you installed yourself (on PATH, no checkout here) counts as current.
+__ddc_src_current() {
+  local have
+  [[ ${DDC_BACKEND:-} == m1ddc ]] || return 0
+  [[ -d $DDC_SRC_DIR/.git ]] || return 0
+  have="$(git -C "$DDC_SRC_DIR" rev-parse HEAD 2>/dev/null)" || return 1
+  [[ $have == "$DDC_M1DDC_COMMIT" ]]
+}
+
 __ddc_install_m1ddc() {
   if ! command -v git >/dev/null 2>&1; then
     echo "git is not installed." >&2
@@ -613,9 +689,7 @@ __ddc_install_m1ddc() {
     return 1
   fi
   mkdir -p "$DDC_BIN_DIR" "$(dirname "$DDC_SRC_DIR")"
-  if [[ ! -d $DDC_SRC_DIR/.git ]]; then
-    git clone --depth 1 "$DDC_REPO" "$DDC_SRC_DIR" || return 1
-  fi
+  __ddc_checkout || return 1
   make -C "$DDC_SRC_DIR" || return 1
   cp "$DDC_SRC_DIR/m1ddc" "$DDC_BIN_DIR/m1ddc" || return 1
   chmod +x "$DDC_BIN_DIR/m1ddc"
@@ -859,7 +933,7 @@ __ddc_number_monitors() {
     __ddc_apply_tokens "$@"
     return $?
   fi
-  if [[ ! -r /dev/tty ]]; then
+  if ! { : >/dev/tty; } 2>/dev/null; then
     __DDC_REASON="No numbers given, and this is not a terminal. Pass them: ddc.setup 1=SERIAL 2=SERIAL"
     __ddc_print_found
     return 1
@@ -918,6 +992,9 @@ __ddc_ready() {
     __ddc_err "No monitors numbered on this machine yet. Run ddc.setup"
     return 1
   fi
+  if [[ $DDC_BACKEND == winddcutil ]]; then
+    __ddc_winddcutil_cache_refresh
+  fi
 }
 
 __ddc_show() {
@@ -963,6 +1040,7 @@ List the ddc commands, or show one command.
 Turn it on with chief.plugin enable contrib.ddc, then run ddc.setup.
 ddc.help setup prints the same text as ddc.setup -?.
 The lists below name the monitor you need and the tool setup installs.
+Runs on Apple Silicon Macs and on WSL. Not on an Intel Mac, and not on native Linux yet.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   command         setup, status, input, or sync. Omit it to list every command.
@@ -1030,7 +1108,7 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   reset           Same as --reset
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  --build         Clone and build m1ddc again even when it is already installed
+  --build         Build m1ddc again even when it is already installed. Uses the pinned commit (DDC_M1DDC_COMMIT); downloads it only when the checkout is on another commit
   --reset         Delete the saved monitor numbers. Warns first and requires yes. The installed tool stays
   -?, --help      Show this help
 
@@ -1072,6 +1150,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if ! __ddc_use_backend; then
     return 1
   fi
+  # Setup always looks at the monitors connected now.
+  __DDC_WROWS=""
+  __DDC_WROWS_AT=""
 
   local steps=false
   declare -F __chief_steps_begin >/dev/null 2>&1 && steps=true
@@ -1085,7 +1166,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     printf '%s\n' "Setting up ddc"
   fi
 
-  if ! $build && __ddc_tool_works; then
+  if ! $build && __ddc_tool_works && __ddc_src_current; then
     if $steps; then
       __chief_steps_skip "already installed"
     else
@@ -1162,7 +1243,7 @@ function ddc.input() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [-l|--list|status] [<n> [input]]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-With no arguments, list each monitor and the inputs it accepts. -l, --list, and status do the same. With a number, show that monitor's current input. With a number and an input, switch it. This computer can change a monitor only while that monitor is showing it. A known model lists its ports. Any other model lists the names this plugin can send.
+With no arguments, list each monitor and the inputs it accepts. -l, --list, and status do the same. With a number, show that monitor's current input. With a number and an input, switch it. This computer can change a monitor only while that monitor is showing it. Every monitor lists the same names this plugin can send. The monitor may not have every port.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   n               Monitor number from ddc.status

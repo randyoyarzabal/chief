@@ -107,7 +107,7 @@ make_scratch() {
 # Run __chief_release_bump inside the scratch copy. Never touches the real checkout.
 run_bump() {
     local copy="$1"; shift
-    CHIEF_PATH="$copy" CHIEF_CONFIG="$copy/config.sh" bash -c '
+    CHIEF_PATH="$copy" CHIEF_CONFIG="$copy/config.sh" "$BASH" -c '
         source "$CHIEF_PATH/VERSION"
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         source "$CHIEF_PATH/libs/dev/plugins/release_chief-plugin.sh"
@@ -222,6 +222,38 @@ test_release_idempotent() {
     echo ""
 }
 
+assert_true() { # <label> <command...>
+    local label="$1"; shift
+    TOTAL_TESTS+=1
+    if "$@"; then log_success "$label"; else log_error "$label"; fi
+}
+
+test_backup() {
+    log_info "release --backup: restore on failure, cleanup keeps only the bump files' own backups"
+    local copy; copy="$(make_scratch v9.8.0-dev)"
+    local before; before="$(cat "$copy/VERSION" "$copy/README.md")"
+    # docs/index.md is bumped after VERSION and README.md. A directory where sed -i wants its
+    # temporary file makes that sed fail, so the bump stops part-way through.
+    mkdir -p "$copy/docs/index.md.tmp1/block"
+    run_bump "$copy" release --skip-tests --backup
+    local rc=$?
+    assert_true "failed bump returns non-zero" [ "$rc" -ne 0 ]
+    assert_true "files changed before the failure are put back" [ "$(cat "$copy/VERSION" "$copy/README.md")" == "$before" ]
+    assert_contains "$TEMP_DIR/bump.log" "VERSION: restored from backup" "restore is reported"
+    assert_true "no backups left behind after restoring" [ -z "$(ls "$copy"/VERSION.backup.* "$copy"/README.md.backup.* 2>/dev/null)" ]
+
+    copy="$(make_scratch v9.8.0-dev)"
+    local n
+    for n in 1 2 3 4 5; do echo "old $n" > "$copy/VERSION.backup.100000000$n"; done
+    echo keep > "$copy/docs/unrelated.backup.1"
+    run_bump "$copy" release --skip-tests --backup
+    assert_true "bump with --backup succeeds" [ $? -eq 0 ]
+    assert_true "keeps the 3 most recent backups of a file" [ "$(ls "$copy"/VERSION.backup.* | wc -l | tr -d ' ')" -eq 3 ]
+    assert_true "the oldest backups are the ones removed" [ ! -e "$copy/VERSION.backup.1000000001" ] && [ -e "$copy/VERSION.backup.1000000005" ]
+    assert_file_exists "$copy/docs/unrelated.backup.1" "other *.backup.* files are left alone"
+    echo ""
+}
+
 main() {
     echo -e "${CYAN}========================================${NC}"
     echo -e "${CYAN}        VERSION BUMP TESTS${NC}"
@@ -232,6 +264,7 @@ main() {
     test_release_bump
     test_next_dev_bump
     test_release_idempotent
+    test_backup
 
     echo -e "${CYAN}========================================${NC}"
     echo -e "${CYAN}       VERSION BUMP SUMMARY${NC}"

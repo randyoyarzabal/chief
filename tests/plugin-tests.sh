@@ -9,7 +9,7 @@
 # USER PLUGINS: Intentionally excluded from testing - users manage their own
 ########################################################################
 
-set -e
+# No set -e: a failing check is counted and reported, and the run goes on to the next one.
 
 # Colors for output
 RED='\033[0;31m'
@@ -283,7 +283,7 @@ EOF
     chmod +x "$test_script"
     
     # Run the test
-    if output=$(bash "$test_script" "$plugin_file" "$plugin_name" 2>&1); then
+    if output=$("$BASH" "$test_script" "$plugin_file" "$plugin_name" 2>&1); then
         log_success "Load/unload OK: $plugin_name"
         if [[ ${CHIEF_TEST_VERBOSE:-0} -eq 1 && -n "$output" ]]; then
             echo "  $output"
@@ -395,8 +395,9 @@ test_missing_link_plugin() {
 }
 
 # Extra plugin paths load like user plugins. An empty setting changes nothing.
-# A missing path and a dangling symlink are skipped. A symlink that resolves
-# still loads and is deprecated. link/unlink are idempotent.
+# A missing path and a dangling symlink are skipped. A symlink in the plugins directory is
+# not loaded: Chief says so once per shell and names the chief.plugin link command.
+# link/unlink are idempotent.
 test_extra_plugin_paths() {
     if (( BASH_VERSINFO[0] < 4 )); then
         log_warning "Extra-path plugin tests skipped (Bash ${BASH_VERSION} < 4; Chief needs 4+)"
@@ -421,6 +422,10 @@ EOF
     printf 'function zzok.hello() { echo hi; }\n' > "$plugins/zzok_chief-plugin.sh"
     printf 'function zzlink.ping() { echo linked; }\n' > "$real/zzlink_chief-plugin.sh"
     ln -s "$real" "$plugins/zzlink"
+    local realflat="$root/realflat/zzfl_chief-plugin.sh"
+    mkdir -p "$root/realflat"
+    printf 'function zzfl.ping() { echo flat-linked; }\n' > "$realflat"
+    ln -s "$realflat" "$plugins/zzfl_chief-plugin.sh"
     ln -sf ../not-here/zzgone_chief-plugin.sh "$plugins/zzgone_chief-plugin.sh"
 
     _cfg() {
@@ -545,12 +550,42 @@ EOF
 
     TOTAL_TESTS=$((TOTAL_TESTS + 1))
     cfg="$(_cfg "$plugins" "" "")"
-    out="$(_run -ic "$cfg" 'zzlink.ping; chief.plugin status; chief.reload >/dev/null')"
-    n="$(grep -c "will be removed in v3.5.0" <<<"$out" || true)"
-    if grep -q "linked" <<<"$out" && grep -q "deprecated symlink" <<<"$out" && [[ "$n" -eq 1 ]]; then
-        log_success "Symlinked package loads, status marks it deprecated, and the notice is once per shell"
+    out="$(_run -ic "$cfg" 'echo "ZZLINK=[$(type -t zzlink.ping)]"; chief.plugin status; chief.reload >/dev/null')"
+    n="$(grep -c "plugin 'zzlink' is a symlink in the plugins directory, so it was not loaded" <<<"$out" || true)"
+    if grep -q '^ZZLINK=\[\]$' <<<"$out" && grep -q "zzlink  *not loaded (symlink; use chief.plugin link" <<<"$out" && [[ "$n" -eq 1 ]] \
+       && ! grep -q "v3.5.0" <<<"$out" && ! grep -q "deprecated symlink" <<<"$out"; then
+        log_success "Symlinked package is not loaded, status says so, and the warning is once per shell"
     else
-        log_error "Symlinked package: expected one deprecation notice; got (count=$n): $out"
+        log_error "Symlinked package: expected not loaded and one warning; got (count=$n): $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" 'echo "ZZFL=[$(type -t zzfl.ping)]"; chief.plugin status')"
+    if grep -q '^ZZFL=\[\]$' <<<"$out" && grep -q "zzfl  *not loaded (symlink; use chief.plugin link [^)]*/realflat/zzfl_chief-plugin.sh)" <<<"$out"; then
+        log_success "Symlinked flat plugin file is not loaded; the suggestion names the target file"
+    else
+        log_error "Symlinked flat plugin file: expected not loaded and the target named; got: $out"
+    fi
+
+    # chief.plugin <name> <script> no longer makes a symlink; it points at chief.plugin link.
+    local src="$root/src"
+    mkdir -p "$src"
+    printf 'function zzx.ping() { :; }\n' > "$src/zzx_chief-plugin.sh"
+    printf 'function zzx.ping() { :; }\n' > "$src/other.sh"
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" "chief.plugin zzx '$src/zzx_chief-plugin.sh'; echo \"rc=\$?\"")"
+    if grep -q '^rc=1$' <<<"$out" && grep -qF "chief.plugin link $src/zzx_chief-plugin.sh" <<<"$out" \
+       && [[ ! -e "$plugins/zzx_chief-plugin.sh" && ! -L "$plugins/zzx_chief-plugin.sh" && ! -e "$plugins/zzx" && ! -L "$plugins/zzx" ]]; then
+        log_success "chief.plugin <name> <file> refuses, suggests chief.plugin link <file>, makes no symlink"
+    else
+        log_error "chief.plugin <name> <file> should refuse and suggest link; got: $out"
+    fi
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" "chief.plugin zzx '$src/other.sh'; echo \"rc=\$?\"")"
+    if grep -q '^rc=1$' <<<"$out" && grep -qF "zzx_chief-plugin.sh" <<<"$out" && [[ ! -e "$plugins/zzx_chief-plugin.sh" && ! -L "$plugins/zzx_chief-plugin.sh" ]]; then
+        log_success "chief.plugin <name> <other file> refuses and says to name it <name>_chief-plugin.sh"
+    else
+        log_error "chief.plugin <name> <other file> should refuse and name the file; got: $out"
     fi
 
     TOTAL_TESTS=$((TOTAL_TESTS + 1))
@@ -709,7 +744,7 @@ main() {
     # A plugin symlink with a missing target warns but never blocks loading
     test_missing_link_plugin
 
-    # Extra paths, link/unlink, and symlink deprecation
+    # Extra paths, link/unlink, and symlinks in the plugins directory (not loaded)
     test_extra_plugin_paths
 
     echo ""

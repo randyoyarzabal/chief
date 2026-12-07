@@ -487,15 +487,9 @@ chief.plugin unlink chiefbb
 
 A missing path, or a path that is not a package and not a `<name>_chief-plugin.sh` file, is skipped. Chief prints one short warning per shell, and loading continues.
 
-#### Symlink mode: `chief.plugin <name> <existing-file>` (deprecated, removed in v3.5.0)
+#### Symlinks in the plugins directory
 
-A symlink in the plugins directory still loads. Chief prints one deprecation notice per shell and suggests `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file. Prefer `link` for a plugin that lives in another checkout. A link whose target is missing on this host is skipped, with no error. `chief.plugin status` marks a symlink deprecated and a dangling one skipped.
-
-```bash
-chief.plugin mytools /path/to/your/shared_script.sh
-```
-
-Chief creates `mytools_chief-plugin.sh` in the plugins directory as a symlink to that file. When the script is under the same directory tree, the link target is relative. An absolute target is host-specific. Those links will be removed in v3.5.0.
+A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error. `chief.plugin <name> <existing-file>` no longer creates a symlink; it points at `chief.plugin link`.
 
 Use `chief.plugin -?` for full help, including enable/disable and editor options.
 

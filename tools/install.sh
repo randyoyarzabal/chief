@@ -15,22 +15,63 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 ########################################################################
 
-# Try to source centralized constants file, fall back to local constants
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSION_FILE="${SCRIPT_DIR}/../VERSION"
+# Read one NAME="value" constant from a Chief VERSION file without running the file.
+# Prints the value; returns 1 if the file or the name isn't there.
+__chief_install_read_const() {
+  local file="$1" name="$2" line value
+  [[ -f "$file" ]] || return 1
+  line="$(grep -m1 -E "^[[:space:]]*(export[[:space:]]+)?${name}=" "$file" 2>/dev/null)" || return 1
+  value="${line#*=}"
+  if [[ "$value" == \"* ]]; then
+    value="${value#\"}"; value="${value%%\"*}"
+  elif [[ "$value" == \'* ]]; then
+    value="${value#\'}"; value="${value%%\'*}"
+  else
+    value="${value%%[[:space:]#]*}"
+  fi
+  printf '%s' "$value"
+}
 
-if [[ -f "$VERSION_FILE" ]]; then
-  source "$VERSION_FILE"
-else
-  # Fallback constants if VERSION file doesn't exist (e.g., standalone install script)
-  export CHIEF_GIT_REPO="https://github.com/randyoyarzabal/chief.git"
-  export CHIEF_INSTALL_GIT_BRANCH="main"
+# Values from the environment (CHIEF_PATH, CHIEF_CONFIG, CHIEF_INSTALL_GIT_BRANCH) are the
+# defaults; --path, --config and --branch still override them. Capture them before the
+# VERSION file is read.
+__chief_env_branch="${CHIEF_INSTALL_GIT_BRANCH:-}"
+
+# Built-in defaults, then the constants from the VERSION file beside this script when it runs
+# from a Chief checkout or release. Under bash -c "$(curl ...)" there is no script file, so
+# nothing is read from the current directory.
+CHIEF_GIT_REPO="https://github.com/randyoyarzabal/chief.git"
+CHIEF_INSTALL_GIT_BRANCH="main"
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
+if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/../VERSION" && -f "${SCRIPT_DIR}/../chief.sh" ]]; then
+  VERSION_FILE="${SCRIPT_DIR}/../VERSION"
+  __v="$(__chief_install_read_const "$VERSION_FILE" CHIEF_GIT_REPO)" && [[ -n "$__v" ]] && CHIEF_GIT_REPO="$__v"
+  __v="$(__chief_install_read_const "$VERSION_FILE" CHIEF_INSTALL_GIT_BRANCH)" && [[ -n "$__v" ]] && CHIEF_INSTALL_GIT_BRANCH="$__v"
+  unset __v
+fi
+[[ -n "$__chief_env_branch" ]] && CHIEF_INSTALL_GIT_BRANCH="$__chief_env_branch"
+unset __chief_env_branch
+export CHIEF_GIT_REPO CHIEF_INSTALL_GIT_BRANCH
+
+# An option that takes a value must have one: stop with an error instead of looping forever.
+__chief_install_need_value() {
+  if [[ "$2" -lt 2 || -z "$3" || "$3" == -* ]]; then
+    echo "ERROR: $1 needs a value" >&2
+    echo "Use --help for usage information" >&2
+    exit 1
+  fi
+}
 
 # Default settings
 CHIEF_BASH_PROFILE="$HOME/.bash_profile"
-CHIEF_CONFIG="$HOME/.chief_config.sh"
-CHIEF_PATH="$HOME/.chief"
+CHIEF_CONFIG="${CHIEF_CONFIG:-$HOME/.chief_config.sh}"
+# Remember when the install folder came from the environment, so prompts can say so.
+CHIEF_PATH_FROM_ENV=false
+[[ -n "${CHIEF_PATH:-}" ]] && CHIEF_PATH_FROM_ENV=true
+CHIEF_PATH="${CHIEF_PATH:-$HOME/.chief}"
 LOCAL_INSTALL=false
 BRANCH_SPECIFIED=false
 # Shared plugins repo to adopt (--repo): plugins, shared/personal settings, profile and secrets.
@@ -48,35 +89,44 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --branch)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       CHIEF_INSTALL_GIT_BRANCH="$2"
       BRANCH_SPECIFIED=true
       shift 2
       ;;
     --path)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       CHIEF_PATH="$2"
+      CHIEF_PATH_FROM_ENV=false
       shift 2
       ;;
     --config)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       CHIEF_CONFIG="$2"
       shift 2
       ;;
     --repo)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       REPO_URL="$2"
       shift 2
       ;;
     --repo-path)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       REPO_PATH="$2"
       shift 2
       ;;
     --repo-branch)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       REPO_BRANCH="$2"
       shift 2
       ;;
     --repo-dir)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       REPO_DIR="$2"
       shift 2
       ;;
     --user)
+      __chief_install_need_value "$1" "$#" "${2:-}"
       CHIEF_USER_NAME="$2"
       shift 2
       ;;
@@ -88,10 +138,10 @@ while [[ $# -gt 0 ]]; do
       echo "Options:"
       echo "  --local           Install from local directory (for disconnected"
       echo "                    environments without git connectivity)"
-      echo "  --branch BRANCH   Git branch to install from (default: main)"
+      echo "  --branch BRANCH   Git branch to install from (default: \$CHIEF_INSTALL_GIT_BRANCH, else main)"
       echo "                    Note: Ignored when using --local"
-      echo "  --path PATH       Installation directory (default: ~/.chief)"
-      echo "  --config CONFIG   Configuration file path (default: ~/.chief_config.sh)"
+      echo "  --path PATH       Installation directory (default: \$CHIEF_PATH, else ~/.chief)"
+      echo "  --config CONFIG   Configuration file path (default: \$CHIEF_CONFIG, else ~/.chief_config.sh)"
       echo ""
       echo "Adopt a shared plugins repo (onboard a new host in one step):"
       echo "  --repo URL        Git URL of your shared plugins repo (plugins, shared settings,"
@@ -210,15 +260,47 @@ confirm() {
   [[ $REPLY =~ ^[Yy]$ ]]
 }
 
+# Before deleting an existing install folder: if it is (part of) a git checkout with work that
+# would be lost (uncommitted changes, commits not on any remote, stashes), say so and require
+# the full path to be typed. Anything else stops the install with nothing changed.
+guard_checkout_removal() {
+  local dir="$1" reasons=() top real n
+  command -v git >/dev/null 2>&1 || return 0
+  git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  real="$(cd "$dir" && pwd -P)"
+  top="$(cd "$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)"
+  n="$(git -C "$dir" status --porcelain -- . 2>/dev/null | wc -l | tr -d ' ')"
+  [[ "$n" -gt 0 ]] && reasons+=("$n uncommitted change(s)")
+  if [[ -n "$top" && "$top" == "$real" ]]; then
+    n="$(git -C "$dir" log --branches --not --remotes --oneline 2>/dev/null | wc -l | tr -d ' ')"
+    [[ "$n" -gt 0 ]] && reasons+=("$n commit(s) not pushed to any remote")
+    n="$(git -C "$dir" stash list 2>/dev/null | wc -l | tr -d ' ')"
+    [[ "$n" -gt 0 ]] && reasons+=("$n stash(es)")
+  fi
+  (( ${#reasons[@]} == 0 )) && return 0
+  echo -e "${RED}WARNING: $dir is a git checkout with work that would be lost:${NC}"
+  local r
+  for r in "${reasons[@]}"; do echo -e "${RED}  - $r${NC}"; done
+  echo -e "${YELLOW}Deleting it cannot be undone. To go ahead anyway, type the full path: $dir${NC}"
+  local answer=""
+  read -r -p "Path to delete (anything else cancels): " answer || answer=""
+  if [[ "$answer" != "$dir" ]]; then
+    echo -e "${YELLOW}Installation aborted. Nothing was changed.${NC}"
+    exit 1
+  fi
+}
+
 print_banner() {
   # Read version and website from installed Chief VERSION file
   local version="Unknown"
   local website="https://chief.randyo.dev"  # Default fallback
   
-  if [[ -f "$CHIEF_PATH/VERSION" ]]; then
-    source "$CHIEF_PATH/VERSION"
-    version="$CHIEF_VERSION"
-    website="$CHIEF_WEBSITE"
+  local value
+  if value="$(__chief_install_read_const "$CHIEF_PATH/VERSION" CHIEF_VERSION)" && [[ -n "$value" ]]; then
+    version="$value"
+  fi
+  if value="$(__chief_install_read_const "$CHIEF_PATH/VERSION" CHIEF_WEBSITE)" && [[ -n "$value" ]]; then
+    website="$value"
   fi
   
   echo -e "${YELLOW}        __    _      ____${NC}"
@@ -248,7 +330,11 @@ install_chief() {
     fi
   fi
   echo -e "${BLUE}Installing Chief...${NC}"
-  echo -e "${CYAN}  Directory: ${NC}$CHIEF_PATH"
+  if $CHIEF_PATH_FROM_ENV; then
+    echo -e "${CYAN}  Directory: ${NC}$CHIEF_PATH ${YELLOW}(from CHIEF_PATH in your environment; --path picks another)${NC}"
+  else
+    echo -e "${CYAN}  Directory: ${NC}$CHIEF_PATH"
+  fi
   echo -e "${CYAN}  Config:    ${NC}$CHIEF_CONFIG"
   if ! $LOCAL_INSTALL; then
     echo -e "${CYAN}  Branch:    ${NC}$CHIEF_INSTALL_GIT_BRANCH"
@@ -260,19 +346,29 @@ install_chief() {
   # Check if already installed
   if [[ -d "$CHIEF_PATH" ]]; then
     existing_installation=true
+    local from_env=""
+    $CHIEF_PATH_FROM_ENV && from_env=" (this folder comes from CHIEF_PATH in your environment; use --path to pick another)"
+    # Someone else's folder (a shared install on a managed host): never replace it.
+    if [[ ! -O "$CHIEF_PATH" ]] || [[ ! -w "$CHIEF_PATH" ]]; then
+      echo -e "${RED}ERROR: $CHIEF_PATH belongs to another user or isn't writable${from_env}. Nothing was changed.${NC}"
+      echo -e "${CYAN}To install your own copy, add: --path ~/.chief${NC}"
+      exit 1
+    fi
     if $LOCAL_INSTALL; then
-      echo -e "${YELLOW}INFO: Chief is already installed at $CHIEF_PATH${NC}"
+      echo -e "${YELLOW}INFO: Chief is already installed at $CHIEF_PATH${from_env}${NC}"
       if ! confirm "Update existing installation with local files?"; then
         echo -e "${YELLOW}Update aborted${NC}"
         exit 1
       fi
+      guard_checkout_removal "$CHIEF_PATH"
       echo -e "${CYAN}Updating existing installation...${NC}"
     else
-      echo -e "${YELLOW}WARNING: Chief is already installed at $CHIEF_PATH${NC}"
+      echo -e "${YELLOW}WARNING: Chief is already installed at $CHIEF_PATH${from_env}${NC}"
       if ! confirm "Remove existing installation and reinstall?"; then
         echo -e "${YELLOW}Installation aborted${NC}"
         exit 1
       fi
+      guard_checkout_removal "$CHIEF_PATH"
       echo -e "${CYAN}Removing existing installation...${NC}"
     fi
     
@@ -454,6 +550,10 @@ setup_config() {
   local added_lines=0
   for line in "${CONFIG_LINES[@]}"; do
     if ! grep -qxF "$line" "$CHIEF_BASH_PROFILE" 2>/dev/null; then
+      # A profile whose last line has no newline would have our line glued onto it.
+      if [[ -s "$CHIEF_BASH_PROFILE" && -n "$(tail -c 1 "$CHIEF_BASH_PROFILE")" ]]; then
+        printf '\n' >> "$CHIEF_BASH_PROFILE"
+      fi
       if echo "$line" >> "$CHIEF_BASH_PROFILE"; then
         echo -e "${CYAN}  Added: ${YELLOW}$line${NC}"
         ((added_lines++))

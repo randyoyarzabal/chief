@@ -16,6 +16,13 @@
 #   - re-running after success, and resuming after a failed step
 #   - the retarget hint in chief.release_status: its printed commands, run as-is, work
 #   - a review-required main: stops with a hint, then merges with --admin
+#   - resuming a run that stopped between starting the next -dev version and committing it
+#   - release and next-dev commits hold only the bump's files; stray changes stop them
+#   - the merge is pinned to the tested commit (a push to dev during CI is not released)
+#   - no CI checks reported is not a pass (--no-ci skips CI explicitly)
+#   - the tag goes on the release merge even after main moved on; missing notes on main stop
+#     the GitHub release; an unprepared cycle whose version is already tagged is refused
+#   - release-notes tidying (comments, empty sections, code fences)
 #   - the step-progress helper's plain output
 ########################################################################
 
@@ -49,6 +56,7 @@ check() { # <label> <command...>
 }
 
 contains()     { grep -qF -- "$2" "$1"; }
+is()           { eval "[[ $1 ]]"; }   # check "label" is '<[[ ]] expression>'; sees the caller's locals
 not_contains() { ! grep -qF -- "$2" "$1"; }
 
 # Isolated git config: no signing, fixed identity, nothing from the user's ~/.gitconfig.
@@ -103,20 +111,38 @@ case "$1 $2" in
   "auth status") exit 0 ;;
   "pr list")   [[ -f "$S/pr_open" ]] && echo "1 https://github.com/test/chief/pull/1"; exit 0 ;;
   "pr create") touch "$S/pr_open"; echo "https://github.com/test/chief/pull/1"; exit 0 ;;
-  "pr checks") printf 'test\tpass\t1m\thttps://example.com/run/1\n'; exit 0 ;;
+  "pr checks")
+    # push_dev_during_ci: someone pushes to dev while CI runs (once).
+    if [[ -f "$S/push_dev_during_ci" ]]; then
+      rm -f "$S/push_dev_during_ci"; tmp="$S/push-clone"; rm -rf "$tmp"
+      git clone -q -b dev "$GH_STUB_REMOTE" "$tmp" && echo "late change" > "$tmp/late-change.txt" &&
+        git -C "$tmp" add late-change.txt && git -C "$tmp" commit -q -m "Late change" && git -C "$tmp" push -q origin dev
+    fi
+    if [[ -f "$S/no_checks" ]]; then echo "no checks reported on the 'dev' branch" >&2; exit 1; fi
+    printf 'test\tpass\t1m\thttps://example.com/run/1\n'; exit 0 ;;
   "pr view")   if [[ -f "$S/require_review" ]]; then echo REVIEW_REQUIRED; else echo APPROVED; fi; exit 0 ;;
   "pr merge")
     if [[ -f "$S/fail_merge_once" ]]; then rm -f "$S/fail_merge_once"; echo "merge blocked (stub)" >&2; exit 1; fi
     if [[ -f "$S/require_review" && " $* " != *" --admin "* ]]; then
       echo "X Pull request test/chief#1 is not mergeable: the base branch policy prohibits the merge." >&2; exit 1
     fi
+    # Like GitHub: --match-head-commit must name dev's current head.
+    want=""; prev=""; for a in "$@"; do [[ "$prev" == --match-head-commit ]] && want="$a"; prev="$a"; done
+    if [[ -n "$want" && "$want" != "$(git --git-dir="$GH_STUB_REMOTE" rev-parse dev)" ]]; then
+      echo "GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)" >&2; exit 1
+    fi
     tmp="$S/merge-clone"; rm -rf "$tmp"
     git clone -q "$GH_STUB_REMOTE" "$tmp" && git -C "$tmp" checkout -q main &&
       git -C "$tmp" merge -q --no-ff -m "Merge pull request #1 from test/dev" origin/dev &&
       git -C "$tmp" push -q origin main || exit 1
-    rm -f "$S/pr_open"; exit 0 ;;
+    rm -f "$S/pr_open"
+    # merge_then_fail_once: the merge happened, but gh reports an error (e.g. network).
+    if [[ -f "$S/merge_then_fail_once" ]]; then rm -f "$S/merge_then_fail_once"; echo "connection reset (stub)" >&2; exit 1; fi
+    exit 0 ;;
   "release view") [[ -f "$S/release_$3" ]] && echo "https://github.com/test/chief/releases/tag/$3" && exit 0; exit 1 ;;
-  "release create") touch "$S/release_$3"; echo "https://github.com/test/chief/releases/tag/$3"; exit 0 ;;
+  "release create")
+    prev=""; for a in "$@"; do [[ "$prev" == --notes-file ]] && cp "$a" "$S/notes_$3"; prev="$a"; done
+    touch "$S/release_$3"; echo "https://github.com/test/chief/releases/tag/$3"; exit 0 ;;
 esac
 echo "gh stub: unhandled: $*" >&2; exit 1
 STUB
@@ -129,7 +155,7 @@ run_chief() { # <cmd...>
     PATH="$TEMP_DIR/bin:$PATH" GH_STUB_DIR="$TEMP_DIR/gh" GH_STUB_REMOTE="$TEMP_DIR/remote.git" \
     CHIEF_PATH="$work" CHIEF_CONFIG="$TEMP_DIR/config.sh" CHIEF_STEPS_PLAIN=1 \
     CHIEF_RELEASE_REPO="test/chief" CHIEF_RELEASE_CI_INTERVAL=1 CHIEF_RELEASE_TEST_CMD="true" \
-    bash -c '
+    "$BASH" -c '
         source "$CHIEF_PATH/VERSION"
         source "$CHIEF_CONFIG"
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
@@ -139,12 +165,29 @@ run_chief() { # <cmd...>
 }
 
 remote_file() { git -C "$TEMP_DIR/remote.git" show "$1" 2>/dev/null; }
+# Commit to a branch of the bare remote, as another machine would: <branch> <message> <shell>
+remote_commit() {
+    local tmp="$TEMP_DIR/other-clone"; rm -rf "$tmp"
+    git clone -q -b "$1" "$TEMP_DIR/remote.git" "$tmp" &&
+        (cd "$tmp" && eval "$3") && git -C "$tmp" add -A && git -C "$tmp" commit -q -m "$2" &&
+        git -C "$tmp" push -q origin "$1"
+}
+# Files changed by a commit of the remote: <rev>
+remote_commit_files() { git -C "$TEMP_DIR/remote.git" show --name-only --format= "$1" | sort | tr '\n' ' '; }
+# 0 when every file of <rev> is one of the remaining arguments
+only_files() {
+    local rev="$1" f; shift
+    for f in $(git -C "$TEMP_DIR/remote.git" show --name-only --format= "$rev"); do
+        [[ " $* " == *" $f "* ]] || return 1
+    done
+}
+gh_calls() { grep -c -- "$1" "$TEMP_DIR/gh/calls.log" 2>/dev/null || true; }
 remote_version() { remote_file "$1:VERSION" | grep -o 'CHIEF_VERSION="[^"]*"' | cut -d'"' -f2; }
 show_out() { sed 's/^/    | /' "$TEMP_DIR/out.log" | tail -${1:-25}; }
 
 test_steps_helper() {
     log_info "step-progress helper (plain output)"
-    CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null CHIEF_STEPS_PLAIN=1 bash -c '
+    CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null CHIEF_STEPS_PLAIN=1 "$BASH" -c '
         source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         __chief_steps_begin "T" "One" "Two" "Three" "Four"
         __chief_steps_start; __chief_steps_done "ok"
@@ -392,7 +435,7 @@ PY
 # The one-command spinner (__chief_spin, wrapped by chief.etc_spinner).
 test_spinner() {
     log_info "spinner (__chief_spin and chief.etc_spinner)"
-    CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null bash -c '
+    CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null "$BASH" -c '
         source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         source "$CHIEF_PATH/libs/core/plugins/etc_chief-plugin.sh" >/dev/null 2>&1
         __chief_spin "Working" "echo hello; echo oops >&2; exit 3" out; echo "rc=$? out=[$out]"
@@ -482,13 +525,21 @@ def pump(t):
     return out
 def say(s, t=1.0):
     os.write(fd, (s + "\n").encode()); return pump(t)
+def start(s, token, t=10.0):
+    # Type a command and wait until <token> is on screen (the step or spinner is running),
+    # so Ctrl+C never arrives before it has started, even on a slow or busy machine.
+    os.write(fd, (s + "\n").encode())
+    out, end = b"", time.time() + t
+    while time.time() < end and token.encode() not in out:
+        out += pump(0.2)
+    return out + pump(0.5)
 pump(1); say("source " + sys.argv[2], 2)
-out = say("stepdemo", 1.5); os.write(fd, b"\x03"); out += pump(1.5)
+out = start("stepdemo", "Long step"); os.write(fd, b"\x03"); out += pump(1.5)
 out += say('echo "A_TRAP=[$(trap -p INT)] A_LOGS=$(ls "$TMPDIR"chief-steps.* 2>/dev/null | wc -l | tr -d \' \') A_SLEEPS=$(pgrep -f \'sleep ' + sys.argv[3] + '\' | wc -l | tr -d \' \')"')
-out += say("spindemo", 1.5); os.write(fd, b"\x03"); out += pump(1.5)
+out += start("spindemo", "Spinning"); os.write(fd, b"\x03"); out += pump(1.5)
 out += say('echo "B_TRAP=[$(trap -p INT)] B_FILES=$(ls "$TMPDIR"chief-spin.* 2>/dev/null | wc -l | tr -d \' \') B_SLEEPS=$(pgrep -f \'sleep ' + sys.argv[4] + '\' | wc -l | tr -d \' \')"')
 out += say("trap 'echo SENTINEL' INT", 0.5)
-out += say("stepdemo", 1.5); os.write(fd, b"\x03"); out += pump(2)
+out += start("stepdemo", "Long step"); os.write(fd, b"\x03"); out += pump(2)
 out += say('echo "C_TRAP=[$(trap -p INT)]"')
 say("exit", 0.5)
 sys.stdout.write(out.decode("utf-8", "replace"))
@@ -506,11 +557,72 @@ PY
     echo ""
 }
 
+# Ctrl+C in the spinner while the user has their own INT trap: __chief_spin returns 130 to its
+# caller, the user's trap runs exactly once, and it is still set afterwards.
+test_spin_ctrl_c_user_trap() {
+    log_info "Ctrl+C in the spinner with a user INT trap"
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "    python3 not installed; skipping"; echo ""; return 0
+    fi
+    if ((BASH_VERSINFO[0] < 4)); then
+        echo "    interactive Chief needs Bash 4+; skipping under Bash ${BASH_VERSION}"; echo ""; return 0
+    fi
+    local dur="33.$$3"
+    cat > "$TEMP_DIR/spintrap-setup.sh" <<LIVE
+export CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null TERM=xterm-256color TMPDIR="$TEMP_DIR/"
+source "\$CHIEF_PATH/VERSION"; source "\$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+spintrap() { __chief_spin "Spinning" "sleep $dur; echo hi" o; echo "SPIN_RC=\$?"; }
+LIVE
+    python3 - "$BASH" "$TEMP_DIR/spintrap-setup.sh" "$dur" > "$TEMP_DIR/spintrap.log" 2>&1 <<'PY'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["PS1"] = "PROMPT$ "
+    os.execv(sys.argv[1], [sys.argv[1], "--norc", "-i"])
+def pump(t):
+    out, end = b"", time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try:
+                out += os.read(fd, 65536)
+            except OSError:
+                break
+    return out
+def say(s, t=1.0):
+    os.write(fd, (s + "\n").encode()); return pump(t)
+def start(s, token, t=10.0):
+    # Type a command and wait until <token> is on screen (the step or spinner is running),
+    # so Ctrl+C never arrives before it has started, even on a slow or busy machine.
+    os.write(fd, (s + "\n").encode())
+    out, end = b"", time.time() + t
+    while time.time() < end and token.encode() not in out:
+        out += pump(0.2)
+    return out + pump(0.5)
+pump(1); say("source " + sys.argv[2], 2)
+# The trap's text is split in the typed command so only the trap's own output matches.
+out = say("trap 'echo USER''TRAP_RAN' INT", 0.5)
+out += start("spintrap", "Spinning"); os.write(fd, b"\x03"); out += pump(2)
+out += say('echo "T_TRAP=[$(trap -p INT)] T_FILES=$(ls "$TMPDIR"chief-spin.* 2>/dev/null | wc -l | tr -d \' \') T_SLEEPS=$(pgrep -f \'sleep ' + sys.argv[3] + '\' | wc -l | tr -d \' \')"')
+say("exit", 0.5)
+sys.stdout.write(out.decode("utf-8", "replace"))
+PY
+    check "spinner returns 130 to its caller"     contains "$TEMP_DIR/spintrap.log" "SPIN_RC=130"
+    # Every "USERTRAP_RAN" minus the one in the trap -p output ("echo USERTRAP_RAN").
+    check "user's trap ran exactly once"          [ $(( $(grep -o 'USERTRAP_RAN' "$TEMP_DIR/spintrap.log" | wc -l) - $(grep -o 'echo USERTRAP_RAN' "$TEMP_DIR/spintrap.log" | wc -l) )) -eq 1 ]
+    check "user's trap still set afterwards"      contains "$TEMP_DIR/spintrap.log" "T_TRAP=[trap -- 'echo USERTRAP_RAN' SIGINT]"
+    check "spinner command stopped"               contains "$TEMP_DIR/spintrap.log" "T_SLEEPS=0"
+    check "spinner temp files removed"            contains "$TEMP_DIR/spintrap.log" "T_FILES=0"
+    contains "$TEMP_DIR/spintrap.log" "SPIN_RC=130" || tr -d '\r' < "$TEMP_DIR/spintrap.log" | tail -15 | sed 's/^/    | /'
+    pkill -f "sleep $dur" 2>/dev/null
+    echo ""
+}
+
 test_gate() {
     log_info "dev-tools gate"
     local work="$TEMP_DIR/work" state
     gate() { # <switch> -> prints state and whether chief.release_publish is defined
-        CHIEF_PATH="$work" CHIEF_CONFIG=/dev/null CHIEF_CFG_VERBOSE=false bash -c '
+        CHIEF_PATH="$work" CHIEF_CONFIG=/dev/null CHIEF_CFG_VERBOSE=false "$BASH" -c '
             source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
             CHIEF_CFG_DEV_TOOLS='"$1"'; __chief_load_dev_tools
             echo "$(__chief_dev_tools_state) $(type -t chief.release_publish || echo none)"'
@@ -597,6 +709,147 @@ test_rerun_after_success() {
     echo ""
 }
 
+# A run that stopped after step 11 (next -dev bump) and before step 12 (its commit): answered
+# "no", the push failed, or Ctrl+C. Status and the printed resume command must pick it up.
+test_resume_after_next_dev_bump() {
+    log_info "resume: stopped after starting v9.8.1-dev, before committing it"
+    local work="$TEMP_DIR/work" merges_before releases_before
+    # Undo the "Start" commit but keep its files; remote dev goes back to the release commit
+    # (the merge-back of main is a fast-forward to main's merge, whose 2nd parent it is).
+    git -C "$work" reset -q --soft HEAD~1 && git -C "$work" reset -q
+    git -C "$TEMP_DIR/remote.git" update-ref refs/heads/dev "$(git -C "$work" rev-parse HEAD^2)"
+    merges_before="$(gh_calls 'pr merge')"; releases_before="$(gh_calls 'release create')"
+
+    run_chief chief.release_status
+    check "status exits 0"                         [ $? -eq 0 ] || show_out
+    check "status: still the v9.8.0 release"      contains "$TEMP_DIR/out.log" "Chief release status: v9.8.0"
+    check "status: the commit is pending"          contains "$TEMP_DIR/out.log" "· Commit and push dev"
+    check "status: says how to finish"             contains "$TEMP_DIR/out.log" "finish starting v9.8.1-dev with:"
+    check "status: bump files are not a problem"   not_contains "$TEMP_DIR/out.log" "Uncommitted changes"
+
+    echo "draft" > "$work/docs/wip-draft.md"
+    run_chief chief.release_publish --next v9.8.1 --yes
+    check "a stray change stops the Start commit"  [ $? -ne 0 ]
+    check "it names the stray file"                contains "$TEMP_DIR/out.log" "docs/wip-draft.md"
+    rm -f "$work/docs/wip-draft.md"
+
+    run_chief chief.release_publish --next v9.8.1 --yes
+    check "printed resume command completes"       [ $? -eq 0 ] || show_out 30
+    check "dev is on v9.8.1-dev"                   [ "$(remote_version dev)" == "v9.8.1-dev" ]
+    check "Start commit pushed"                    [ "$(git -C "$TEMP_DIR/remote.git" log -1 --format=%s dev)" == "Start v9.8.1-dev development (after v9.8.0)" ]
+    check "Start commit has only the bump's files" only_files dev VERSION README.md docs/index.md docs/getting-started.md release-notes/v9.8.1-dev.md \
+        || echo "    files: $(remote_commit_files dev)"
+    check "nothing merged or released again"       [ "$(gh_calls 'pr merge') $(gh_calls 'release create')" == "$merges_before $releases_before" ]
+    run_chief chief.release_status
+    check "status reports the cycle complete"      contains "$TEMP_DIR/out.log" "Release v9.8.0 is complete; dev is on v9.8.1-dev."
+    echo ""
+}
+
+# On a fresh scratch project: no CI checks, --no-ci, a merge whose gh call fails after
+# merging, main moving on (a hotfix that also drops the release notes), then recovery.
+test_recovery() {
+    log_info "recovery: no CI checks, merge reported failed, main moved on, notes missing"
+    setup
+    local work="$TEMP_DIR/work" merge_sha
+    touch "$TEMP_DIR/gh/no_checks"
+    CHIEF_RELEASE_CI_TIMEOUT=2 run_chief chief.release_publish --next v9.8.1 --yes
+    check "no checks reported: the release stops"  [ $? -ne 0 ]
+    check "it says no checks were reported"        contains "$TEMP_DIR/out.log" "✗ Wait for CI: no checks reported after"
+    check "it offers --no-ci"                      contains "$TEMP_DIR/out.log" "add --no-ci"
+    check "nothing merged without CI"              [ "$(remote_version main)" != "v9.8.0" ]
+
+    touch "$TEMP_DIR/gh/merge_then_fail_once"
+    local rc
+    run_chief chief.release_publish --next v9.8.1 --yes --no-ci; rc=$?
+    check "--no-ci skips CI"                       contains "$TEMP_DIR/out.log" "↷ Wait for CI (skipped (--no-ci))"
+    check "merge pinned to the tested commit"      contains "$TEMP_DIR/gh/calls.log" "--match-head-commit $(git -C "$work" rev-parse HEAD)"
+    check "gh error after the merge stops the run" [ "$rc" -ne 0 ]
+    check "main is on v9.8.0"                      [ "$(remote_version main)" == "v9.8.0" ]
+    merge_sha="$(git -C "$TEMP_DIR/remote.git" rev-parse main)"
+
+    remote_commit main "Hotfix" 'echo fix > hotfix.txt; git rm -q release-notes/v9.8.0.md'
+    run_chief chief.release_publish --next v9.8.1 --yes
+    check "missing notes on main stop the release" [ $? -ne 0 ]
+    check "it says the notes are missing"          contains "$TEMP_DIR/out.log" "release-notes/v9.8.0.md is missing or empty on main"
+    check "no GitHub release with empty notes"     [ ! -f "$TEMP_DIR/gh/release_v9.8.0" ]
+    check "tag is on the release merge, not the hotfix" [ "$(git -C "$TEMP_DIR/remote.git" rev-parse 'v9.8.0^{}')" == "$merge_sha" ]
+
+    remote_commit main "Restore release notes" "git show $merge_sha:release-notes/v9.8.0.md > release-notes/v9.8.0.md"
+    run_chief chief.release_publish --next v9.8.1 --yes
+    check "re-run completes"                       [ $? -eq 0 ] || show_out 30
+    check "GitHub release created with the notes"  contains "$TEMP_DIR/gh/notes_v9.8.0" "test release"
+    check "tag still on the release merge"         [ "$(git -C "$TEMP_DIR/remote.git" rev-parse 'v9.8.0^{}')" == "$merge_sha" ]
+    check "dev has the hotfix"                     bash -c "git -C '$TEMP_DIR/remote.git' cat-file -e dev:hotfix.txt"
+    check "dev is on v9.8.1-dev"                   [ "$(remote_version dev)" == "v9.8.1-dev" ]
+
+    # The new cycle's version is already tagged (e.g. a bad retarget): refuse, don't "release".
+    echo "- some work" >> "$work/release-notes/v9.8.1-dev.md"
+    git -C "$work" commit -qam "work on v9.8.1" && git -C "$work" push -q origin dev
+    git -C "$TEMP_DIR/remote.git" tag v9.8.1 main
+    local prs_before; prs_before="$(gh_calls 'pr create')"
+    run_chief chief.release_publish --next v9.8.2 --yes
+    check "an already-tagged cycle is refused"     [ $? -ne 0 ]
+    check "it says the version is tagged"          contains "$TEMP_DIR/out.log" "v9.8.1 is already tagged"
+    check "no pull request opened"                 [ "$(gh_calls 'pr create')" == "$prs_before" ]
+    check "not reported as released"               not_contains "$TEMP_DIR/out.log" "Released Chief"
+    git -C "$TEMP_DIR/remote.git" tag -d v9.8.1 >/dev/null
+    echo ""
+}
+
+test_tidy_notes() {
+    log_info "release notes tidying"
+    local out
+    out="$(CHIEF_PATH="$PROJECT_ROOT" "$BASH" -c 'source "$CHIEF_PATH/libs/dev/plugins/release_chief-plugin.sh"; __chief_release_tidy_notes' <<'NOTES'
+# Chief v9.8.0 Release Notes
+
+<!-- One or two sentences. -->
+
+
+Intro line.
+
+## Added
+<!-- New features. --> See the list below.
+- added entry
+
+## Changed
+<!-- Changes to existing behavior. -->
+
+## Fixed
+- fixed entry
+
+```bash
+## not a section
+a
+
+
+b
+```
+
+## Removed
+### Only a heading
+
+## Security
+<!-- a comment
+     over two lines -->
+- security entry <!-- inline --> kept
+
+---
+
+**Full details**: see release-notes.
+NOTES
+)"
+    check "text after an inline comment kept"     is '"$out" == *"See the list below."*'
+    check "entries after it kept"                 is '"$out" == *"- added entry"* && "$out" == *"- fixed entry"*'
+    check "no comments left"                      is '"$out" != *"<!--"* && "$out" != *"-->"* && "$out" != *"over two lines"*'
+    check "empty section dropped"                 is '"$out" != *"## Changed"*'
+    check "heading-only section dropped"          is '"$out" != *"## Removed"* && "$out" != *"Only a heading"*'
+    check "## inside a code fence kept as code"   is '"$out" == *$'\''```bash\n## not a section\na\n\n\nb\n```'\''*'
+    check "section after a multi-line comment"    is '"$out" == *"## Security"*"- security entry  kept"*'
+    check "blank lines squeezed outside fences"   is '"$out" != *$'\''\n\n\n'\''"Intro line."*'
+    check "text after --- kept"                   is '"$out" == *"**Full details**: see release-notes."*'
+    echo ""
+}
+
 test_retarget_hint() {
     log_info "retarget hint: switch the cycle from v9.8.1 to v9.9.0, then release it"
     local work="$TEMP_DIR/work"
@@ -616,6 +869,24 @@ test_retarget_hint() {
     check "dev badge retargeted"                  bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF 'Dev%20Branch-v9.9.0--dev'"
     check "stable badge untouched"                bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF 'Download%20Release-v9.8.0-'"
 
+    # Without --yes (no terminal to ask) prepare stops at the commit, leaving the bump uncommitted.
+    run_chief chief.release_prepare --next v9.9.1
+    check "prepare without --yes stops at the commit" [ $? -ne 0 ]
+    check "bump left uncommitted"                 [ "$(grep -o 'CHIEF_VERSION="[^"]*"' "$work/VERSION" | cut -d'"' -f2)" == "v9.9.0" ]
+    echo "draft" > "$work/docs/wip-draft.md"
+    run_chief chief.release_prepare --next v9.9.1 --yes
+    check "a stray change stops the release commit" [ $? -ne 0 ]
+    check "it names the stray file"               contains "$TEMP_DIR/out.log" "docs/wip-draft.md"
+    rm -f "$work/docs/wip-draft.md"
+    # Backups kept by the bump's --backup (<file>.backup.<epoch>) are not stray changes; they
+    # stay untracked through the rest of this release (prepared phase included).
+    echo old > "$work/VERSION.backup.1700000000"; echo old > "$work/docs/index.md.backup.1700000001"
+    run_chief chief.release_prepare --next v9.9.1 --yes
+    check "prepare commits once it is gone"       [ $? -eq 0 ] || show_out
+    check "--backup files don't block the release" not_contains "$TEMP_DIR/out.log" "outside the version bump"
+    check "release commit has only the bump's files" only_files dev VERSION README.md docs/index.md docs/getting-started.md release-notes/v9.9.0.md release-notes/v9.9.0-dev.md \
+        || echo "    files: $(remote_commit_files dev)"
+
     # main requires a review (like a solo maintainer's repo): stop with a hint, then --admin
     touch "$TEMP_DIR/gh/require_review"
     run_chief chief.release_publish --next v9.9.1 --yes
@@ -623,6 +894,14 @@ test_retarget_hint() {
     check "it explains the review rule"           contains "$TEMP_DIR/out.log" "✗ Merge into main: needs an approving review"
     check "it suggests --admin"                   contains "$TEMP_DIR/out.log" "chief.release_publish --next v9.9.1 --admin"
     check "nothing merged without --admin"        [ "$(remote_version main)" == "v9.8.0" ]
+
+    # Someone pushes to dev while CI runs: the merge is pinned to what was tested, so it stops.
+    touch "$TEMP_DIR/gh/push_dev_during_ci"
+    run_chief chief.release_publish --next v9.9.1 --yes --admin
+    check "a push to dev during CI stops the merge" [ $? -ne 0 ]
+    check "it says dev changed"                   contains "$TEMP_DIR/out.log" "✗ Merge into main: dev changed after it was tested"
+    check "nothing merged"                        [ "$(remote_version main)" == "v9.8.0" ]
+    git -C "$work" pull -q --ff-only origin dev
 
     run_chief chief.release_publish --next v9.9.1 --yes --admin
     check "publish after retarget completes"      [ $? -eq 0 ] || show_out 30
@@ -632,6 +911,10 @@ test_retarget_hint() {
     check "release notes kept the cycle's notes"  bash -c "git -C '$TEMP_DIR/remote.git' show main:release-notes/v9.9.0.md | grep -qF 'retarget marker note'"
     check "GitHub release v9.9.0 created"         [ -f "$TEMP_DIR/gh/release_v9.9.0" ]
     check "dev moved on to v9.9.1-dev"            [ "$(remote_version dev)" == "v9.9.1-dev" ]
+    check "--backup files stayed untracked"        [ "$(git -C "$work" status --porcelain -- VERSION.backup.1700000000 docs/index.md.backup.1700000001 | cut -c1-2 | sort -u)" == "??" ]
+    check "--backup files never committed"         bash -c "! git -C '$TEMP_DIR/remote.git' log --all --name-only --format= | grep -q '\.backup\.'"
+    rm -f "$work/VERSION.backup.1700000000" "$work/docs/index.md.backup.1700000001"
+    check "the late change was released after pulling" bash -c "git -C '$TEMP_DIR/remote.git' cat-file -e v9.9.0:late-change.txt"
     echo ""
 }
 
@@ -650,12 +933,16 @@ main() {
     test_steps_no_job_notices
     test_spinner
     test_ctrl_c
+    test_spin_ctrl_c_user_trap
     test_gate
     test_next_validation
     test_dry_run_and_status
     test_publish_with_resume
     test_rerun_after_success
+    test_resume_after_next_dev_bump
     test_retarget_hint
+    test_recovery
+    test_tidy_notes
 
     echo -e "${CYAN}========================================${NC}"
     echo -e "${BLUE}Total Tests:${NC} $TOTAL_TESTS"

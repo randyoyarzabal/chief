@@ -1116,13 +1116,20 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local approved=0
   local skipped=0
   
-  while read -r line; do
+  # The CSR list is read on fd 3 so the prompt below reads the user's answers from stdin.
+  while read -r line <&3; do
     local csr_name
     csr_name=$(echo "$line" | awk '{print $1}')
     
     while true; do
       echo -n "Approve CSR '$csr_name'? [y/n/d/q]: "
-      read -r choice
+      if ! read -r choice; then
+        # No more input (stdin closed): stop instead of asking forever.
+        echo ""
+        echo -e "${CHIEF_COLOR_YELLOW}No answer (end of input); stopping${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_BLUE}Summary: $approved approved, $skipped skipped${CHIEF_NO_COLOR}"
+        return 1
+      fi
       
       case $choice in
         [Yy]|[Yy][Ee][Ss])
@@ -1155,7 +1162,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           ;;
       esac
     done
-  done <<< "$pending_csrs"
+  done 3<<< "$pending_csrs"
   
   echo ""
   echo -e "${CHIEF_COLOR_GREEN}Summary: $approved approved, $skipped skipped${CHIEF_NO_COLOR}"
@@ -1167,13 +1174,11 @@ __chief_oc_force_finalize_resource() {
   local resource_name="$2"  
   local namespace="$3"
   
-  # Create temporary file for resource JSON
-  local temp_file
-  temp_file=$(mktemp /tmp/resource-force-finalize.XXXXXX.json)
-  
-  if [[ $? -ne 0 ]]; then
-    return 1
-  fi
+  # Private temp folder (honours TMPDIR). BSD mktemp only fills trailing X's, so a name
+  # template with a suffix would be a fixed name on macOS.
+  local temp_dir temp_file
+  temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/chief-oc-finalize.XXXXXX") || return 1
+  temp_file="$temp_dir/resource.json"
 
   # Cleanup function for this helper
   __chief_oc_force_cleanup() {
@@ -1186,20 +1191,20 @@ __chief_oc_force_finalize_resource() {
       fi
     fi
     
-    if [[ -f "$temp_file" ]]; then
-      rm -f "$temp_file"
-    fi
+    [[ -n "$temp_dir" ]] && rm -rf "$temp_dir"
+    return 0
   }
 
   # Export resource to JSON
   if ! oc get "$resource_type" "$resource_name" -n "$namespace" -o json > "$temp_file" 2>/dev/null; then
-    rm -f "$temp_file"
+    rm -rf "$temp_dir"
     return 1
   fi
 
   # Remove finalizers using jq
-  if ! jq 'del(.metadata.finalizers)' "$temp_file" > "${temp_file}.new" && mv "${temp_file}.new" "$temp_file"; then
-    rm -f "$temp_file"
+  # Grouped so a jq failure is caught and the export is not replaced by jq's partial output.
+  if ! { jq 'del(.metadata.finalizers)' "$temp_file" > "${temp_file}.new" && mv "${temp_file}.new" "$temp_file"; }; then
+    rm -rf "$temp_dir"
     return 1
   fi
 
@@ -1208,7 +1213,7 @@ __chief_oc_force_finalize_resource() {
   while netstat -an 2>/dev/null | grep -q ":$proxy_port.*LISTEN" || lsof -i :$proxy_port >/dev/null 2>&1; do
     ((proxy_port++))
     if [[ $proxy_port -gt 8010 ]]; then
-      rm -f "$temp_file"
+      rm -rf "$temp_dir"
       return 1
     fi
   done
@@ -2803,14 +2808,14 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     fi
   fi
 
-  # Create temporary file for namespace JSON
-  local temp_file
-  temp_file=$(mktemp /tmp/namespace-force-delete.XXXXXX.json)
-  
-  if [[ $? -ne 0 ]]; then
+  # Private temp folder (honours TMPDIR). BSD mktemp only fills trailing X's, so a name
+  # template with a suffix would be a fixed name on macOS.
+  local temp_dir temp_file
+  if ! temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/chief-oc-ns-delete.XXXXXX"); then
     __chief_print_error "Failed to create temporary file"
     return 1
   fi
+  temp_file="$temp_dir/namespace.json"
 
   # Cleanup function
   __chief_oc_cleanup() {
@@ -2825,13 +2830,16 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
       fi
     fi
     
-    if [[ -f "$temp_file" ]]; then
-      rm -f "$temp_file"
-    fi
+    [[ -n "$temp_dir" ]] && rm -rf "$temp_dir"
+    # Hand the shell its own traps back (this runs in the user's interactive shell).
+    trap - EXIT INT TERM
+    [[ -n "$saved_traps" ]] && eval "$saved_traps"
+    return 0
   }
 
-  # Set up trap for cleanup
-  local proxy_pid=""
+  # Set up trap for cleanup; the shell's own traps are restored by the cleanup.
+  local proxy_pid="" saved_traps
+  saved_traps="$(trap -p EXIT INT TERM)"
   trap '__chief_oc_cleanup "$proxy_pid"' EXIT INT TERM
 
   if [[ "$dry_run" == true ]]; then
@@ -2877,7 +2885,9 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   fi
 
   # Remove finalizers using jq
-  if ! jq 'del(.spec.finalizers)' "$temp_file" > "${temp_file}.new" && mv "${temp_file}.new" "$temp_file"; then
+  # Grouped so a jq failure is caught and the export is not replaced by jq's partial output.
+  if ! { jq 'del(.spec.finalizers)' "$temp_file" > "${temp_file}.new" && mv "${temp_file}.new" "$temp_file"; }; then
+    rm -f "${temp_file}.new"
     __chief_print_error "Failed to remove finalizers from JSON"
     __chief_oc_cleanup ""
     return 1
@@ -2900,7 +2910,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     
     if [[ $proxy_port -gt 8010 ]]; then
       __chief_print_error "Could not find available port for oc proxy"
-      cleanup ""
+      __chief_oc_cleanup ""
       return 1
     fi
     

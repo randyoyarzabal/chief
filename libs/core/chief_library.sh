@@ -63,6 +63,17 @@ fi
 # CORE HELPER FUNCTIONS
 ########################################################################
 
+# Usage: __chief_true "<value>"
+# Returns 0 only when <value> is "true" (any case). Chief's on/off settings are tested with this,
+# never run as a command: a typo such as CHIEF_CFG_BANNER=yes counts as off instead of running
+# `yes`. Bash-3.2-safe (no ${1,,}).
+function __chief_true() {
+  case "$1" in
+    true|TRUE|True) return 0 ;;
+  esac
+  return 1
+}
+
 # Detect platform
 uname_out="$(uname -s)"
 case "${uname_out}" in
@@ -86,6 +97,7 @@ case "${uname_out}" in
   MINGW*) PLATFORM='MinGw' ;;
   *) PLATFORM="UNKNOWN:${uname_out}" ;;
 esac
+unset uname_out
 
 # Detect if Chief is running in disconnected mode
 function __chief_is_disconnected_mode() {
@@ -153,7 +165,7 @@ function __chief_load_library() {
   # reloading then tried to source an empty path.
   [[ -n ${CHIEF_LIBRARY:-} ]] || CHIEF_LIBRARY="${CHIEF_PATH}/libs/core/chief_library.sh"
   unset CHIEF_CFG_ALIAS
-  __chief_load_file ${CHIEF_CONFIG}
+  [[ -f ${CHIEF_CONFIG} ]] && __chief_load_file "${CHIEF_CONFIG}"
 
   __chief_load_file ${CHIEF_LIBRARY} 
 
@@ -310,7 +322,7 @@ function __chief_print() {
   #   string - Message to print
   # Options:
   #   --verbose - Force printing regardless of CHIEF_CFG_VERBOSE setting  
-  if ${CHIEF_CFG_VERBOSE} || [[ "${2}" == '--verbose' ]]; then
+  if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${2}" == '--verbose' ]]; then
     echo -e "${1}"
   fi
 }
@@ -463,8 +475,9 @@ function chief.edit-file() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <file> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Edit any file with automatic reload detection and sourcing. Ideal for shell scripts,
-configuration files, and any file that needs to be reloaded after editing.
+Edit any file in your configured editor. When you save a change to a Chief file, it is
+loaded again: your Chief config reloads Chief, and a plugin file (*_chief-plugin.sh) is
+sourced. Any other file is only edited, never sourced.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   file           Path to the file to edit (required)
@@ -474,8 +487,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help     Show this help message
 
 ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
-- Automatically detects file changes using timestamps
-- Sources/reloads the file if modifications are detected  
+- Detects file changes using timestamps
+- Reloads Chief after a change to your config; sources a changed plugin file
+- Other files (scripts, /etc/hosts, JSON, ...) are only edited, not sourced
 - Respects CHIEF_CFG_DEFAULT_EDITOR_PATH, \$EDITOR, then falls back to vim/vi
 - Works with any text file type
 - Cross-platform compatible (Linux/macOS)
@@ -487,7 +501,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME /etc/hosts                   # Edit system files (with sudo)
 
 ${CHIEF_COLOR_BLUE}Note:${CHIEF_NO_COLOR}
-This is the same auto-reload mechanism used by chief.bash_profile, chief.bashrc, etc.
+chief.bash_profile, chief.bashrc and chief.profile always source their file after a change.
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
@@ -519,7 +533,17 @@ This is the same auto-reload mechanism used by chief.bash_profile, chief.bashrc,
       ;;
   esac
 
-  __chief_edit_file "$file" "$editor_option"
+  # Only Chief's own files are loaded after a change: the config (full reload) and plugin files
+  # (sourced). Any other file is just edited: sourcing /etc/hosts or a JSON file would run it.
+  local reload_option="none"
+  if [[ -n "${CHIEF_CONFIG}" && "$file" -ef "${CHIEF_CONFIG}" ]] \
+    || [[ "${file##*/}" == ".chief_shared-config.sh" ]]; then
+    reload_option="reload"
+  elif [[ "${file##*/}" == *"${CHIEF_PLUGIN_SUFFIX}" ]]; then
+    reload_option="source"
+  fi
+
+  __chief_edit_file "$file" "$editor_option" "$reload_option"
 }
 
 # Internal function for file editing (used by public chief.edit-file and other functions)
@@ -528,7 +552,8 @@ function __chief_edit_file() {
   # Arguments:
   #   file - Path to the file to edit
   #   editor_option - Optional: 'vscode' to use VSCode, otherwise uses default editor
-  #   reload_option - Optional: 'reload' to reload entire Chief library instead of just the file
+  #   reload_option - Optional: 'reload' reloads the entire Chief library; 'none' only edits;
+  #                   empty or 'source' sources the file after a change
   local file=${1}
   local editor_option=${2}
   local date1
@@ -558,19 +583,22 @@ function __chief_edit_file() {
 
   # Check if the file was actually modified before reloading
   if [[ ${date2} != ${date1} ]]; then
-    if [[ -z $3 ]]; then
-      __chief_load_file ${file}
-    else
-      if [[ $3 == 'reload' ]]; then
+    # $2 is a display name for callers that pass one (not the editor option "vscode").
+    local shown="${file##*/} file"
+    [[ -n "${2}" && "${2}" != "vscode" ]] && shown="${2}"
+    case "$3" in
+      none)
+        echo "${shown} was modified (not a Chief file, so not sourced)."
+        return 0
+        ;;
+      reload)
         __chief_load_library --verbose
-      fi
-    fi
-
-    if [[ -z ${2} ]]; then
-      echo "${file##*/} file was modified, therefore, reloaded."
-    else
-      echo "${2} was modified, therefore, reloaded."
-    fi
+        ;;
+      *)
+        __chief_load_file "${file}"
+        ;;
+    esac
+    echo "${shown} was modified, therefore, reloaded."
     return 0 # Changes were made to the file.
   else
     return 1 # No changes made to the file.
@@ -767,8 +795,8 @@ function __chief_apply_config_renames() {
 
 # Settings no layer set (not this host's config, the shared settings or yours) get the template's
 # default, so a missing line behaves like a fresh install instead of an empty value: Chief tests
-# its on/off settings with `if ${CHIEF_CFG_X}`, and an empty one counts as on. A host config can
-# then leave out what the shared settings set without turning anything on while the shared file
+# its on/off settings with __chief_true, and an empty one counts as off. A host config can
+# then leave out what the shared settings set and still get the default while the shared file
 # isn't there yet. Not filled in: the local-only settings (where the repo is and CHIEF_CFG_USER
 # describe this host, and the template's values are placeholders) and CHIEF_CFG_SSH_LOAD_KEYS
 # (unset, it keeps the older rule: a set CHIEF_CFG_SSH_KEYS_PATH means load the keys).
@@ -908,8 +936,10 @@ function __chief_host_login() {
 }
 
 # Commands queued by chief.on_startup; run once at the end of start-up.
+# A plain assignment: global even when this file is sourced inside a function (chief.reload),
+# and Bash-3.2-safe (declare -g is Bash 4.2+ and printed an error under macOS /bin/bash).
 if ! declare -p CHIEF_ON_STARTUP >/dev/null 2>&1; then
-  declare -ga CHIEF_ON_STARTUP=()
+  CHIEF_ON_STARTUP=()
 fi
 
 function chief.on_startup() {
@@ -1660,8 +1690,8 @@ __chief_load_remote_plugins() {
   # The start-up check runs later, after the banner (__chief_plugins_startup_check).
   if $explicit_request || [[ "$2" == "--force" ]]; then
     good_to_load=true
-  elif ! ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false} && { [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; }; then
-    if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
+  elif ! __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}" && { [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; }; then
+    if chief.etc_ask-yes-or-no "Your shared plugins directory (${CHIEF_CFG_PLUGINS_PATH:-not set}) is empty or missing. Download the plugins repo now?
 You can run 'chief.plugin update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
       good_to_load=true
     fi
@@ -1733,7 +1763,7 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
   else
     # Check if plugins directory is empty.
     # Only show warning when verbose is enabled and hints are disabled
-    if [[ $(__chief_get_plugins) == "" ]] && ! ${CHIEF_CFG_HINTS} && ${CHIEF_CFG_VERBOSE}; then
+    if [[ $(__chief_get_plugins) == "" ]] && ! __chief_true "${CHIEF_CFG_HINTS}" && __chief_true "${CHIEF_CFG_VERBOSE}"; then
       echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to check for updates (CHIEF_CFG_PLUGINS_CHECK_UPDATES=false). Run ${CHIEF_COLOR_CYAN}chief.plugin update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
     fi
   fi
@@ -1747,29 +1777,28 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
 # A current clone stays quiet. A difference asks before it pulls, then reloads plugins.
 __chief_plugins_startup_check() {
   [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == "remote" ]] || return 0
-  ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false} || return 0
+  __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}" || return 0
   local remote_rc=0
   if [[ -z ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ ! -d ${CHIEF_CFG_PLUGINS_PATH} ]] || [[ -z "$(ls -A ${CHIEF_CFG_PLUGINS_PATH} 2>/dev/null)" ]]; then
-    if chief.etc_ask-yes-or-no "Your Chief plugins directory is empty or missing. Update it now?
-You can run 'chief.plugin update' anytime or set CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"; then
+    if chief.etc_ask-yes-or-no "Your shared plugins directory (${CHIEF_CFG_PLUGINS_PATH:-not set}) is empty or missing. Download the plugins repo now?
+You can run 'chief.plugin update' anytime."; then
       __chief_load_remote_plugins "--verbose" "" "--explicit"
     fi
     return 0
   fi
-  __chief_spin "Checking plugins..." "__chief_plugins_remote_current"
+  __chief_spin "Checking for shared plugin updates (${CHIEF_CFG_PLUGINS_GIT_BRANCH:-${CHIEF_DEFAULT_PLUGINS_GIT_BRANCH}})..." "__chief_plugins_remote_current"
   remote_rc=$?
   if [[ $remote_rc -ne 1 ]]; then
     return 0
   fi
   if __chief_check_plugins_local_changes; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes in ${CHIEF_CFG_PLUGINS_PATH}."
-    echo -e "${CHIEF_COLOR_CYAN}Plugin updates are available. Updating now would discard those changes.${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Shared plugin updates are available, but ${CHIEF_CFG_PLUGINS_PATH} has local changes; updating would discard them."
     if chief.etc_ask-yes-or-no "Update anyway? This will ${CHIEF_COLOR_RED}DISCARD ALL LOCAL CHANGES${CHIEF_NO_COLOR}!"; then
       __chief_load_remote_plugins "--verbose" "--force" "--explicit"
     else
       echo -e "${CHIEF_COLOR_GREEN}Left the local changes in place.${CHIEF_NO_COLOR}"
     fi
-  elif chief.etc_ask-yes-or-no "Plugin updates are available. Update now?"; then
+  elif chief.etc_ask-yes-or-no "${CHIEF_COLOR_GREEN}Shared plugin updates found${CHIEF_NO_COLOR}. Update plugins now?"; then
     __chief_load_remote_plugins "--verbose" "" "--explicit"
   fi
 }
@@ -1947,6 +1976,7 @@ function __chief_load_plugins() {
   # Options:
   #   --verbose - Display detailed loading information
   local plugin_file
+  local plugin
   local plugin_name
   local dir_path
   local load_flag
@@ -2045,7 +2075,7 @@ __chief_get_plugins() {
   local name state plugin_list_str=""
   while IFS=$'\037' read -r name state _origin _where _note _file _clash; do
     [[ -n "$name" ]] || continue
-    [[ "$state" == "enabled" || "$state" == "deprecated" ]] || continue
+    [[ "$state" == "enabled" ]] || continue
     plugin_list_str="${plugin_list_str}|${name}"
   done < <(__chief_user_plugin_inventory)
   printf '%s\n' "${plugin_list_str#|}"
@@ -2062,6 +2092,7 @@ __chief_get_core_plugins() {
   local dir_path="${CHIEF_PLUGINS_CORE}"
 
   local plugins=()
+  local plugin
   local sorted_plugins=()
 
   if [[ -d ${dir_path} ]]; then
@@ -2116,61 +2147,6 @@ __chief_get_core_plugins_disabled() {
   echo "${out# }"
 }
 
-# True if absolute $2 is $1 or inside $1 (path prefix with boundary).
-__chief_path_is_under_or_equal() {
-  local base="$1"
-  local path="$2"
-  base="${base%/}"
-  path="${path%/}"
-  [[ "$path" == "$base" ]] && return 0
-  [[ "$path" == "${base}/"* ]]
-}
-
-# Echo a relative path from directory $1 to existing path $2 (for ln -sf targets in repos).
-# Both sides are resolved to physical paths (symlinked directories followed), because the kernel
-# resolves a relative symlink target from the link's physical directory, not its logical path.
-# Returns 0 on success; 1 if paths are unrelated (e.g. different volume roots — caller uses absolute).
-__chief_relpath_from_dir_to_path() {
-  local from_dir="$1"
-  local to_path="$2"
-  local from_abs to_abs to_dir to_base
-  [[ -d "$from_dir" ]] || return 1
-  from_abs="$(cd "$from_dir" && pwd -P)" || return 1
-  to_dir="$(dirname "$to_path")"
-  to_base="$(basename "$to_path")"
-  [[ -e "$to_path" ]] || return 1
-  to_abs="$(cd "$to_dir" && pwd -P)/$to_base" || return 1
-  from_abs="${from_abs%/}"
-  to_abs="${to_abs%/}"
-
-  if __chief_path_is_under_or_equal "$from_abs" "$to_abs"; then
-    if [[ "$to_abs" == "$from_abs" ]]; then
-      echo "."
-    else
-      echo "${to_abs#"${from_abs}/"}"
-    fi
-    return 0
-  fi
-
-  local up=""
-  while ! __chief_path_is_under_or_equal "$from_abs" "$to_abs"; do
-    local parent
-    parent="$(dirname "$from_abs")"
-    if [[ "$parent" == "$from_abs" ]]; then
-      return 1
-    fi
-    from_abs="$parent"
-    up="../${up}"
-  done
-
-  if [[ "$to_abs" == "$from_abs" ]]; then
-    printf '%s\n' "$up"
-    return 0
-  fi
-  printf '%s%s\n' "$up" "${to_abs#"${from_abs}/"}"
-  return 0
-}
-
 # Edit a plugin file and reload into memory if changed.
 #   Note, will only succeed if plug-in is enabled in settings.
 # Usage: __chief_edit_plugin <plug-in name> [editor_option] [existing_file_path]
@@ -2179,9 +2155,8 @@ function __chief_edit_plugin() {
   # Arguments:
   #   plugin_name - Name of the plugin to edit
   #   editor_option - Optional: 'vscode' to use VSCode, otherwise uses default editor
-  #   existing_file_path - Optional: path to existing script; creates a symlink at the plugin path
-  #     instead of a new file. Prefers a relative symlink target when the script is under the same
-  #     directory tree as the plugin dir (portable for git). Otherwise uses an absolute target.
+  #   existing_file_path - Optional: refused with a pointer to chief.plugin link (symlinks in the
+  #     plugins directory are not loaded).
   local plugin_name
   local plugin_file
   local editor_option=${2}
@@ -2206,8 +2181,7 @@ function __chief_edit_plugin() {
     echo "Chief plugins are not enabled."
     return 1
   fi
-  # Symlink mode keeps a flat file. Editing an existing plugin follows a package
-  # when one is present, then a flat file.
+  # Editing an existing plugin follows a package when one is present, then a flat file.
   # A plugin linked with chief.plugin link is edited where it lives, not recreated here.
   local linked_file=""
   if ! __chief_plugin_resolve "$plugins_dir" "$plugin_name" >/dev/null; then
@@ -2228,67 +2202,16 @@ function __chief_edit_plugin() {
     [[ -n "$plugin_file" ]] || plugin_file="$linked_file"
   fi
 
-  # Symlink mode: third parameter is path to existing file → symlink at plugin path (relative target when portable)
+  # chief.plugin <name> <script> used to put a symlink in the plugins directory. Symlinks there
+  # are no longer loaded (v3.3.1): load the script where it is with chief.plugin link instead.
   if [[ -n "$existing_file" ]]; then
-    local existing_abs
-    if command -v realpath >/dev/null 2>&1; then
-      existing_abs="$(realpath "$existing_file" 2>/dev/null)" || existing_abs=""
-    fi
-    if [[ -z "$existing_abs" ]]; then
-      # Portable fallback: resolve to absolute path
-      if [[ -d "$(dirname "$existing_file")" ]]; then
-        existing_abs="$(cd "$(dirname "$existing_file")" && pwd -P)/$(basename "$existing_file")"
-      else
-        existing_abs="$existing_file"
-      fi
-    fi
-    if [[ ! -f "$existing_abs" ]]; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Target file does not exist: $existing_file"
-      return 1
-    fi
-    if [[ -f "$plugin_file" && ! -L "$plugin_file" ]]; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Plugin file already exists as a regular file: $plugin_file"
-      echo -e "${CHIEF_COLOR_YELLOW}Remove or rename it first to create a symlink.${CHIEF_NO_COLOR}"
-      return 1
-    fi
-    if ! mkdir -p "$(dirname "$plugin_file")"; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unable to create plugin directory."
-      return 1
-    fi
-    local link_target="$existing_abs"
-    local link_dir
-    link_dir="$(dirname "$plugin_file")"
-    local rel_target=""
-    local plugins_root_abs=""
-    plugins_root_abs="$(cd "${CHIEF_CFG_PLUGINS_PATH}" 2>/dev/null && pwd -P)" || plugins_root_abs=""
-    # Relative target only when the script lives inside the plugins tree (portable for git clones).
-    # Anything outside it would need ../../.. hops that depend on this machine's layout, so use absolute.
-    if [[ -n "$plugins_root_abs" ]] && __chief_path_is_under_or_equal "$plugins_root_abs" "$existing_abs" \
-      && rel_target="$(__chief_relpath_from_dir_to_path "$link_dir" "$existing_abs")"; then
-      link_target="$rel_target"
-      echo -e "${CHIEF_COLOR_BLUE}Using relative symlink (portable for git / other machines).${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.plugin <name> <script> no longer creates a symlink: symlinks in the plugins directory are not loaded." >&2
+    if [[ "$(basename "$existing_file")" == "${plugin_name}${CHIEF_PLUGIN_SUFFIX}" ]]; then
+      echo -e "Load it where it is: ${CHIEF_COLOR_GREEN}chief.plugin link ${existing_file}${CHIEF_NO_COLOR}" >&2
     else
-      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} Target is outside the plugins directory; using absolute symlink (not portable if committed to a repo)."
+      echo -e "Name it ${plugin_name}${CHIEF_PLUGIN_SUFFIX}, then load it where it is: ${CHIEF_COLOR_GREEN}chief.plugin link <path to that file>${CHIEF_NO_COLOR}" >&2
     fi
-    if ln -sf "$link_target" "$plugin_file"; then
-      # Safety net: never leave a dangling link. If a relative target doesn't resolve, fall back to absolute.
-      if [[ ! -e "$plugin_file" && "$link_target" != "$existing_abs" ]]; then
-        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Relative target did not resolve; using absolute target instead."
-        link_target="$existing_abs"
-        ln -sf "$link_target" "$plugin_file"
-      fi
-      if [[ ! -e "$plugin_file" ]]; then
-        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Symlink does not resolve: ${plugin_file} → ${link_target}"
-        rm -f "$plugin_file"
-        return 1
-      fi
-      echo -e "${CHIEF_COLOR_GREEN}Symlink created:${CHIEF_NO_COLOR} ${plugin_file} → ${link_target}"
-      echo -e "${CHIEF_COLOR_BLUE}Plugin will load on next Chief reload. Edit with:${CHIEF_NO_COLOR} chief.plugin $plugin_name"
-    else
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Failed to create symlink: $plugin_file"
-      return 1
-    fi
-    return
+    return 1
   fi
 
   # Check if the plugin file exists, if not, prompt to create a package.
@@ -2330,7 +2253,7 @@ function __chief_banner_indicator() {
       off=$(( $(__chief_list_count "$(__chief_get_core_plugins_disabled)") \
             + $(__chief_list_count "$(__chief_plugin_normalize_disabled_list "${CHIEF_CFG_PLUGINS_DISABLED_USER:-}")") ))
       if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]]; then
-        if ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
+        if __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}"; then
           source="git, ${CHIEF_COLOR_GREEN}check${CHIEF_NO_COLOR}"
         else
           source="git, manual update"
@@ -2486,6 +2409,7 @@ function __chief.hints_text() {
   # Usage: __chief.hints_text [--verbose] [--no-tracking]
   local show_tracking=true
   local show_hints=false
+  local arg
   
   # Parse arguments
   for arg in "$@"; do
@@ -2499,10 +2423,10 @@ function __chief.hints_text() {
     esac
   done
   
-  if ${CHIEF_CFG_HINTS} || $show_hints; then
+  if __chief_true "${CHIEF_CFG_HINTS}" || $show_hints; then
     local cmd_prefix=$(__chief_get_command_prefix)
     # If plugins are not set to auto-update, display a message.
-    if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! ${CHIEF_CFG_PLUGINS_CHECK_UPDATES}; then   
+    if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES}"; then   
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands."
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}plugin update${CHIEF_NO_COLOR} to update/load plugins. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief."
     else
@@ -2688,6 +2612,25 @@ function __chief.info() {
   echo -e "${CHIEF_COLOR_CYAN}${CHIEF_REPO}${CHIEF_NO_COLOR}"
 }
 
+# The release notes for the running version: the GitHub release for a release (v3.3.1), the
+# notes file on dev for a dev version (v3.3.1-dev).
+function __chief_notes_url() {
+  local ver="${1:-$CHIEF_VERSION}"
+  [[ -n "$ver" && -n "${CHIEF_REPO:-}" ]] || return 1
+  if [[ "$ver" == *-dev ]]; then
+    printf '%s\n' "${CHIEF_REPO}/blob/dev/release-notes/${ver}.md"
+  else
+    printf '%s\n' "${CHIEF_REPO}/releases/tag/${ver}"
+  fi
+}
+
+# chief.ver: the banner, the repository, and a link to this version's release notes.
+function __chief.ver() {
+  local url
+  __chief.info
+  url="$(__chief_notes_url)" && echo -e "Release notes: ${CHIEF_COLOR_CYAN}${url}${CHIEF_NO_COLOR}"
+}
+
 # Show Chief status (banner + stats including enabled/disabled plugins)
 function chief.status() {
   __chief.banner
@@ -2734,6 +2677,29 @@ function __chief_ssh_autoload_on() {
   [[ -n "${CHIEF_CFG_SSH_KEYS_PATH:-}" ]]
 }
 
+# Linux: make sure this shell has a reachable ssh-agent, starting one if needed. Must run in
+# the shell itself (not in $(...) or the spinner's background subshell), or SSH_AUTH_SOCK and
+# SSH_AGENT_PID stay in the subshell. "ssh-add -l" exits 2 only when no agent can be reached
+# (1 means a running agent with no keys yet). macOS has a launchd agent, so nothing to do there.
+function __chief_ssh_ensure_agent() {
+  [[ ${PLATFORM} == "MacOS" ]] && return 0
+  command -v ssh-agent >/dev/null 2>&1 || return 1
+  local rc=2
+  if [[ -n "$SSH_AUTH_SOCK" ]]; then
+    ssh-add -l >/dev/null 2>&1
+    rc=$?
+  fi
+  if [[ $rc -ne 2 ]]; then
+    __chief_print "Using existing SSH agent (PID: ${SSH_AGENT_PID:-unknown})" "$1"
+    return 0
+  fi
+  __chief_print "Starting SSH agent..." "$1"
+  local agent_env
+  agent_env="$(ssh-agent -s)" || { __chief_print "Could not start ssh-agent." "$1"; return 1; }
+  eval "$agent_env" >/dev/null
+  __chief_print "SSH agent started (PID: ${SSH_AGENT_PID})" "$1"
+}
+
 function __chief_load_ssh_keys() {
   local keys_path
   keys_path="$(__chief_ssh_keys_path)"
@@ -2748,22 +2714,10 @@ function __chief_load_ssh_keys() {
     # Linux SSH agent setup
     load="/usr/bin/ssh-add"
 
-    # Simple and reliable SSH agent setup
-    if [[ -n "$SSH_AUTH_SOCK" ]] && ssh-add -l >/dev/null 2>&1; then
-      # SSH agent is already running and accessible
-      if ${CHIEF_CFG_VERBOSE} || [[ "${1}" == '--verbose' ]]; then
-        __chief_print "Using existing SSH agent (PID: ${SSH_AGENT_PID:-unknown})" "$1"
-      fi
-    else
-      # Start SSH agent using standard approach
-      if ${CHIEF_CFG_VERBOSE} || [[ "${1}" == '--verbose' ]]; then
-        __chief_print "Starting SSH agent..." "$1"
-      fi
-      eval "$(ssh-agent -s)" >/dev/null
-      if ${CHIEF_CFG_VERBOSE} || [[ "${1}" == '--verbose' ]]; then
-        __chief_print "SSH agent started (PID: ${SSH_AGENT_PID})" "$1"
-      fi
-    fi
+    # The agent must already be running in the calling shell (callers run
+    # __chief_ssh_ensure_agent first, outside the spinner's subshell). Started here, in a
+    # subshell, its SSH_AUTH_SOCK would never reach your shell.
+    __chief_ssh_ensure_agent "$1"
   else
     # Default for other platforms
     load="/usr/bin/ssh-add"
@@ -2781,7 +2735,7 @@ function __chief_load_ssh_keys() {
   local loaded_keys=()
   local verbose_mode=false
   
-  if ${CHIEF_CFG_VERBOSE} || [[ "${1}" == '--verbose' ]]; then
+  if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${1}" == '--verbose' ]]; then
     verbose_mode=true
   fi
   
@@ -2875,13 +2829,16 @@ function __chief_load_ssh_keys() {
 
 # Build Git / VirtualEnv prompt
 function __chief_build_git_prompt() {
+  # First: keep the exit status of your last command, and give it back at the end, so other
+  # PROMPT_COMMAND hooks (before or after this one) and $? in the prompt still see it.
+  local __chief_prompt_rc=$?
   # Usage: PROMPT_COMMAND='__chief_build_git_prompt'
   # Needed because PROMPT_COMMAND doesn't 'echo -e' and this also fixes the nasty
   # wrapping bug when the prompt is colorized and a VE is activated.
   # Note: Using \[ \] sequences for non-printing characters in prompts;
   # colors follow the same TTY / TERM / NO_COLOR rules as CHIEF_COLOR_*.
   local P_BLUE P_CYAN P_GREEN P_MAGENTA P_YELLOW P_NO_COLOR
-  if ${CHIEF_CFG_COLORED_PROMPT}; then
+  if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
     P_BLUE="\[${CHIEF_COLOR_BLUE}\]"
     P_CYAN="\[${CHIEF_COLOR_CYAN}\]"
     P_GREEN="\[${CHIEF_COLOR_GREEN}\]"
@@ -2899,13 +2856,14 @@ function __chief_build_git_prompt() {
 
   local ve_name=''
   if [[ ! -z ${VIRTUAL_ENV} ]]; then
-    if ${CHIEF_CFG_COLORED_PROMPT}; then
+    if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
       ve_name="(${P_BLUE}${VIRTUAL_ENV##*/}${P_NO_COLOR}) "
     else
       ve_name="(${VIRTUAL_ENV##*/}) "
     fi
   fi
 
+  local host
   # If CHIEF_HOST is set, use it in the prompt
   if [[ -n ${CHIEF_HOST} ]]; then
     host="${CHIEF_HOST}"
@@ -2915,40 +2873,41 @@ function __chief_build_git_prompt() {
 
   # Build the base prompt parts
   local user_host="\u@${host}"
-  local path_part="${prompt_tag:-\w}"
+  local path_part="${__CHIEF_PROMPT_TAG:-\w}"
   
-  if ${CHIEF_CFG_COLORED_PROMPT}; then
+  if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
     user_host="${P_MAGENTA}\u${P_NO_COLOR}@${P_GREEN}${host}${P_NO_COLOR}"
-    path_part="${P_YELLOW}${prompt_tag:-\w}${P_NO_COLOR}"
+    path_part="${P_YELLOW}${__CHIEF_PROMPT_TAG:-\w}${P_NO_COLOR}"
   fi
 
   # Check if multi-line prompt is enabled
-  if ${CHIEF_CFG_MULTILINE_PROMPT:-false}; then
+  if __chief_true "${CHIEF_CFG_MULTILINE_PROMPT:-false}"; then
     # Multi-line prompt: info on first line, prompt on second line
-    if ${CHIEF_CFG_COLORED_PROMPT}; then
+    if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
       __git_ps1 "${ve_name}${user_host}:${path_part}" "\n\\\$ "
     else
       __git_ps1 "${ve_name}${user_host}:${path_part}" "\n\\\$ "
     fi
   else
     # Single-line prompt (original behavior)
-    if ${CHIEF_CFG_COLORED_PROMPT}; then
+    if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
       __git_ps1 "${ve_name}${user_host}:${path_part}" "\\\$ "
     else
       __git_ps1 "${ve_name}${user_host}:${path_part}" "\\\$ "
     fi
   fi
+  return $__chief_prompt_rc
 }
 
 function __chief_check_for_updates (){
   # Skip update checks in disconnected mode
   if __chief_is_disconnected_mode; then
-    echo -e "${CHIEF_COLOR_YELLOW}Update checks disabled in disconnected mode.${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_YELLOW}Chief update checks are off (disconnected install).${CHIEF_NO_COLOR}"
     return 0
   fi
   
   cd ${CHIEF_PATH}
-  local CHANGE_MSG="${CHIEF_COLOR_GREEN}**Chief updates available**${CHIEF_NO_COLOR}"
+  local CHANGE_MSG="Chief updates available"
 
   # Branch to update from: the configured pin, or (auto) the checkout's own branch
   local TARGET_BRANCH
@@ -2963,8 +2922,15 @@ function __chief_check_for_updates (){
 
   # Only compare local/remote changes if no local changes exist.
   if [[ -n $(git status -s) ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} local Chief changes detected. Update checking skipped."
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Chief has local changes in ${CHIEF_PATH}; skipped the Chief update check."
+  elif [[ -z ${REMOTE_HASH} ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} couldn't reach the Chief repo for branch ${TARGET_BRANCH}; skipped the Chief update check."
   elif [[ ${LOCAL_HASH} != ${REMOTE_HASH} ]]; then
+    # Ahead of the remote (its commit is already in HEAD) is not an update.
+    if [[ ${LOCAL_BRANCH} == ${TARGET_BRANCH} ]] && git merge-base --is-ancestor "${REMOTE_HASH}" HEAD 2>/dev/null; then
+      cd - > /dev/null 2>&1
+      return 0
+    fi
     if [[ ${LOCAL_BRANCH} != ${TARGET_BRANCH} ]]; then
       echo -e "${CHANGE_MSG} (switch to ${TARGET_BRANCH} branch)"
     else
@@ -3036,7 +3002,7 @@ fi
 export CHIEF_FRAMEWORK_MSG_PREFIX="${CHIEF_COLOR_CYAN}│${CHIEF_NO_COLOR} "
 
 function __chief_framework_print() {
-  if ${CHIEF_CFG_VERBOSE} || [[ "${2}" == '--verbose' ]]; then
+  if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${2}" == '--verbose' ]]; then
     echo -e "${CHIEF_FRAMEWORK_MSG_PREFIX}${1}"
   fi
 }
@@ -3223,10 +3189,12 @@ function __chief_steps_cleanup() {
 __CHIEF_STEPS_TRAPPED=false
 __CHIEF_STEPS_OLDTRAP=""
 __CHIEF_STEPS_PID=""
+__CHIEF_STEPS_INTR=false
 __CHIEF_STEPS_MONITOR_WAS=false
 
 function __chief_steps_trap_on() {
   $__CHIEF_STEPS_TRAPPED && return 0
+  __CHIEF_STEPS_INTR=false
   __CHIEF_STEPS_OLDTRAP="$(trap -p INT)"
   trap '__chief_steps_interrupted' INT
   __CHIEF_STEPS_TRAPPED=true
@@ -3256,6 +3224,7 @@ function __chief_steps_stop_running() {
 
 function __chief_steps_interrupted() {
   local was_running=false
+  __CHIEF_STEPS_INTR=true
   [[ "$(__chief_steps_cur_state)" == running ]] && was_running=true
   __chief_steps_stop_running
   __chief_steps_clear_running
@@ -3431,16 +3400,23 @@ function __chief_steps_exec() {
       echo $!
     )"
     __CHIEF_STEPS_PID="$pid"
-    while kill -0 "$pid" 2>/dev/null; do
+    while ! $__CHIEF_STEPS_INTR && kill -0 "$pid" 2>/dev/null; do
       __chief_steps_tick
-      sleep 0.1
+      __chief_nap 0.1
     done
     __CHIEF_STEPS_PID=""
+    if $__CHIEF_STEPS_INTR; then
+      # Ctrl+C (and your own INT trap, if any) was handled by __chief_steps_interrupted.
+      __CHIEF_STEPS_INTR=false
+      rm -f "$rcfile" "${__CHIEF_STEPS_LOG}.pgid"
+      return 130
+    fi
     rc="$(cat "$rcfile" 2>/dev/null)"
     rm -f "$rcfile" "${__CHIEF_STEPS_LOG}.pgid"
     [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
   else
     "$@" >>"$__CHIEF_STEPS_LOG" 2>&1 </dev/null; rc=$?
+    if $__CHIEF_STEPS_INTR; then __CHIEF_STEPS_INTR=false; rc=130; fi
   fi
   if $__chief_steps_monitor; then set -m || true; fi
   __CHIEF_STEPS_MONITOR_WAS=false
@@ -3455,6 +3431,29 @@ function __chief_steps_exec() {
 # the line is fit to the terminal width, and there's no animation when not on a terminal.
 # --legacy: the original Chief look, "message [|]" turning through | / - \ at the original pace.
 # Usage: __chief_spin [--legacy] <message> <command> [output_variable]
+# Wait a moment without a child process. A "sleep" child that exits just as Ctrl+C arrives
+# makes bash drop the keypress (it assumes the child handled it), so the spinner and step
+# loops would miss about one Ctrl+C in six. Bash 4+: a timed read on a private FIFO (opened
+# once per shell; the file is removed right away). Bash 3.2 or no FIFO: sleep.
+__CHIEF_NAP_FD=""
+function __chief_nap() {
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    if [[ -z "$__CHIEF_NAP_FD" ]] || ! { : >&"$__CHIEF_NAP_FD"; } 2>/dev/null; then
+      __CHIEF_NAP_FD=""
+      local __cn_dir
+      __cn_dir="$(mktemp -d "${TMPDIR:-/tmp}/chief-nap.XXXXXX" 2>/dev/null)" \
+        && mkfifo "$__cn_dir/f" 2>/dev/null && exec {__CHIEF_NAP_FD}<>"$__cn_dir/f"
+      [[ -n "$__cn_dir" ]] && rm -rf "$__cn_dir"
+    fi
+    if [[ -n "$__CHIEF_NAP_FD" ]]; then
+      local __cn_x
+      read -r -t "$1" -u "$__CHIEF_NAP_FD" __cn_x
+      return 0
+    fi
+  fi
+  sleep "$1"
+}
+
 function __chief_spin() {
   local __cs_legacy=false
   [[ "$1" == --legacy ]] && __cs_legacy=true && shift
@@ -3472,6 +3471,7 @@ function __chief_spin() {
   # handling back, then interrupt as usual (see __chief_spin_interrupted).
   __CHIEF_SPIN_OUT="$__cs_out"
   __CHIEF_SPIN_OLDTRAP="$(trap -p INT)"
+  __CHIEF_SPIN_INTR=false
   trap '__chief_spin_interrupted' INT
   if __chief_steps_live_ok; then
     # Same window as __chief_steps_exec: monitor mode off before the background command
@@ -3486,14 +3486,14 @@ function __chief_spin() {
       echo $!
     )"
     __CHIEF_SPIN_PID="$__cs_pid"
-    while kill -0 "$__cs_pid" 2>/dev/null; do
+    while ! $__CHIEF_SPIN_INTR && kill -0 "$__cs_pid" 2>/dev/null; do
       if $__cs_legacy; then
         # Original look and pace: a new character about every 0.75s, checked every 0.25s.
         printf '\r\033[K%s [%s]' "$__cs_msg" "${__cs_classic[(__cs_f / 3) % 4]}"
-        sleep 0.25
+        __chief_nap 0.25
       else
         printf '\r\033[K%b%s%b %s' "$CHIEF_COLOR_CYAN" "${__cs_frames[__cs_f % 10]}" "$CHIEF_NO_COLOR" "$__cs_msg"
-        sleep 0.1
+        __chief_nap 0.1
       fi
       __cs_f=$((__cs_f + 1))
     done
@@ -3506,6 +3506,13 @@ function __chief_spin() {
     # A subshell, as in terminal mode: an "exit" in the command must not end the caller.
     ( set +m; eval "$__cs_cmd" ) >"$__cs_out" 2>&1
     __cs_rc=$?
+  fi
+  # Interrupted: the handler already stopped the command, removed the temp files and put the
+  # old Ctrl+C handling back (once). Don't touch the trap again; stop here with 130.
+  if $__CHIEF_SPIN_INTR; then
+    __CHIEF_SPIN_INTR=false
+    [[ -n "$__cs_var" ]] && printf -v "$__cs_var" '%s' ""
+    return 130
   fi
   if [[ -n "$__cs_var" ]]; then
     printf -v "$__cs_var" '%s' "$(cat "$__cs_out")"
@@ -3520,11 +3527,15 @@ __CHIEF_SPIN_PID=""
 __CHIEF_SPIN_OUT=""
 __CHIEF_SPIN_OLDTRAP=""
 __CHIEF_SPIN_MONITOR=false
+__CHIEF_SPIN_INTR=false
 
 # Ctrl+C during __chief_spin: the command runs in the background (it would not get the
 # keypress), so stop it and its children, clear the spinner line, remove the temp files,
-# restore the shell's previous Ctrl+C handling and monitor mode, then interrupt as usual.
+# restore the shell's previous Ctrl+C handling and monitor mode, then interrupt as usual: with
+# no trap of your own that stops the caller; with one, your trap runs once and __chief_spin
+# returns 130 (it does not resume the command or reset your trap).
 function __chief_spin_interrupted() {
+  __CHIEF_SPIN_INTR=true
   if [[ "$__CHIEF_SPIN_PID" =~ ^[0-9]+$ ]]; then
     command -v pkill >/dev/null 2>&1 && pkill -TERM -P "$__CHIEF_SPIN_PID" 2>/dev/null
     kill -TERM "$__CHIEF_SPIN_PID" 2>/dev/null
@@ -3591,8 +3602,8 @@ function __chief_steps_end() {
 # MAIN FUNCTIONS
 ########################################################################
 
-alias chief.ver='__chief.info'
-alias chief.banner='chief.ver'
+alias chief.ver='__chief.ver'
+alias chief.banner='__chief.info'
 
 function chief.root() {
   local USAGE="Usage: $FUNCNAME
@@ -3630,6 +3641,8 @@ Check which hosts are pinned: chief.ssh_status
     return
   fi
 
+  local tmp_out
+  __chief_ssh_ensure_agent >/dev/null
   __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys --verbose" tmp_out
   echo -e "${tmp_out}"
 }
@@ -4054,8 +4067,19 @@ Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.conf
   fi
 }
 
+# Runs the update in this shell (chief.reload must reach it) and always puts you back in the
+# folder you ran it from, and restores $OLDPWD, whichever way the update ends.
 function chief.update() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+  local __chief_update_pwd="$PWD" __chief_update_oldpwd="$OLDPWD" __chief_update_rc
+  __chief_update_run "$@"
+  __chief_update_rc=$?
+  builtin cd -- "$__chief_update_pwd" 2>/dev/null
+  OLDPWD="$__chief_update_oldpwd"
+  return $__chief_update_rc
+}
+
+function __chief_update_run() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.update
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Update the Chief utility library to the latest version from the official repository.
@@ -4090,7 +4114,7 @@ ${CHIEF_COLOR_CYAN}Branch Configuration:${CHIEF_NO_COLOR}
 - WARNING: non-main branches may contain unstable features
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Check and update Chief
+  chief.update                    # Check and update Chief
   chief.reload                 # Reload after manual updates
 
 ${CHIEF_COLOR_BLUE}Alternative:${CHIEF_NO_COLOR}
@@ -4148,14 +4172,12 @@ You can also manually update by running git pull in the Chief directory.
           echo -e "${CHIEF_COLOR_YELLOW}Warning: Failed to unshallow repository. Trying regular fetch...${CHIEF_NO_COLOR}"
           git fetch origin || {
             echo -e "${CHIEF_COLOR_RED}Error: Failed to fetch from remote repository${CHIEF_NO_COLOR}"
-            cd - > /dev/null 2>&1
             return 1
           }
         }
       else
         git fetch origin || {
           echo -e "${CHIEF_COLOR_RED}Error: Failed to fetch from remote repository${CHIEF_NO_COLOR}"
-          cd - > /dev/null 2>&1
           return 1
         }
       fi
@@ -4167,7 +4189,6 @@ You can also manually update by running git pull in the Chief directory.
         echo -e "${CHIEF_COLOR_CYAN}Available remote branches:${CHIEF_NO_COLOR}"
         git ls-remote --heads origin | sed 's|.*refs/heads/||' | sed 's/^/  /'
         echo -e "${CHIEF_COLOR_YELLOW}Try: chief.config-set update_branch <valid_branch_name>${CHIEF_NO_COLOR}"
-        cd - > /dev/null 2>&1
         return 1
       fi
       echo -e "${CHIEF_COLOR_GREEN}✓ Branch ${TARGET_BRANCH} found remotely${CHIEF_NO_COLOR}"
@@ -4177,7 +4198,6 @@ You can also manually update by running git pull in the Chief directory.
         # Local branch exists, switch to it
         git checkout "${TARGET_BRANCH}" || {
           echo -e "${CHIEF_COLOR_RED}Error: Failed to switch to ${TARGET_BRANCH} branch${CHIEF_NO_COLOR}"
-          cd - > /dev/null 2>&1
           return 1
         }
       else
@@ -4200,7 +4220,6 @@ You can also manually update by running git pull in the Chief directory.
               echo -e "${CHIEF_COLOR_CYAN}Available remote branches:${CHIEF_NO_COLOR}"
               git branch -r | grep -v HEAD | sed 's/origin\///' | sed 's/^[[:space:]]*/  /'
               echo -e "${CHIEF_COLOR_YELLOW}You may need to run: git clean -fd && git reset --hard${CHIEF_NO_COLOR}"
-              cd - > /dev/null 2>&1
               return 1
             }
           fi
@@ -4213,7 +4232,6 @@ You can also manually update by running git pull in the Chief directory.
       echo -e "${CHIEF_COLOR_CYAN}Pulling latest changes from ${TARGET_BRANCH} branch...${CHIEF_NO_COLOR}"
       git pull origin "${TARGET_BRANCH}" || {
         echo -e "${CHIEF_COLOR_RED}Error: Failed to pull updates from ${TARGET_BRANCH} branch${CHIEF_NO_COLOR}"
-        cd - > /dev/null 2>&1
         return 1
       }
       local template_changed=false
@@ -4222,7 +4240,6 @@ You can also manually update by running git pull in the Chief directory.
       # Reload Chief to reflect the branch change and updates
       echo -e "${CHIEF_COLOR_BLUE}Reloading Chief to reflect branch change and updates...${CHIEF_NO_COLOR}"
       chief.reload
-      cd - > /dev/null 2>&1
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
       if $template_changed; then
         echo ""
@@ -4237,12 +4254,14 @@ You can also manually update by running git pull in the Chief directory.
     fi
   fi
   
+  local tmp_out
   # Now check for updates on the current/correct branch
-  __chief_spin "Checking for updates..." "__chief_check_for_updates" tmp_out
-  [[ -n "${tmp_out}" ]] && echo -e "${tmp_out}"
-  if [[ ${tmp_out} == *"available"* ]]; then
+  __chief_spin "Checking for Chief updates ($(__chief_update_branch))..." "__chief_check_for_updates" tmp_out
+  [[ -n "${tmp_out}" && ${tmp_out} != "Chief updates available"* ]] && echo -e "${tmp_out}"
+  if [[ ${tmp_out} == "Chief updates available"* ]]; then
+    local switch_note="${tmp_out#Chief updates available}"
     # chief.etc_ask-yes-or-no prints "Proceeding..." itself on yes.
-    if chief.etc_ask-yes-or-no "Updates are available, update now?"; then
+    if chief.etc_ask-yes-or-no "${CHIEF_COLOR_GREEN}Chief updates found on $(__chief_update_branch)${CHIEF_NO_COLOR}${switch_note}. Update Chief now?"; then
 
       # We're already in CHIEF_PATH and on the correct branch
       local TARGET_BRANCH
@@ -4330,7 +4349,6 @@ You can also manually update by running git pull in the Chief directory.
       git diff --name-only ORIG_HEAD HEAD 2>/dev/null | grep -q 'templates/chief_config_template.sh' && template_changed=true
 
       chief.reload
-      cd - > /dev/null 2>&1
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
       if $template_changed; then
         echo ""
@@ -4545,6 +4563,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo
     
     # List all CHIEF_CFG_ variables from config file
+    local line
     while IFS= read -r line; do
       if [[ $line =~ ^[#]*CHIEF_CFG_([A-Z_]+)=(.*)$ ]]; then
         local var_name="${BASH_REMATCH[1]}"
@@ -4598,6 +4617,11 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "${USAGE}"
     return 1
   fi
+  # A setting name is letters, digits and _ only: it goes into grep patterns below.
+  if [[ ! "${config_name}" =~ ^[A-Z0-9_]+$ ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not a configuration option name: ${config_name}" >&2
+    return 1
+  fi
   local config_var="CHIEF_CFG_${config_name}"
   
   # Validate config name exists in user config or template
@@ -4626,8 +4650,13 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
       # Valid boolean values
       ;;
     *)
-      # String value - wrap in quotes if it contains spaces or special chars
-      if [[ "${config_value}" =~ [[:space:]\"\'$] ]]; then
+      # String value: wrap it in double quotes unless it is plain text the shell takes as is
+      # (& ; | < > ( ) * and the like would run or split when the config is sourced). Inside
+      # the quotes \ " and ` are escaped, so they stay literal; $ still expands (e.g. $HOME).
+      if [[ "${config_value}" =~ [^A-Za-z0-9_./:,@%+=~-] ]]; then
+        config_value="${config_value//\\/\\\\}"
+        config_value="${config_value//\"/\\\"}"
+        config_value="${config_value//\`/\\\`}"
         config_value="\"${config_value}\""
       fi
       ;;
@@ -4674,7 +4703,8 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   
   if grep -q "^[#]*${config_var}=" "${CHIEF_CONFIG}"; then
     # Configuration exists, update it (remove comment if present)
-    local temp_file="/tmp/chief_config_temp_$$"
+    local temp_file
+    temp_file="$(mktemp "${TMPDIR:-/tmp}/chief_config.XXXXXX")" || return 1
     # Portable way to resolve symlinks (readlink -f doesn't exist on macOS)
     local target_file="${CHIEF_CONFIG}"
     if [[ -L "${CHIEF_CONFIG}" ]]; then
@@ -4691,14 +4721,18 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     # Temporarily disable noclobber and clean up any existing temp file
     local old_noclobber=$(set +o | grep noclobber)
     set +o noclobber
-    rm -f "${temp_file}"
-    
-    if sed "s|^[#]*${config_var}=.*|${config_var}=${config_value}|" "${CHIEF_CONFIG}" > "${temp_file}" && command cp -f "${temp_file}" "${target_file}"; then
+
+    # awk with the new line from the environment: the value is copied as is, so & \ and | in it
+    # are not taken as sed replacement syntax.
+    if __chief_cfg_line="${config_var}=${config_value}" __chief_cfg_var="${config_var}" \
+        awk '{ if ($0 ~ ("^#*" ENVIRON["__chief_cfg_var"] "=")) print ENVIRON["__chief_cfg_line"]; else print }' \
+        "${CHIEF_CONFIG}" > "${temp_file}" && command cp -f "${temp_file}" "${target_file}"; then
       echo -e "${CHIEF_SYMBOL_CHECK} Updated ${config_var}"
       rm -f "${temp_file}"
     else
       echo -e "${CHIEF_SYMBOL_CROSS} Failed to update ${config_var}"
       rm -f "${temp_file}"
+      eval "${old_noclobber}"
       return 1
     fi
     
@@ -4930,6 +4964,81 @@ function __chief_parse_user_config() {
   done < "$user_config"
 }
 
+CHIEF_CONFIG_OWN_LINES_HEADER="# Your own lines, kept from your previous config by chief.config-update"
+
+function __chief_config_chunks() {
+  # Usage: __chief_config_chunks <config_file>
+  #
+  # Developer usage: Splits a config into whole shell statements ("chunks") so chief.config-update
+  # never cuts an if/fi, a function, a here-doc or a multi-line quoted value in half. Prints one
+  # record per chunk, NUL-terminated: <type> US <var> US <first line> US <text> (US is \x1f).
+  #   blank     an empty line
+  #   comment   a comment line
+  #   csetting  a commented setting line (#CHIEF_CFG_X=...), <var> is CHIEF_CFG_X
+  #   setting   a one-line CHIEF_CFG_X=... assignment, <var> is CHIEF_CFG_X
+  #   code      anything else, verbatim (may hold CHIEF_CFG_ assignments, e.g. inside an if)
+  # A statement is complete when "bash -n" accepts it with no warning. Bash 4+.
+  local file="$1" line buf="" first=0 n=0 trimmed us=$'\x1f' errs
+  local safe_value='("[^"\\$`]*"|'"'"'[^'"'"']*'"'"'|[A-Za-z0-9_./:,@%+=~-]*)'
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    if [[ -z "$buf" ]]; then
+      trimmed="${line#"${line%%[![:space:]]*}"}"
+      if [[ -z "$trimmed" ]]; then
+        printf '%s\0' "blank${us}${us}${n}${us}${line}"
+        continue
+      fi
+      if [[ "$trimmed" == '#'* ]]; then
+        if [[ "$trimmed" =~ ^#[[:space:]]*(CHIEF_CFG_[A-Z0-9_]+)= ]]; then
+          printf '%s\0' "csetting${us}${BASH_REMATCH[1]}${us}${n}${us}${line}"
+        else
+          printf '%s\0' "comment${us}${us}${n}${us}${line}"
+        fi
+        continue
+      fi
+      # Fast path: a one-line setting with a plain or simply quoted value.
+      if [[ "$trimmed" =~ ^(CHIEF_CFG_[A-Z0-9_]+)=${safe_value}[[:space:]]*(#.*)?$ ]]; then
+        printf '%s\0' "setting${us}${BASH_REMATCH[1]}${us}${n}${us}${line}"
+        continue
+      fi
+      first=$n
+      buf="$line"
+    else
+      buf+=$'\n'"$line"
+    fi
+    # A line ending in a backslash continues on the next line.
+    [[ "$buf" == *'\' ]] && continue
+    errs="$("${BASH:-bash}" -n 2>&1 <<< "$buf")" || continue
+    [[ -n "$errs" ]] && continue
+    if [[ "$buf" != *$'\n'* && "$buf" =~ ^[[:space:]]*(CHIEF_CFG_[A-Z0-9_]+)= ]]; then
+      printf '%s\0' "setting${us}${BASH_REMATCH[1]}${us}${first}${us}${buf}"
+    else
+      printf '%s\0' "code${us}${us}${first}${us}${buf}"
+    fi
+    buf=""
+  done < "$file"
+  # Never complete (the file itself has a syntax error): keep the rest as it is.
+  [[ -n "$buf" ]] && printf '%s\0' "code${us}${us}${first}${us}${buf}"
+  return 0
+}
+
+function __chief_config_known_lines() {
+  # Usage: __chief_config_known_lines <template_file>
+  #
+  # Developer usage: Prints the comment lines and old CHIEF_ setting lines Chief itself has
+  # written into configs, trimmed: the current template, and every earlier version of it in
+  # Chief's git history (when Chief is a git checkout; a --local install has only the current
+  # template, see chief.config-update for how it copes). chief.config-update drops these
+  # instead of keeping them as your own lines.
+  local template_file="$1"
+  { cat "$template_file"
+    if [[ -d "${CHIEF_PATH}/.git" ]]; then
+      git -C "${CHIEF_PATH}" log --format= -p --follow -- templates/chief_config_template.sh 2>/dev/null \
+        | grep -vE '^(\+\+\+|---) ' | sed -n 's/^[-+ ]//p'
+    fi
+  } | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -E '^(#|CHIEF_[A-Z0-9_]+=)'
+}
+
 function chief.config-update() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [OPTIONS]
 
@@ -4941,7 +5050,9 @@ ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Creates a timestamped backup only when changes are made (if backup enabled)
 - Adds any new configuration options from the template
 - Preserves your values for settings the template still has
-- Leaves out CHIEF_CFG_ settings the template no longer has
+- Leaves out CHIEF_CFG_ settings the template no longer has (and lists them)
+- Keeps your own lines (exports, if-blocks, comments) before the setting they came before;
+  a block that sets Chief settings is kept as it is, at the end
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
 - Writes settings in the template's order
@@ -5029,10 +5140,22 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   }
   
-  user_options=$(__chief_parse_user_config "$CHIEF_CONFIG") || {
-    echo -e "${CHIEF_COLOR_RED}Error: Failed to parse user config${CHIEF_NO_COLOR}"
+  # A config with a shell syntax error can't be split into whole statements safely: say where,
+  # and change nothing.
+  local syntax_errs
+  if ! syntax_errs="$("${BASH:-bash}" -n "$CHIEF_CONFIG" 2>&1)"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${CHIEF_CONFIG} has a shell syntax error, so it was not changed:" >&2
+    printf '%s\n' "$syntax_errs" | sed 's/^/  /' >&2
+    echo -e "Fix it (${CHIEF_COLOR_GREEN}chief.config${CHIEF_NO_COLOR}), then run $FUNCNAME again." >&2
     return 1
-  }
+  fi
+
+  # The config as whole statements (see __chief_config_chunks), in file order.
+  local -a ck_type=() ck_var=() ck_line=() ck_text=()
+  local c_type c_var c_line c_text
+  while IFS=$'\x1f' read -r -d '' c_type c_var c_line c_text; do
+    ck_type+=("$c_type"); ck_var+=("$c_var"); ck_line+=("$c_line"); ck_text+=("$c_text")
+  done < <(__chief_config_chunks "$CHIEF_CONFIG")
 
   # Build associative arrays for easier lookup
   declare -A template_vars template_status user_vars user_status renames
@@ -5053,11 +5176,117 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     template_order+=("$var_name")
   done <<< "$template_options"
   
-  # Load user variables  
-  while IFS='|' read -r var_name var_value status; do
-    user_vars["$var_name"]="$var_value"
-    user_status["$var_name"]="$status"
-  done <<< "$user_options"
+  # Load user variables: one-line settings (active or commented), and a multi-line value
+  # (CHIEF_CFG_X="a<newline>b"), which is written back as it was. A setting inside a block of
+  # your own (an if, a function) is not read here: the block is kept as it is (below).
+  declare -A user_text=() user_line=() block_vars=() block_line=()
+  local ci cj m_rest
+  for ci in "${!ck_type[@]}"; do
+    case "${ck_type[ci]}" in
+      setting|csetting)
+        if [[ "${ck_text[ci]}" =~ ^[[:space:]]*#?[[:space:]]*CHIEF_CFG_[A-Z0-9_]+=(.*)$ ]]; then
+          user_vars["${ck_var[ci]}"]="${BASH_REMATCH[1]}"
+          if [[ ${ck_type[ci]} == setting ]]; then
+            user_status["${ck_var[ci]}"]="active"
+            user_line["${ck_var[ci]}"]="${ck_line[ci]}"
+          else
+            user_status["${ck_var[ci]}"]="commented"
+          fi
+          unset "user_text[${ck_var[ci]}]"
+        fi
+        ;;
+      code)
+        if [[ "${ck_text[ci]}" =~ ^(CHIEF_CFG_[A-Z0-9_]+)= ]]; then
+          ck_type[ci]="msetting"
+          ck_var[ci]="${BASH_REMATCH[1]}"
+          user_vars["${ck_var[ci]}"]="${ck_text[ci]#*=}"
+          user_status["${ck_var[ci]}"]="active"
+          user_text["${ck_var[ci]}"]="${ck_text[ci]}"
+          user_line["${ck_var[ci]}"]="${ck_line[ci]}"
+        else
+          m_rest="${ck_text[ci]}"
+          while [[ "$m_rest" =~ (CHIEF_CFG_[A-Z0-9_]+)= ]]; do
+            block_vars["${BASH_REMATCH[1]}"]=1
+            block_line["${BASH_REMATCH[1]}"]="${ck_line[ci]}"
+            m_rest="${m_rest#*"${BASH_REMATCH[0]}"}"
+          done
+        fi
+        ;;
+    esac
+  done
+
+  # Your own lines: every statement that isn't a Chief setting or text Chief wrote (template
+  # comments, now or in an earlier version, and config-update's own notes). Each one is kept
+  # just before the setting that followed it in your file, so a line a setting depends on
+  # (MY_ROOT=... used by CHIEF_CFG_PLUGINS_PATH) still comes first. A block that sets Chief
+  # settings (if ...; then CHIEF_CFG_X=...; fi) is kept as it is, at the end, where it wins as
+  # it did before. Without Chief's git history (a --local install) older template comments
+  # can't be recognised by their text, so a comment that only leads up to a setting (comments
+  # and blank lines, then the setting) is taken as that setting's documentation and dropped.
+  declare -A known=()
+  local kline trimmed anchor av
+  while IFS= read -r kline; do
+    [[ -n "$kline" ]] && known["$kline"]=1
+  done < <(__chief_config_known_lines "$template_file")
+  local have_history=false
+  [[ -d "${CHIEF_PATH}/.git" ]] && have_history=true
+  local -a own_idx=() own_anchor=() old_chief_vars=()
+  local ck_count=${#ck_type[@]}
+  for ((ci = 0; ci < ck_count; ci++)); do
+    trimmed="${ck_text[ci]#"${ck_text[ci]%%[![:space:]]*}"}"
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+    # A one-line CHIEF_ variable (set or commented) that Chief's code no longer uses at all is a
+    # setting from an old template (CHIEF_RSA_KEYS_PATH, CHIEF_CORE_PLUGINS): left out and
+    # listed. One Chief still reads (CHIEF_HOST) is yours and is kept.
+    if [[ ${ck_type[ci]} == comment || ${ck_type[ci]} == code ]] && [[ "$trimmed" != *$'\n'* ]] \
+      && [[ "$trimmed" =~ ^#?[[:space:]]*(CHIEF_[A-Z0-9_]+)= ]] \
+      && ! grep -rhw -- "${BASH_REMATCH[1]}" "${CHIEF_PATH}/chief.sh" "${CHIEF_PATH}/libs" 2>/dev/null \
+        | grep -qv '^[[:space:]]*#'; then
+      [[ ${ck_type[ci]} == code ]] && old_chief_vars+=("${BASH_REMATCH[1]}")
+      continue
+    fi
+    case "${ck_type[ci]}" in
+      comment)
+        [[ "$trimmed" == '#!'* || "$trimmed" == "$CHIEF_CONFIG_OWN_LINES_HEADER" ]] && continue
+        [[ "$trimmed" == "# Renamed from "* || "$trimmed" == "# Set on upgrade:"* \
+          || "$trimmed" == "# Set in the shared settings (chief.shared config)"* \
+          || "$trimmed" == "# Also set in your own lines"* ]] && continue
+        [[ -n "${known[$trimmed]:-}" ]] && continue
+        if ! $have_history; then
+          # Skip comments and blank lines, but stop at a commented old setting (#CHIEF_X=).
+          for ((cj = ci + 1; cj < ck_count; cj++)); do
+            [[ ${ck_type[cj]} == comment && ! "${ck_text[cj]}" =~ ^[[:space:]]*#[[:space:]]*CHIEF_[A-Z0-9_]+= ]] \
+              || [[ ${ck_type[cj]} == blank ]] || break
+          done
+          if ((cj < ck_count)) && { [[ ${ck_type[cj]} == setting || ${ck_type[cj]} == csetting || ${ck_type[cj]} == msetting ]] \
+            || [[ "${ck_text[cj]}" != *$'\n'* && "${ck_text[cj]}" =~ ^[[:space:]]*#?[[:space:]]*CHIEF_[A-Z0-9_]+= ]]; }; then
+            continue
+          fi
+        fi
+        ;;
+      code)
+        [[ "$trimmed" != *$'\n'* && -n "${known[$trimmed]:-}" ]] && continue
+        ;;
+      *) continue ;;
+    esac
+    anchor=""
+    if ! [[ ${ck_type[ci]} == code && "${ck_text[ci]}" =~ CHIEF_CFG_[A-Z0-9_]+= ]]; then
+      for ((cj = ci + 1; cj < ck_count; cj++)); do
+        case "${ck_type[cj]}" in
+          setting|csetting|msetting)
+            av="${ck_var[cj]}"
+            [[ -n "${renames[$av]:-}" ]] && av="${renames[$av]}"
+            if [[ -n "${template_vars[$av]+x}" ]]; then
+              anchor="$av"
+              break
+            fi
+            ;;
+        esac
+      done
+    fi
+    own_idx+=("$ci")
+    own_anchor+=("$anchor")
+  done
 
   # Options the shared settings set (chief.shared config) aren't missing here: those win over
   # this file anyway. They're reported, not added.
@@ -5077,6 +5306,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Check for new options in template
   for template_var in "${!template_vars[@]}"; do
     if [[ -z "${user_vars[$template_var]:-}" ]]; then
+      # Set in a block of your own, which is kept: not missing.
+      [[ -n "${block_vars[$template_var]:-}" ]] && continue
       if [[ -n "${layer_vars[$template_var]:-}" ]]; then
         layer_options+=("$template_var")
         continue
@@ -5121,6 +5352,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     retired_options+=("$user_var")
     changes_needed=true
   done
+  # Old CHIEF_ settings Chief no longer reads (see above).
+  if [[ ${#old_chief_vars[@]} -gt 0 ]]; then
+    retired_options+=("${old_chief_vars[@]}")
+    changes_needed=true
+  fi
 
   # Display what will be changed
   if [[ ${#new_options[@]} -gt 0 ]]; then
@@ -5154,6 +5390,33 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.shared config), so not needed here:${CHIEF_NO_COLOR}"
     printf '  • %s\n' $(printf '%s\n' "${layer_options[@]}" | sort)
   fi
+
+  # Your own lines (see above), listed with where they go.
+  local k own_where prev_where="" own_in_place=0 own_at_end=0
+  if [[ ${#own_idx[@]} -gt 0 ]]; then
+    echo -e "\n${CHIEF_COLOR_BLUE}Your own lines, kept:${CHIEF_NO_COLOR}"
+    for k in "${!own_idx[@]}"; do
+      if [[ -n "${own_anchor[k]}" ]]; then
+        own_where="before ${own_anchor[k]}"
+        own_in_place=$((own_in_place + 1))
+      else
+        own_where="at the end of the file"
+        own_at_end=$((own_at_end + 1))
+      fi
+      if [[ "$own_where" != "$prev_where" ]]; then
+        echo "  From line ${ck_line[${own_idx[k]}]}, ${own_where}:"
+        prev_where="$own_where"
+      fi
+      printf '%s\n' "${ck_text[${own_idx[k]}]}" | sed 's/^/    /'
+    done
+  fi
+  # A block now at the end wins over a setting your old file set again after it.
+  local bvar
+  for bvar in "${!block_vars[@]}"; do
+    if [[ -n "${user_line[$bvar]:-}" ]] && ((user_line[$bvar] > block_line[$bvar])); then
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} line ${user_line[$bvar]} set ${bvar} after your block at line ${block_line[$bvar]}. The block now comes last, so its value wins."
+    fi
+  done
 
   if $dry_run; then
     echo -e "\n${CHIEF_COLOR_CYAN}Dry run completed. Use without --dry-run to apply changes.${CHIEF_NO_COLOR}"
@@ -5195,6 +5458,16 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       if [[ -n "$comments" ]]; then
         echo -e "$comments"
       fi
+
+      # Your own lines that came before this setting in your file, as they were.
+      local k own_prev=-2 own_ci
+      for k in "${!own_idx[@]}"; do
+        [[ "${own_anchor[k]}" == "$var_name" ]] || continue
+        own_ci="${own_idx[k]}"
+        ((own_prev >= 0 && own_ci > 0)) && [[ ${ck_type[own_ci - 1]} == blank ]] && echo
+        printf '%s\n' "${ck_text[own_ci]}"
+        own_prev="$own_ci"
+      done
       
       # Handle renamed variables
       local user_value=""
@@ -5230,6 +5503,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         echo "# Set in the shared settings (chief.shared config), which win over this file."
       fi
 
+      # Set only inside a block of your own (kept at the end): the template's line stays a
+      # comment, so it doesn't override the block.
+      local in_block=false
+      if [[ -z "$user_value" && -n "${block_vars[$var_name]:-}" ]]; then
+        in_block=true
+        echo "# Also set in your own lines at the end of this file, kept as they were."
+      fi
+
       # Use template default if no user value
       if [[ -z "$user_value" ]]; then
         user_value="$var_value"
@@ -5238,6 +5519,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       # Determine if should be commented
       local comment_prefix=""
       $from_layer && comment_prefix="#"
+      $in_block && comment_prefix="#"
       local check_var="$var_name"
       
       # For renamed variables, check the old variable's status
@@ -5251,15 +5533,43 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         comment_prefix="#"
       fi
       
-      echo "${comment_prefix}${var_name}=${user_value}"
+      if [[ -n "${user_text[$check_var]:-}" && "$user_value" == "${user_vars[$check_var]}" ]]; then
+        # A multi-line value, written back as it was.
+        printf '%s\n' "${comment_prefix}${var_name}=${user_text[$check_var]#*=}"
+      else
+        echo "${comment_prefix}${var_name}=${user_value}"
+      fi
       echo
     done <<< "$template_options"
-    
+
+    if ((own_at_end > 0)); then
+      echo "####################################"
+      echo "$CHIEF_CONFIG_OWN_LINES_HEADER"
+      local k own_prev=-2 own_ci
+      for k in "${!own_idx[@]}"; do
+        [[ -z "${own_anchor[k]}" ]] || continue
+        own_ci="${own_idx[k]}"
+        ((own_prev >= 0 && own_ci > 0)) && [[ ${ck_type[own_ci - 1]} == blank ]] && echo
+        printf '%s\n' "${ck_text[own_ci]}"
+        own_prev="$own_ci"
+      done
+    fi
   } > "$temp_config"
   
   # Validate the new config by checking syntax
-  if ! bash -n "$temp_config" 2>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error: Generated configuration has syntax errors${CHIEF_NO_COLOR}"
+  local gen_errs err_line
+  if ! gen_errs="$("${BASH:-bash}" -n "$temp_config" 2>&1)"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} the rewritten config would have a shell syntax error, so ${CHIEF_CONFIG} was not changed:" >&2
+    while IFS= read -r err_line; do
+      echo "  ${err_line#"$temp_config": }" >&2
+      # Show the lines it names (e.g. "line 270: ... from `if' command on line 269").
+      local err_rest="$err_line" err_n
+      while [[ "$err_rest" =~ line\ ([0-9]+) ]]; do
+        err_n="${BASH_REMATCH[1]}"
+        err_rest="${err_rest#*"${BASH_REMATCH[0]}"}"
+        sed -n "${err_n}p" "$temp_config" | sed "s/^/      ${err_n}: /" >&2
+      done
+    done <<< "$gen_errs"
     rm -f "$temp_config"
     return 1
   fi
@@ -5295,6 +5605,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   if [[ ${#retired_options[@]} -gt 0 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Left out ${#retired_options[@]} setting(s) the template no longer has${CHIEF_NO_COLOR}"
+  fi
+  if [[ ${#own_idx[@]} -gt 0 ]]; then
+    echo -e "${CHIEF_COLOR_BLUE}Kept your own lines: ${own_in_place} where they were, ${own_at_end} at the end of the file (listed above)${CHIEF_NO_COLOR}"
   fi
 }
 
@@ -5352,9 +5665,6 @@ function __chief_user_plugins_dir() {
     printf '%s\n' "${CHIEF_CFG_PLUGINS_PATH:-}"
   fi
 }
-
-# Symlinked plugins in the plugins directory still load. This is the release that drops them.
-__CHIEF_PLUGIN_SYMLINK_REMOVED_IN="v3.5.0"
 
 # True once per shell for this key. Not reset when the library is re-sourced, so chief.reload
 # does not print the same notice again. Non-interactive shells stay quiet.
@@ -5464,7 +5774,7 @@ function __chief_plugin_symlink_suggestion() {
   if [[ -L "$file" && -e "$file" ]]; then
     target="$(readlink "$file")"
     if [[ "$target" != /* ]]; then
-      dest_dir="$(cd "$(dirname "$file")" && cd "$(dirname "$target")" 2>/dev/null && pwd)" || return 1
+      dest_dir="$(builtin cd -- "$(dirname "$file")" && builtin cd -- "$(dirname "$target")" 2>/dev/null && pwd)" || return 1
       target="${dest_dir}/$(basename "$target")"
     fi
     dest_dir="$(dirname "$target")"
@@ -5472,7 +5782,8 @@ function __chief_plugin_symlink_suggestion() {
       __chief_plugin_path_phys "$dest_dir"
       return 0
     fi
-    printf '%s\n' "$dest_dir"
+    # A bare plugin file: link the file itself.
+    printf '%s\n' "$target"
     return 0
   fi
   return 1
@@ -5480,7 +5791,7 @@ function __chief_plugin_symlink_suggestion() {
 
 # User plugins, one per line, sorted by name. Seven fields separated by ASCII unit
 # separator (not a tab: empty fields must survive). name, state, origin, where, note, file, clash.
-# state: enabled, disabled, deprecated, skipped
+# state: enabled, disabled, symlink (in the plugins directory: not loaded), skipped
 # origin: plugins or extra
 # A name in the plugins directory wins over the same name on an extra path.
 function __chief_user_plugin_inventory() {
@@ -5504,7 +5815,8 @@ function __chief_user_plugin_inventory() {
         state="skipped"
         note="link target missing"
       elif [[ -L "$file" || ( "$parent" != "$dir" && -L "$parent" ) ]]; then
-        state="deprecated"
+        # A symlink in the plugins directory is not loaded (since v3.3.1): chief.plugin link.
+        state="symlink"
         note="$(__chief_plugin_symlink_suggestion "$file" 2>/dev/null || true)"
       else
         state="enabled"
@@ -5653,16 +5965,20 @@ function __chief_load_user_plugins() {
           skip_names+=("$name")
         fi
         ;;
-      deprecated|enabled)
+      symlink)
+        [[ -n ${skipped_list} ]] && skipped_list+=", "
+        skipped_list+="${CHIEF_COLOR_YELLOW}${name}${CHIEF_NO_COLOR}"
+        if __chief_plugin_notice_once "symlink:${name}"; then
+          local symlink_path="$file"
+          [[ -L "$file" ]] || symlink_path="$(dirname "$file")"
+          echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is a symlink in the plugins directory, so it was not loaded. Run ${CHIEF_COLOR_CYAN}chief.plugin link ${note:-<package-dir>}${CHIEF_NO_COLOR}, then remove the symlink ${symlink_path}." >&2
+        fi
+        ;;
+      enabled)
         if [[ -n "$file" && -f "$file" ]]; then
           [[ -n ${loaded_list} ]] && loaded_list+=", "
           loaded_list+="${CHIEF_COLOR_GREEN}${name}${CHIEF_NO_COLOR}"
           __chief_load_file "$file"
-        fi
-        if [[ "$state" == "deprecated" ]]; then
-          if __chief_plugin_notice_once "symlink:${name}"; then
-            echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is a symlink and will be removed in ${__CHIEF_PLUGIN_SYMLINK_REMOVED_IN}. Use: ${CHIEF_COLOR_CYAN}chief.plugin link ${note:-<package-dir>}${CHIEF_NO_COLOR}" >&2
-          fi
         fi
         if [[ -n "$clash" ]]; then
           if __chief_plugin_notice_once "clash:${name}"; then
@@ -5671,7 +5987,7 @@ function __chief_load_user_plugins() {
         fi
         ;;
     esac
-    if [[ -n "$clash" && "$state" != "enabled" && "$state" != "deprecated" ]]; then
+    if [[ -n "$clash" && "$state" != "enabled" ]]; then
       if __chief_plugin_notice_once "clash:${name}"; then
         echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is in the plugins directory (${file}) and also at ${clash}. The plugins directory wins; not loading both." >&2
       fi
@@ -5718,9 +6034,8 @@ function __chief_plugin_status_where() {
     [[ -n "$name" ]] || continue
     any=true
     case "$state" in
-      deprecated)
-        loc="deprecated symlink → ${note:-unknown}"
-        [[ -n "$note" ]] && loc+="  (chief.plugin link ${note})"
+      symlink)
+        loc="not loaded (symlink; use chief.plugin link${note:+ ${note}})"
         ;;
       skipped)
         if [[ "$note" == "link target missing" ]]; then
@@ -5794,6 +6109,55 @@ function __chief_plugin_parse_github_url() {
   printf '%s\n%s\n%s\n%s\n' "$owner" "$repo" "$ref" "$path"
 }
 
+# Usage: __chief_resolve_path <path>
+# Prints the physical path <path> resolves to, following every link. Returns 1 when it can't be
+# resolved (a dangling link, or no realpath and no perl).
+function __chief_resolve_path() {
+  local p="$1" out=""
+  [[ -e "$p" ]] || return 1
+  if command -v realpath >/dev/null 2>&1; then
+    out="$(realpath "$p" 2>/dev/null)"
+  fi
+  if [[ -z "$out" ]] && command -v perl >/dev/null 2>&1; then
+    out="$(perl -MCwd -e 'my $r = Cwd::realpath($ARGV[0]); print $r if defined $r' "$p" 2>/dev/null)"
+  fi
+  [[ -n "$out" ]] || return 1
+  printf '%s\n' "$out"
+}
+
+# Usage: __chief_plugin_drop_outside_links <dir> <what: install|pack> [<source_dir>]
+# Removes every symlink under <dir> that points outside the package or at nothing, and says
+# which. Links are judged where they really are: in <source_dir> when given (pack copies the
+# package to a temp folder first, where a relative or absolute link would resolve differently),
+# else in <dir>. With <source_dir>, a link that stays inside the package is re-pointed at the
+# same file under <dir>, so following it later never reads the original tree. Returns 0.
+function __chief_plugin_drop_outside_links() {
+  local root="$1" what="$2" src="${3:-$1}" src_abs root_abs link rel target why
+  src_abs="$(builtin cd -- "$src" 2>/dev/null && pwd -P)" || return 0
+  root_abs="$(builtin cd -- "$root" 2>/dev/null && pwd -P)" || return 0
+  while IFS= read -r -d '' link; do
+    rel="${link#"$src"/}"
+    # Only links that are still links in <dir> (pack stores the plugin and usage file as files).
+    [[ -L "$root/$rel" ]] || continue
+    target="$(__chief_resolve_path "$link")" || target=""
+    if [[ -n "$target" && ( "$target" == "$src_abs" || "$target" == "$src_abs"/* ) ]]; then
+      if [[ "$src" != "$root" ]]; then
+        ln -sfn "${root_abs}${target#"$src_abs"}" "$root/$rel"
+      fi
+      continue
+    fi
+    why="a link out of the plugin, or to a missing file."
+    [[ -n "$target" ]] && why="a link to ${target}, outside the plugin."
+    rm -f "$root/$rel"
+    if [[ $what == pack ]]; then
+      echo -e "${CHIEF_COLOR_YELLOW}Left out${CHIEF_NO_COLOR} ${rel}: ${why}" >&2
+    else
+      echo -e "${CHIEF_COLOR_YELLOW}Not installed${CHIEF_NO_COLOR} ${rel}: ${why}" >&2
+    fi
+  done < <(find "$src" -type l -print0 2>/dev/null)
+  return 0
+}
+
 # Create <plugins-dir>/<name>/ with the plugin file, README.md, and empty
 # files/, scripts/, and templates/ directories (.gitkeep so git keeps them).
 function __chief_plugin_write_skeleton() {
@@ -5835,7 +6199,12 @@ function __chief_plugin_write_skeleton() {
     return 1
   fi
   sed -i.bak -e "s/\$CHIEF_PLUGIN_NAME/${name}/g" -- "$plugin" && rm -f "${plugin}.bak"
-  cat > "${pkg}/README.md" <<EOF
+  # A README.md already in the folder (a package whose plugin file went missing, or one you
+  # wrote first) is yours: keep it.
+  if [[ -e "${pkg}/README.md" || -L "${pkg}/README.md" ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Kept${CHIEF_NO_COLOR} the existing ${pkg}/README.md"
+  else
+    cat > "${pkg}/README.md" <<EOF
 # ${name}
 
 Chief user plugin \`${name}\`.
@@ -5848,20 +6217,37 @@ The directory layout is optional. The simple form is one file, \`${name}_chief-p
 
 When you use a directory, \`${name}_chief-plugin.sh\` is the plugin file. It is sourced. It is not run as a script. \`files/\`, \`scripts/\`, and \`templates/\` are optional places for extra files, helper scripts, and files copied for the user. Chief does not load plugins from those three directories.
 EOF
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Created${CHIEF_NO_COLOR} ${pkg}"
 }
 
 # Copy a package directory into a stage, following symlinks so the archive
 # does not point at this machine. <name>.md is stored as README.md.
+# The plugin file and the usage file are followed wherever they point (chief.plugin link makes
+# the plugin file a link). Any other link that points outside the package (or nowhere) is left
+# out with a note: otherwise a link such as files/key -> ~/.ssh/id_ed25519 would put that file
+# in the archive.
 function __chief_plugin_stage_tree() {
-  local from="$1" stage="$2" name="$3" item base
+  local from="$1" stage="$2" name="$3" item base raw
   mkdir -p "$stage" || return 1
+  raw="$(mktemp -d "${TMPDIR:-/tmp}/chief-plugin-raw.XXXXXX")" || return 1
   for item in "$from"/*; do
     [[ -e $item || -L $item ]] || continue
     base="$(basename "$item")"
     [[ $base == "${name}.md" ]] && continue
-    cp -RL "$item" "${stage}/${base}" || return 1
+    if [[ $base == "${name}${CHIEF_PLUGIN_SUFFIX}" || $base == "README.md" ]]; then
+      cp -L "$item" "${raw}/${base}" || { rm -rf "$raw"; return 1; }
+      continue
+    fi
+    # Copy links as links first (-R does not follow them), so they can be checked.
+    cp -R "$item" "${raw}/${base}" || { rm -rf "$raw"; return 1; }
   done
+  __chief_plugin_drop_outside_links "$raw" pack "$from"
+  # Every link left points inside the package: store what it points at.
+  if [[ -n "$(ls -A "$raw")" ]]; then
+    cp -RL "$raw"/. "$stage"/ || { rm -rf "$raw"; return 1; }
+  fi
+  rm -rf "$raw"
   if [[ ! -e "${stage}/README.md" && -f "$from/${name}.md" ]]; then
     cp -L "$from/${name}.md" "${stage}/README.md" || return 1
   fi
@@ -5947,6 +6333,9 @@ function __chief_plugin_install_from_dir() {
     fi
     cp -R "$f" "${dest_pkg}/${base}" || return 1
   done
+  # A link that points outside the package (a cloned repo can hold links to anything, such as
+  # ../../../.ssh) is not installed: a later chief.plugin pack would follow it.
+  __chief_plugin_drop_outside_links "$dest_pkg" install
   echo -e "${CHIEF_COLOR_GREEN}Installed${CHIEF_NO_COLOR} ${name} into ${dest_pkg}"
   echo -e "Usage: ${dest_pkg}/README.md"
   echo -e "Run ${CHIEF_COLOR_GREEN}chief.reload${CHIEF_NO_COLOR} to load it. Chief does not commit these files."
@@ -5961,7 +6350,9 @@ A package directory is archived whole: <name>_chief-plugin.sh, README.md, and
 files/, scripts/, and templates/. A flat plugin is packed from
 <name>_chief-plugin.sh and <name>.md. Install places either archive at
 <plugins-dir>/<name>/. A symlink is packed as a regular file, so the archive
-does not point at this machine.
+does not point at this machine. A link that points outside the plugin (or at
+nothing) is left out, and pack says so; the plugin file and usage file are
+always followed.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   name    User plugin to pack
@@ -6130,6 +6521,7 @@ A local archive is a .tgz from chief.plugin pack. A GitHub URL is a public
 repository cloned over https (no SSH keys). --path is the directory in that
 repository that holds one <name>_chief-plugin.sh and its usage file (README.md
 or <name>.md), plus files/, scripts/, and templates/ when the plugin has them.
+Links in the repository that point outside the plugin are not installed.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   file.tgz     Archive to install
@@ -6298,6 +6690,16 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ! -d $bundle ]]; then
     rm -rf "$clone"
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${spec_path} is not a directory in ${spec_owner}/${spec_repo}." >&2
+    return 1
+  fi
+  # The directory itself must be in the clone, not a link out of it.
+  local clone_abs bundle_abs
+  clone_abs="$(builtin cd -- "$clone" && pwd -P)"
+  bundle_abs="$(builtin cd -- "$bundle" && pwd -P)"
+  # --path . (the plugin at the repository root) is the clone itself, which is fine.
+  if [[ -z $clone_abs || -z $bundle_abs || ( $bundle_abs != "$clone_abs" && $bundle_abs != "$clone_abs"/* ) ]]; then
+    rm -rf "$clone"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${spec_path} in ${spec_owner}/${spec_repo} is a link out of the repository. Nothing was installed." >&2
     return 1
   fi
   __chief_plugin_install_from_dir "$bundle" "$force"
@@ -6725,10 +7127,8 @@ repo adopts a shared plugins repo. update refreshes a remote one. root opens its
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   plugin_name         Name of plugin to edit (without _chief-plugin.sh suffix)
-  existing_file_path  Optional: path to an existing script; Chief creates <name>_chief-plugin.sh
-                      as a symlink to that file. Symlinks in the plugins directory are
-                      deprecated and will be removed in ${__CHIEF_PLUGIN_SYMLINK_REMOVED_IN}.
-                      A plugin that lives in its own repo uses chief.plugin link <dir|file> instead.
+  existing_file_path  No longer supported: symlinks in the plugins directory are not loaded.
+                      A plugin that lives elsewhere uses chief.plugin link <dir|file>.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --code, --vscode  Use GUI editor (Cursor if available, else VSCode; set CHIEF_CFG_EDITOR_GUI_CMD to override)
@@ -6750,7 +7150,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME disable core.ssl   # Disable core plugin ssl
   $FUNCNAME status             # List enabled/disabled plugins
   $FUNCNAME mytools            # Edit mytools_chief-plugin.sh
-  $FUNCNAME pl /path/to/pl.sh  # Symlink existing script as pl_chief-plugin.sh (relative if portable)
   $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
   $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
   $FUNCNAME delete weather     # Ask, then delete the weather package or flat file
@@ -6771,9 +7170,8 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
 - Cursor/VSCode support with --code/--vscode flag (Cursor preferred if in PATH)
 - Automatically reloads plugin on save
 - Creates new plugin from template if the plugin file does not exist yet
-- Symlink mode (two arguments) still installs a plugin symlink. It is deprecated and
-  will be removed in ${__CHIEF_PLUGIN_SYMLINK_REMOVED_IN}. Prefer chief.plugin link on the
-  package folder or the bare <name>_chief-plugin.sh file. A link whose target is missing is skipped.
+- A symlink in the plugins directory is not loaded; chief.plugin status marks it. Use
+  chief.plugin link on the package folder or the bare <name>_chief-plugin.sh file instead.
 "
 
   # --- Enable/disable/status subcommands (no options before the subcommand) ---
@@ -7009,7 +7407,8 @@ ${CHIEF_COLOR_YELLOW}File Location:${CHIEF_NO_COLOR}
     shift
   done
 
-  chief.edit-file "$HOME/.bash_profile"
+  # Always reloads on save (unlike chief.edit-file, which only reloads Chief files).
+  __chief_edit_file "$HOME/.bash_profile" "" "source"
 }
 
 function chief.bashrc() {
@@ -7083,7 +7482,8 @@ Use chief.bash_profile for most Chief and personal configurations.
     shift
   done
 
-  chief.edit-file "$HOME/.bashrc"
+  # Always reloads on save (unlike chief.edit-file, which only reloads Chief files).
+  __chief_edit_file "$HOME/.bashrc" "" "source"
 }
 
 function chief.profile() {
@@ -7158,7 +7558,8 @@ Use ~/.profile for cross-shell environment settings and ~/.bash_profile for bash
     shift
   done
 
-  chief.edit-file "$HOME/.profile"
+  # Always reloads on save (unlike chief.edit-file, which only reloads Chief files).
+  __chief_edit_file "$HOME/.profile" "" "source"
 }
 
 function chief.reload() {
@@ -7629,6 +8030,20 @@ function __chief_search_help() {
   fi
 }
 
+function __chief_whereis_hide_value() {
+  # Usage: __chief_whereis_hide_value <name> <line>
+  #
+  # Developer usage: Prints <line> with the value of any "<name>=value" assignment replaced by
+  # "<value hidden>", so chief.whereis can show where a variable is set without printing it
+  # (it is often a token or password). Function and alias lines are left as they are.
+  local name="$1" line="$2"
+  if [[ "$line" =~ alias[[:space:]]+${name}= ]]; then
+    printf '%s\n' "$line"
+  else
+    printf '%s\n' "$line" | sed -E "s/((^|[[:space:]])${name}[[:space:]]*=).*/\1<value hidden>/"
+  fi
+}
+
 function chief.whereis() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name>
 
@@ -7690,6 +8105,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   
   # Build search file list
   local search_files=()
+  local file dir plugin_dir line_num line_content
   
   # System startup scripts
   for file in ~/.bashrc ~/.bash_profile ~/.bash_login ~/.profile /etc/bashrc /etc/bash.bashrc /etc/profile; do
@@ -7751,6 +8167,8 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
         found_files+=("$file")
         echo -e "${CHIEF_COLOR_GREEN}Found in:${CHIEF_NO_COLOR} $file"
         while IFS=: read -r line_num line_content; do
+          # Never print a value: a variable found here is often a token or password.
+          line_content="$(__chief_whereis_hide_value "$name" "$line_content")"
           echo -e "  ${CHIEF_COLOR_CYAN}Line ${line_num}:${CHIEF_NO_COLOR} ${line_content}"
           ((total_found++))
         done <<< "$matches"
@@ -7805,7 +8223,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_GREEN}CURRENTLY LOADED:${CHIEF_NO_COLOR}"
     
     if $is_var; then
-      echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name}=${!name}"
+      echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name} is set ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
     fi
     
     if $is_func; then

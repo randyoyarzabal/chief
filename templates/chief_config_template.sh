@@ -132,8 +132,8 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 
 # If you have existing bash functions or scripts that you want to use as plugins,
 # leave them where they are and run chief.plugin link on the package folder or the
-# bare <name>_chief-plugin.sh file. A symlink in this directory still loads, and
-# Chief warns once per shell. Symlinks are deprecated and will be removed in v3.5.0.
+# bare <name>_chief-plugin.sh file. A symlink in this directory is not loaded:
+# Chief warns once per shell and names the chief.plugin link command to use instead.
 # A link whose target is missing on this host is skipped, with no error.
 #
 # A package at ~/code/weather (weather/weather_chief-plugin.sh):

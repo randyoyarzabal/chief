@@ -80,15 +80,17 @@ A team repo adds `--user <name>` to either command, the same name on every host.
 ### Alternative Installation Methods
 
 ```bash
-# Install to custom directory
+# Install to custom directory (same as --path "$HOME/my-chief")
 CHIEF_PATH="$HOME/my-chief" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 
-# Install specific version
-CHIEF_VERSION="v2.1.0" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+# Use a custom config file (same as --config "$HOME/my-chief-config.sh")
+CHIEF_CONFIG="$HOME/my-chief-config.sh" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 
-# Install from specific branch (for testing)
+# Install from specific branch, for testing (same as --branch dev)
 CHIEF_INSTALL_GIT_BRANCH="dev" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 ```
+
+These variables set the defaults; `--path`, `--config` and `--branch` override them. The uninstaller reads `CHIEF_PATH` and `CHIEF_CONFIG` the same way, so a custom install is removed from a Chief terminal (where both are set) without passing `--path`.
 
 ### Disconnected Installation
 

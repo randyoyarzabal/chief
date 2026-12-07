@@ -118,13 +118,9 @@ chief.plugin install https://github.com/example/tools --path plugins/weather
 
 `chief.plugin link <dir-or-file>` adds a package folder, or a bare `<name>_chief-plugin.sh` file, outside the plugins directory to `CHIEF_CFG_PLUGINS_EXTRA_PATHS` and reloads. `chief.plugin unlink <name>` removes that entry. `chief.plugin delete` refuses a linked plugin. `chief.plugin status` shows `plugins dir` or the extra path.
 
-#### `chief.plugin` symlink mode (deprecated, removed in v3.5.0)
+#### Symlinks in the plugins directory
 
-When you pass a second argument, Chief creates `<name>_chief-plugin.sh` in your plugins directory as a **symlink** to that file so the script loads like any other plugin (`chief.plugin myalias ~/scripts/foo.sh`). Chief prints one deprecation notice per shell and suggests `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file. Prefer `link` for a plugin that lives in its own repo.
-
-A link whose target is missing is skipped, with no error. `chief.plugin status` marks it skipped. Symlinked plugins will be removed in v3.5.0.
-
-A relative symlink inside one checkout still resolves until then. An absolute target is specific to the machine that created it.
+A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error. `chief.plugin <name> <existing-file>` no longer creates a symlink; it refuses and points at `chief.plugin link`.
 
 ### System Management
 

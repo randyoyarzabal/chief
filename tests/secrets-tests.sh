@@ -378,6 +378,104 @@ else
   skip "Ansible Vault saved-password test (needs ansible-vault and openssl)"
 fi
 
+# --- Sourcing under macOS /bin/bash 3.2 ---------------------------------
+if [[ -x /bin/bash ]] && (( $(/bin/bash -c 'echo ${BASH_VERSINFO[0]}') < 4 )); then
+  out="$(/bin/bash -c "source '$PROJECT_ROOT/libs/core/plugins/secrets_chief-plugin.sh'" 2>&1)"
+  if [[ $? -eq 0 && -z "$out" ]]; then
+    pass "Bash 3.2: sourcing the plugin prints nothing and succeeds"
+  else
+    fail "Bash 3.2 source; got: $out"
+  fi
+else
+  skip "Bash 3.2 source check (/bin/bash is not 3.2)"
+fi
+
+# --- What a load keeps, editors, temp files -----------------------------
+if command -v gpg >/dev/null 2>&1; then
+  mkdir -p "$WORK/bin" "$WORK/tmp"
+  printf '#!/bin/sh\n[ "$1" = -w ] && shift\nprintf "export EDITED=yes\\n" >> "$1"\n' > "$WORK/bin/ed-append"
+  printf '#!/bin/sh\nprintf "export EDITED=yes\\n" >> "$1"\nexit 3\n' > "$WORK/bin/ed-fail"
+  printf '#!/bin/sh\nexit 3\n' > "$WORK/bin/ed-fail-nochange"
+  mkdir -p "$WORK/my editors"
+  printf '#!/bin/sh\nprintf "export SPACED=yes\\n" >> "$1"\n' > "$WORK/my editors/ed space"
+  chmod +x "$WORK/my editors/ed space"
+  printf '#!/bin/sh\nprintf "export EDITED=yes\\n" >> "$1"\necho "$1" > "%s"\nkill -HUP $PPID\n' "$WORK/hup.note" > "$WORK/bin/ed-hup"
+  printf '#!/bin/sh\nprintf "declare -x NEW_TOKEN=n1\\n" > "$1"\n' > "$WORK/bin/ed-new"
+  chmod +x "$WORK/bin/"*
+  k="$WORK/keep.secrets"
+  printf '%s\n' 'declare -A DEMO_MAP=([a]=1 [b]="two words")' 'declare -x DEMO_X=x1' \
+    'layer=L; secrets_file=SF; dec=D; rc=R' '[[ -n "${DEMO_NOPE:-}" ]] && export DEMO_NEVER=1' \
+    | gpg --batch --yes --armor --passphrase-file "$WORK/old.pass" --symmetric --cipher-algo AES256 -o "$k" 2>/dev/null
+
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets_file-load '$k'; echo rc=\$?; echo \"map=\${DEMO_MAP[b]} x=\$DEMO_X names=\$layer,\$secrets_file,\$dec,\$rc\"; env | grep -c '^DEMO_X=x1'; __chief_secrets_loaded_report")"
+  if grep -q "rc=0" <<<"$out" && grep -q "map=two words x=x1 names=L,SF,D,R" <<<"$out" && grep -qx 1 <<<"$out" && grep -q "1 file(s) loaded" <<<"$out"; then
+    pass "Load: declare -A/-x and names like layer or rc survive; a false last line is not an error"
+  else
+    fail "Load keeps variables; got: $out"
+  fi
+
+  b="$WORK/syntax.secrets"
+  printf 'export DEMO_A=1\nif then\nexport DEMO_S=hunter2\n' \
+    | gpg --batch --yes --armor --passphrase-file "$WORK/old.pass" --symmetric --cipher-algo AES256 -o "$b" 2>/dev/null
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets_file-load '$b'; echo rc=\$?; echo \"a=\${DEMO_A:-unset}\"; __chief_secrets_loaded_report")"
+  if grep -q "rc=1" <<<"$out" && grep -q "syntax error (line 2)" <<<"$out" && grep -q "a=unset" <<<"$out" && grep -q "none loaded" <<<"$out" && ! grep -q hunter2 <<<"$out"; then
+    pass "Load: a syntax error loads nothing, gives the line, and shows no content"
+  else
+    fail "Load with a syntax error; got: $out"
+  fi
+
+  cp "$k" "$WORK/edit.secrets"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-append -w" -- "trap 'echo mine' INT; chief.secrets_file-edit '$WORK/edit.secrets' --load -q; echo rc=\$?; echo \"edited=\$EDITED map=\${DEMO_MAP[a]}\"; trap -p HUP INT TERM")"
+  if grep -q "rc=0" <<<"$out" && grep -q "edited=yes map=1" <<<"$out" && gpg_plain "$WORK/edit.secrets" "$WORK/old.pass" | grep -q EDITED=yes \
+     && [[ "$(grep '^trap' <<<"$out")" == "trap -- 'echo mine' SIGINT" ]] && [[ -z "$(ls "$WORK/tmp")" ]]; then
+    pass "Edit: EDITOR with arguments works, --load keeps variables, your traps come back, no temp file left"
+  else
+    fail "Edit with EDITOR arguments; got: $out"
+  fi
+
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/my editors/ed space" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo rc=\$?")"
+  if grep -q "rc=0" <<<"$out" && gpg_plain "$WORK/edit.secrets" "$WORK/old.pass" | grep -q SPACED=yes; then
+    pass "Edit: an EDITOR that is a path with spaces works"
+  else
+    fail "Edit with a spaced EDITOR path; got: $out"
+  fi
+
+  before="$(cat "$WORK/edit.secrets")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-fail-nochange" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo rc=\$?")"
+  if grep -q "exited with status 3 and nothing was changed" <<<"$out" && grep -q "rc=1" <<<"$out" && [[ "$(cat "$WORK/edit.secrets")" == "$before" && -z "$(ls "$WORK/tmp")" ]]; then
+    pass "Edit: an editor that fails without changes is reported and the file is left as it was"
+  else
+    fail "Edit with a failing editor, no changes; got: $out"
+  fi
+
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-fail" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo rc=\$?")"
+  if grep -q "exited with status 3, but the file was changed" <<<"$out" && grep -q "changes are saved" <<<"$out" && grep -q "rc=0" <<<"$out" \
+     && [[ "$(gpg_plain "$WORK/edit.secrets" "$WORK/old.pass" | grep -c EDITED=yes)" -ge 2 && -z "$(ls "$WORK/tmp")" ]]; then
+    pass "Edit: an editor that fails after changes still saves them (no terminal to ask)"
+  else
+    fail "Edit with a failing editor after changes; got: $out"
+  fi
+  before="$(cat "$WORK/edit.secrets")"
+
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-hup" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo after=\$?")"
+  tf="$(cat "$WORK/hup.note" 2>/dev/null)"
+  if [[ -n "$tf" && ! -e "$tf" && -z "$(ls "$WORK/tmp")" && "$(cat "$WORK/edit.secrets")" == "$before" ]] && ! grep -q "after=" <<<"$out"; then
+    pass "Edit: closing the terminal (HUP) mid-edit removes the plaintext temp file"
+  else
+    fail "Edit HUP cleanup (temp=$tf); got: $out"
+  fi
+
+  out="$(umask 022; run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-new" -- "chief.secrets_file-edit '$WORK/new.secrets' --backend=gpg --load; echo rc=\$?; env | grep -c '^NEW_TOKEN=n1'")"
+  mode="$(stat -c '%a' "$WORK/new.secrets" 2>/dev/null || stat -f '%Lp' "$WORK/new.secrets")"
+  if grep -q "rc=0" <<<"$out" && grep -qx 1 <<<"$out" && [[ "$mode" == "600" && -z "$(ls "$WORK/tmp")" ]]; then
+    pass "New file: created mode 600, and --load keeps declare -x"
+  else
+    fail "New file (mode=$mode); got: $out"
+  fi
+else
+  skip "Load/edit behavior tests (need gpg)"
+fi
+
 echo ""
 echo "Secrets tests: ${PASSED} passed, ${FAILED} failed, ${SKIPPED} skipped"
 [[ $FAILED -eq 0 ]]

@@ -55,14 +55,14 @@ test_bash_syntax() {
         log_info "Testing syntax: $relative_path"
     fi
     
-    if bash -n "$file" 2>/dev/null; then
+    if "$BASH" -n "$file" 2>/dev/null; then
         log_success "Syntax OK: $relative_path"
         return 0
     else
         log_error "Syntax FAILED: $relative_path"
         # Show the actual syntax error for debugging
         echo -e "${RED}Error details:${NC}"
-        bash -n "$file" 2>&1 | sed 's/^/  /'
+        "$BASH" -n "$file" 2>&1 | sed 's/^/  /'
         return 1
     fi
 }

@@ -176,19 +176,127 @@ function __chief_secrets_file_mode() {
   stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
 }
 
+# Read a password without echo into the variable named by $1. From the terminal when there is
+# one; from stdin only when there is no terminal at all (scripts). Ctrl+D at the terminal prompt
+# gives an empty password: it never falls back to reading the password from stdin.
+# No locals, so the caller's variable named by $1 is the one that gets set.
+function __chief_secrets_read_pw() {
+  if { : </dev/tty; } 2>/dev/null; then
+    read -rs "$1" </dev/tty
+  else
+    read -rs "$1"
+  fi
+}
+
+# Open $1 in the user's editor. EDITOR may carry arguments ("code -w", "subl -w"), so it is run
+# the way git runs it: as a shell command with the file appended. An EDITOR that is the path of
+# a program (even one with spaces) is run as is.
+# Usage: __chief_secrets_run_editor <file> <cksum of the file before editing>
+# Fails only when there is nothing to save: the file is gone (removed by the signal trap of
+# __chief_secrets_tmp_guard), or the editor exited non-zero without changing it. When it exited
+# non-zero but the file did change (vim exits 1 after a vimrc error), it asks whether to save
+# (default yes); with no terminal it warns and saves.
+function __chief_secrets_run_editor() {
+  local file="$1" before="$2" editor="${EDITOR:-vi}" rc answer
+  if [[ -f "$editor" && -x "$editor" ]]; then
+    "$editor" "$file"
+  else
+    eval "$editor $(printf '%q' "$file")"
+  fi
+  rc=$?
+  if [[ ! -e "$file" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} The edit was interrupted. Nothing was saved." >&2
+    return 1
+  fi
+  ((rc == 0)) && return 0
+  if [[ "$(cksum < "$file")" == "$before" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} The editor (${editor}) exited with status ${rc} and nothing was changed. Nothing was saved." >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} The editor (${editor}) exited with status ${rc}, but the file was changed." >&2
+  if { : </dev/tty; } 2>/dev/null; then
+    printf 'Save the changes? [Y/n] ' >&2
+    read -r answer </dev/tty
+    case "$answer" in
+      [nN]*)
+        echo -e "${CHIEF_COLOR_YELLOW}Not saved.${CHIEF_NO_COLOR}" >&2
+        return 1 ;;
+    esac
+  else
+    echo -e "${CHIEF_COLOR_YELLOW}No terminal to ask on, so the changes are saved.${CHIEF_NO_COLOR}" >&2
+  fi
+  return 0
+}
+
+# Remove a plaintext temp file if the shell gets HUP (terminal closed), INT or TERM while it
+# exists. __chief_secrets_tmp_release removes the file and puts the user's own traps back
+# exactly as they were (saved with trap -p).
+function __chief_secrets_tmp_guard() {
+  __chief_secrets_tmp_file="$1"
+  __chief_secrets_tmp_traps="$(trap -p HUP INT TERM)"
+  trap '__chief_secrets_tmp_signal HUP' HUP
+  trap '__chief_secrets_tmp_signal INT' INT
+  trap '__chief_secrets_tmp_signal TERM' TERM
+}
+
+function __chief_secrets_tmp_release() {
+  [[ -n "${__chief_secrets_tmp_file:-}" ]] && rm -f "$__chief_secrets_tmp_file"
+  trap - HUP INT TERM
+  [[ -n "${__chief_secrets_tmp_traps:-}" ]] && eval "$__chief_secrets_tmp_traps"
+  unset __chief_secrets_tmp_file __chief_secrets_tmp_traps
+}
+
+# Signal arrived while the plaintext existed: remove it, restore the user's traps, and deliver
+# the signal again so the shell does what it would have done (exit on HUP, abort on INT).
+function __chief_secrets_tmp_signal() {
+  __chief_secrets_tmp_release
+  kill -s "$1" $$
+}
+
+# Source decrypted secrets (the caller's __chief_sl_payload) into the shell.
+# Usage: __chief_secrets_source <hint shown on a syntax error>
+# - Checked with bash -n first, so only a real syntax error fails. After that the status of
+#   source is the file's last command (a file ending in a false test returns 1), so it is ignored.
+# - Plain assignments land in the shell, because this function and its callers
+#   (chief.secrets_file-load, chief.secrets_file-edit) use only __chief_-prefixed locals.
+# - declare/typeset at the top of the file would make locals of this function, so they are
+#   copied out as globals with their attributes (declare -A, declare -x, ...). Bash 4.2+.
+function __chief_secrets_source() {
+  local __chief_src_err __chief_src_line __chief_src_n __chief_src_d __chief_src_f
+  if ! __chief_src_err="$(printf '%s\n' "$__chief_sl_payload" | "${BASH:-bash}" -n 2>&1 >/dev/null)"; then
+    # Only the line number: bash's message can quote the line, which may hold a secret.
+    __chief_src_line="$(sed -n 's/.*line \([0-9][0-9]*\):.*/\1/p' <<<"$__chief_src_err" | head -n 1)"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} The decrypted secrets have a syntax error${__chief_src_line:+ (line ${__chief_src_line})}, so nothing was loaded.${1:+ $1}" >&2
+    return 1
+  fi
+  source <(printf '%s\n' "$__chief_sl_payload")
+  if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))); then
+    while IFS= read -r __chief_src_n; do
+      [[ -z "$__chief_src_n" || "$__chief_src_n" == __chief_* ]] && continue
+      __chief_src_d="$(declare -p "$__chief_src_n" 2>/dev/null)" || continue
+      [[ "$__chief_src_d" == "declare -"* ]] || continue
+      __chief_src_d="${__chief_src_d#declare -}"
+      __chief_src_f="${__chief_src_d%% *}"
+      [[ "$__chief_src_f" == "-" ]] && __chief_src_f=""
+      eval "declare -g${__chief_src_f} ${__chief_src_d#* }"
+    done < <(local | sed -nE 's/^(declare -[^ ]+ )?([A-Za-z_][A-Za-z0-9_]*)(=.*)?$/\2/p')
+  fi
+  return 0
+}
+
 # Prompt twice for a new password and store it in the variable named by $1.
 # Fails (without setting it) when the password is empty or the two entries differ.
 function __chief_secrets_read_new_password() {
   local p1 p2
   echo -e "${CHIEF_COLOR_CYAN}New GPG password:${CHIEF_NO_COLOR}" >&2
-  read -rs p1 </dev/tty 2>/dev/null || read -rs p1
+  __chief_secrets_read_pw p1
   echo >&2
   if [[ -z "$p1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} The new password can't be empty. Nothing changed." >&2
     return 1
   fi
   echo -e "${CHIEF_COLOR_CYAN}Confirm new GPG password:${CHIEF_NO_COLOR}" >&2
-  read -rs p2 </dev/tty 2>/dev/null || read -rs p2
+  __chief_secrets_read_pw p2
   echo >&2
   if [[ "$p1" != "$p2" ]]; then
     unset p1 p2
@@ -284,7 +392,7 @@ function __chief_secrets_rekey() {
       from_saved=true
     else
       echo -e "${CHIEF_COLOR_CYAN}Current GPG password:${CHIEF_NO_COLOR}" >&2
-      read -rs old_pass </dev/tty 2>/dev/null || read -rs old_pass
+      __chief_secrets_read_pw old_pass
       echo >&2
     fi
     dec_pw=(--passphrase-fd 3)
@@ -493,18 +601,39 @@ function __chief_secrets_offer_commit() {
   __chief_repo_offer_commit "$file" "secrets: update ${layer} secrets"
 }
 
+# The command. --load sources the secrets from here, after __chief_secrets_file_edit has
+# returned, so none of its locals (secrets_file, layer, backend, ...) can catch a variable of
+# the same name from the file. Only __chief_-prefixed locals here (see __chief_secrets_source).
 function chief.secrets_file-edit() {
+  local __chief_secrets_quiet=false __chief_se_load="" __chief_sl_payload="" __chief_se_rc
+  __chief_secrets_file_edit "$@"
+  __chief_se_rc=$?
+  ((__chief_se_rc == 0)) || return $__chief_se_rc
+  [[ -n "$__chief_se_load" ]] || return 0
+  if [[ -n "$__chief_sl_payload" ]]; then
+    # A new file: load what was just written, without asking for the password again.
+    __chief_secrets_source "Fix it with: chief.secrets_file-edit $__chief_se_load"
+    __chief_sl_payload=""
+    return 0
+  fi
+  if $__chief_secrets_quiet; then chief.secrets_file-load "$__chief_se_load" --quiet; else chief.secrets_file-load "$__chief_se_load"; fi
+}
+
+# chief.secrets_file-edit without the load. Sets the caller's __chief_secrets_quiet,
+# __chief_se_load (file to load) and, for a new file, __chief_sl_payload (its plaintext).
+function __chief_secrets_file_edit() {
   __chief_secrets_resolve_default
   if [[ -z $CHIEF_SECRETS_FILE ]]; then
     CHIEF_SECRETS_FILE="$HOME/.chief_user-secrets"
   fi
 
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
-       $FUNCNAME [--shared|--personal|--local|<file>] [--load] [--backend=gpg|ansible] [-q]
-       $FUNCNAME [--shared|--personal|--local|<file>] --rekey [--new-password-file=PATH] [--load] [-q]
+  local FUNCNAME_CMD="${FUNCNAME[1]:-chief.secrets_file-edit}"
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME_CMD
+       $FUNCNAME_CMD [--shared|--personal|--local|<file>] [--load] [--backend=gpg|ansible] [-q]
+       $FUNCNAME_CMD [--shared|--personal|--local|<file>] --rekey [--new-password-file=PATH] [--load] [-q]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-The usual command is $FUNCNAME with no file and no flag. It opens the only secrets file and does not ask. When that file is .chief_shared-secrets in the plugins repo, the same secrets are on every host that uses the repo. Chief asks only when more than one file exists, or when none do. --shared, --personal, --local, and a path are only for a different file.
+The usual command is $FUNCNAME_CMD with no file and no flag. It opens the only secrets file and does not ask. When that file is .chief_shared-secrets in the plugins repo, the same secrets are on every host that uses the repo. Chief asks only when more than one file exists, or when none do. --shared, --personal, --local, and a path are only for a different file.
 Edit/create a Bash shell secrets file (env vars, functions, etc.) encrypted with Ansible Vault or GPG.
 Content is decrypted → edited → re-encrypted. Load means decrypt → source into current shell.
 
@@ -548,20 +677,20 @@ ${CHIEF_COLOR_RED}⚠ SHARED REPO:${CHIEF_NO_COLOR} shared secrets can be opened
   Anything too sensitive for that belongs in --local.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                             # usual: the only secrets file; .chief_shared-secrets in the plugins repo is on every host
-  $FUNCNAME --personal                  # your secrets, on every host
-  $FUNCNAME --shared --load
-  $FUNCNAME ~/.my-secrets --backend=gpg
-  $FUNCNAME --rekey                     # change the password of the only file, or ask
-  $FUNCNAME ~/.my-secrets --rekey --new-password-file=~/.new-pass
+  $FUNCNAME_CMD                             # usual: the only secrets file; .chief_shared-secrets in the plugins repo is on every host
+  $FUNCNAME_CMD --personal                  # your secrets, on every host
+  $FUNCNAME_CMD --shared --load
+  $FUNCNAME_CMD ~/.my-secrets --backend=gpg
+  $FUNCNAME_CMD --rekey                     # change the password of the only file, or ask
+  $FUNCNAME_CMD ~/.my-secrets --rekey --new-password-file=~/.new-pass
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
     echo -e "${USAGE}"
     return 0
   fi
 
+  # __chief_secrets_quiet is the caller's (chief.secrets_file-edit) local, set here from -q.
   local no_load=true secrets_file="" backend="" rekey=false new_pw_file="" layer=""
-  local __chief_secrets_quiet=false
   local arg
   for arg in "$@"; do
     case "$arg" in
@@ -615,9 +744,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
     __chief_secrets_rekey "$secrets_file" "$new_pw_file" || return 1
     __chief_secrets_offer_commit "$secrets_file"
-    if ! $no_load; then
-      if $__chief_secrets_quiet; then chief.secrets_file-load "$secrets_file" --quiet; else chief.secrets_file-load "$secrets_file"; fi
-    fi
+    $no_load || __chief_se_load="$secrets_file"
     return 0
   fi
 
@@ -638,7 +765,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
 
     mkdir -p "$(dirname "$secrets_file")" || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create directory for $secrets_file"; return 1; }
-    local editor="${EDITOR:-vi}" new_layer
+    local new_layer
     new_layer="$(__chief_secrets_layer_of "$secrets_file")"
     __chief_secrets_say "${CHIEF_COLOR_GREEN}Creating new secrets file:${CHIEF_NO_COLOR} $secrets_file (backend: $backend)"
     if [[ "$new_layer" == "personal" || "$new_layer" == "shared" ]]; then
@@ -646,27 +773,36 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
     # Write the plaintext in a private temp file, never next to the encrypted one (in a repo it
     # could otherwise be committed by accident if anything stopped halfway).
+    # It is removed if the terminal closes (HUP), or on INT/TERM, while the editor is open.
     local tmpf
-    tmpf="$(mktemp)"
-    $editor "$tmpf"
+    tmpf="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-secrets.XXXXXX")" || {
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create a temporary file." >&2
+      return 1
+    }
+    __chief_secrets_tmp_guard "$tmpf"
+    if ! __chief_secrets_run_editor "$tmpf" "$(cksum < "$tmpf")"; then
+      __chief_secrets_tmp_release
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No file created."
+      return 1
+    fi
     if [[ ! -s "$tmpf" ]]; then
-      rm -f "$tmpf"
+      __chief_secrets_tmp_release
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Nothing was saved in the editor. No file created."
       return 1
     fi
-    if ! $no_load; then
-      source "$tmpf" || true
-    fi
+    # The encrypted file is created mode 600 (umask 077), not with the umask's usual 644.
     if [[ "$backend" == "ansible" ]]; then
-      ansible-vault encrypt --output "$secrets_file" "$tmpf" || { rm -f "$tmpf"; return 1; }
+      (umask 077; ansible-vault encrypt --output "$secrets_file" "$tmpf") || { __chief_secrets_tmp_release; return 1; }
     else
       if [[ -n "${CHIEF_SECRETS_PASSWORD_FILE:-}" ]] && [[ -f "$CHIEF_SECRETS_PASSWORD_FILE" ]]; then
-        gpg --batch --yes --armor --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf" || { rm -f "$tmpf"; return 1; }
+        (umask 077; gpg --batch --yes --armor --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf") || { __chief_secrets_tmp_release; return 1; }
       else
-        gpg --yes --armor --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf" || { rm -f "$tmpf"; return 1; }
+        (umask 077; gpg --yes --armor --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf") || { __chief_secrets_tmp_release; return 1; }
       fi
     fi
-    rm -f "$tmpf"
+    # --load: the caller sources this plaintext (no second password prompt).
+    $no_load || { __chief_se_load="$secrets_file"; __chief_sl_payload="$(<"$tmpf")"; }
+    __chief_secrets_tmp_release
     __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file created and encrypted."
     __chief_secrets_offer_commit "$secrets_file"
     if $no_load; then
@@ -703,20 +839,22 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     [[ "$(cksum < "$secrets_file")" == "$before_sum" ]] && unchanged=true
   else
     __chief_secrets_require_gpg || return 1
-    local tmpf errf editor gpg_pass
+    local tmpf errf gpg_pass
     # The plaintext goes in a file mktemp creates mode 600 (umask 077), so nobody else can read it
     # while the editor is open; >| writes into it even with noclobber set. The error file is a
-    # name-only temp that 2> creates (it holds no secrets).
+    # name-only temp that 2> creates (it holds no secrets). The plaintext is removed if the
+    # terminal closes (HUP), or on INT/TERM, before the edit finishes.
     tmpf="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-secrets.XXXXXX")" || {
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create a temporary file." >&2
       return 1
     }
+    __chief_secrets_tmp_guard "$tmpf"
     errf="$(__chief_secrets_tmpname)"
-    editor="${EDITOR:-vi}"
     if [[ -n "${CHIEF_SECRETS_PASSWORD_FILE:-}" ]] && [[ -f "$CHIEF_SECRETS_PASSWORD_FILE" ]]; then
       gpg --batch --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --decrypt "$secrets_file" >| "$tmpf" 2>"$errf" || {
         __chief_secrets_gpg_report "$errf" decrypt
-        rm -f "$tmpf" "$errf"
+        __chief_secrets_tmp_release
+        rm -f "$errf"
         return 1
       }
     else
@@ -726,20 +864,26 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         from_saved=true
       else
         echo -e "${CHIEF_COLOR_CYAN}GPG password:${CHIEF_NO_COLOR}" >&2
-        read -rs gpg_pass </dev/tty 2>/dev/null || read -rs gpg_pass
+        __chief_secrets_read_pw gpg_pass
         echo >&2
       fi
       gpg --batch --passphrase-fd 0 --decrypt "$secrets_file" >| "$tmpf" 2>"$errf" <<< "$gpg_pass" || {
         unset gpg_pass
         __chief_secrets_gpg_report "$errf" decrypt
         $from_saved && __chief_secrets_saved_password_hint "$secrets_file"
-        rm -f "$tmpf" "$errf"
+        __chief_secrets_tmp_release
+        rm -f "$errf"
         return 1
       }
     fi
     rm -f "$errf"
     before_sum="$(cksum < "$tmpf")"
-    "$editor" "$tmpf"
+    if ! __chief_secrets_run_editor "$tmpf" "$before_sum"; then
+      unset gpg_pass
+      __chief_secrets_tmp_release
+      echo -e "${CHIEF_COLOR_YELLOW}Nothing changed:${CHIEF_NO_COLOR} $secrets_file was left as it was." >&2
+      return 1
+    fi
     if [[ "$(cksum < "$tmpf")" == "$before_sum" ]]; then
       unchanged=true
       unset gpg_pass
@@ -747,7 +891,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       errf="$(__chief_secrets_tmpname)"
       gpg --batch --yes --armor --passphrase-file "$CHIEF_SECRETS_PASSWORD_FILE" --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf" 2>"$errf" || {
         __chief_secrets_gpg_report "$errf" encrypt
-        rm -f "$tmpf" "$errf"
+        __chief_secrets_tmp_release
+        rm -f "$errf"
         return 1
       }
     else
@@ -755,12 +900,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       gpg --batch --yes --armor --passphrase-fd 0 --symmetric --cipher-algo AES256 -o "$secrets_file" "$tmpf" 2>"$errf" <<< "$gpg_pass" || {
         unset gpg_pass
         __chief_secrets_gpg_report "$errf" encrypt
-        rm -f "$tmpf" "$errf"
+        __chief_secrets_tmp_release
+        rm -f "$errf"
         return 1
       }
       unset gpg_pass
     fi
-    rm -f "$tmpf" "$errf"
+    __chief_secrets_tmp_release
+    rm -f "$errf"
   fi
 
   if $unchanged; then
@@ -771,7 +918,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if $no_load; then
     $unchanged || __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file edited (not loaded). Load with: chief.secrets_file-load ${secrets_file:+$secrets_file}"
   else
-    if $__chief_secrets_quiet; then chief.secrets_file-load "$secrets_file" --quiet; else chief.secrets_file-load "$secrets_file"; fi
+    __chief_se_load="$secrets_file"
   fi
 }
 
@@ -1312,7 +1459,10 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
 # load is visible even when it was silent (--quiet) or done by a start-up file.
 # Per shell; kept across chief.reload (re-sourcing this plugin must not reset it).
 # Entry: CHIEF_SECRETS_LOADED[<abs path>]="<time>|<backend>|<origin>|<password source>|<quiet>"
-if ! declare -p CHIEF_SECRETS_LOADED >/dev/null 2>&1; then
+# declare -gA needs Bash 4.2+. macOS /bin/bash 3.2 sources this file silently (no record there;
+# interactive Chief needs Bash 4+ anyway).
+if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))) \
+  && ! declare -p CHIEF_SECRETS_LOADED >/dev/null 2>&1; then
   declare -gA CHIEF_SECRETS_LOADED=()
 fi
 
@@ -1419,24 +1569,24 @@ function __chief_secrets_no_saved_note() {
 # With CHIEF_CFG_VERBOSE=true (interactive), it says which files it loaded, like the other
 # start-up steps, and those loads aren't marked silent.
 function __chief_secrets_autoload() {
-  local mode
+  local __chief_sa_mode  # __chief_ name: secrets are sourced below this function
   if [[ $- == *i* ]]; then
-    mode="${CHIEF_CFG_SECRETS_LOAD:-false}"
-    case "$mode" in
+    __chief_sa_mode="${CHIEF_CFG_SECRETS_LOAD:-false}"
+    case "$__chief_sa_mode" in
       false|"") return 0 ;;
       true|saved) ;;
       *)
-        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_SECRETS_LOAD='${mode}' isn't one of false, true or saved, so secrets weren't loaded. Fix it with: ${CHIEF_COLOR_CYAN}chief.config-set secrets_load true${CHIEF_NO_COLOR}" >&2
+        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_SECRETS_LOAD='${__chief_sa_mode}' isn't one of false, true or saved, so secrets weren't loaded. Fix it with: ${CHIEF_COLOR_CYAN}chief.config-set secrets_load true${CHIEF_NO_COLOR}" >&2
         return 0 ;;
     esac
   else
     [[ "${CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE:-false}" == "true" ]] || return 0
-    mode=quiet
+    __chief_sa_mode=quiet
   fi
   [[ -n "$(__chief_secrets_existing_layers)" ]] || return 0
   local __chief_secrets_saved_only=false
-  [[ "$mode" != "true" ]] && __chief_secrets_saved_only=true
-  if [[ "$mode" == "quiet" ]]; then
+  [[ "$__chief_sa_mode" != "true" ]] && __chief_secrets_saved_only=true
+  if [[ "$__chief_sa_mode" == "quiet" ]]; then
     chief.secrets_file-load --quiet >/dev/null 2>&1 </dev/null
     return 0
   fi
@@ -1463,17 +1613,50 @@ function __chief_secrets_autoload_report() {
   echo -e "${CHIEF_COLOR_GREEN}Secrets loaded:${CHIEF_NO_COLOR} $(printf '%s' "${done[*]}" | sed 's/;/, /g')"
 }
 
+# The command. The decrypted file is sourced from here (__chief_secrets_source), after
+# __chief_secrets_file_load has decrypted it, so only __chief_-prefixed locals are in scope:
+# a local named file, layer or rc would catch the file's variable of that name and drop it.
 function chief.secrets_file-load() {
+  local __chief_secrets_quiet=false __chief_sl_payload="" __chief_sl_file="" __chief_sl_backend="" \
+    __chief_sl_pwsrc="" __chief_sl_hint="" __chief_sl_layers=() __chief_sl_q=() __chief_sl_item \
+    __chief_sl_one __chief_sl_rc=0
+  __chief_secrets_file_load "$@" || return $?
+  # No file given: load every layer that exists (shared, personal, this host), in that order.
+  # A failure in one doesn't stop the others; the return code says whether all of them loaded.
+  if ((${#__chief_sl_layers[@]} > 0)); then
+    $__chief_secrets_quiet && __chief_sl_q=(--quiet)
+    for __chief_sl_item in "${__chief_sl_layers[@]}"; do
+      chief.secrets_file-load "${__chief_sl_item#*$'\t'}" "${__chief_sl_q[@]}"
+      __chief_sl_one=$?
+      ((__chief_sl_one == 0)) && continue
+      __chief_sl_rc=1
+      # 3: skipped for having no saved password; that note already says what to do.
+      ((__chief_sl_one == 3)) || echo -e "${CHIEF_COLOR_YELLOW}Skipped the ${__chief_sl_item%%$'\t'*} secrets${CHIEF_NO_COLOR} ($(__chief_secrets_tilde "${__chief_sl_item#*$'\t'}")); the others still load." >&2
+    done
+    return $__chief_sl_rc
+  fi
+  [[ -n "$__chief_sl_file" ]] || return 0
+  __chief_secrets_source "$__chief_sl_hint" || { __chief_sl_payload=""; return 1; }
+  __chief_sl_payload=""
+  __chief_secrets_record_load "$__chief_sl_file" "$__chief_sl_backend" "$__chief_sl_pwsrc"
+  __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file loaded (${__chief_sl_backend})."
+}
+
+# chief.secrets_file-load up to the decrypt. Sets the caller's __chief_secrets_quiet and either
+# __chief_sl_layers (no file given: one "<layer><TAB><file>" per existing file) or
+# __chief_sl_file, __chief_sl_payload (plaintext), __chief_sl_backend and __chief_sl_pwsrc.
+function __chief_secrets_file_load() {
   __chief_secrets_resolve_default
   if [[ -z $CHIEF_SECRETS_FILE ]]; then
     CHIEF_SECRETS_FILE="$HOME/.chief_user-secrets"
   fi
 
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
-       $FUNCNAME [--shared|--personal|--local|<file>] [-q|--quiet]
+  local FUNCNAME_CMD="${FUNCNAME[1]:-chief.secrets_file-load}"
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME_CMD
+       $FUNCNAME_CMD [--shared|--personal|--local|<file>] [-q|--quiet]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-The usual command is $FUNCNAME with no file and no flag. It loads every secrets file that exists and does not ask. When the only file is .chief_shared-secrets in the plugins repo, that is the file it loads, and the same secrets are on every host that uses the repo. It does not ask when more than one exists; it loads each of them. --shared, --personal, --local, and a path load just that one file.
+The usual command is $FUNCNAME_CMD with no file and no flag. It loads every secrets file that exists and does not ask. When the only file is .chief_shared-secrets in the plugins repo, that is the file it loads, and the same secrets are on every host that uses the repo. It does not ask when more than one exists; it loads each of them. --shared, --personal, --local, and a path load just that one file.
 Load (decrypt and source) an encrypted Bash secrets file into the current shell.
 Backend is auto-detected from the file (Ansible Vault or GPG); you never specify it for load.
 
@@ -1509,11 +1692,11 @@ ${CHIEF_COLOR_GREEN}Load at start-up (instead of a line in ~/.bash_profile):${CH
   With CHIEF_CFG_VERBOSE=true, start-up says which files it loaded.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                             # usual: every secrets file; with only .chief_shared-secrets, that file, on every host
-  $FUNCNAME --shared                    # just the shared file
-  $FUNCNAME --quiet                     # same as no arguments, without the success line
+  $FUNCNAME_CMD                             # usual: every secrets file; with only .chief_shared-secrets, that file, on every host
+  $FUNCNAME_CMD --shared                    # just the shared file
+  $FUNCNAME_CMD --quiet                     # same as no arguments, without the success line
 "
-  local arg secrets_file="" __chief_secrets_quiet=false layer=""
+  local arg secrets_file="" layer=""
   for arg in "$@"; do
     case "$arg" in
       -\?|--help) echo -e "${USAGE}"; return 0 ;;
@@ -1527,26 +1710,15 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ -z "$secrets_file" && -n "$layer" ]]; then
     secrets_file="$(__chief_secrets_pick_file existing "$layer")" || return 1
   fi
-  # No file: load every layer that exists (shared, personal, this host), in that order. A failure
-  # in one doesn't stop the others; the return code says whether all of them loaded.
+  # No file: the caller loads every layer that exists (shared, personal, this host).
   if [[ -z "$secrets_file" ]]; then
-    local lines=() line rc=0 qflag=()
-    $__chief_secrets_quiet && qflag=(--quiet)
-    while IFS= read -r line; do lines+=("$line"); done < <(__chief_secrets_existing_layers)
-    if (( ${#lines[@]} == 0 )); then
+    local line
+    while IFS= read -r line; do __chief_sl_layers+=("$line"); done < <(__chief_secrets_existing_layers)
+    if (( ${#__chief_sl_layers[@]} == 0 )); then
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No secrets file found (shared, personal or this host). Create one with chief.secrets_file-edit."
       return 1
     fi
-    local one
-    for line in "${lines[@]}"; do
-      chief.secrets_file-load "${line#*$'\t'}" "${qflag[@]}"
-      one=$?
-      (( one == 0 )) && continue
-      rc=1
-      # 3: skipped for having no saved password; that note already says what to do.
-      (( one == 3 )) || echo -e "${CHIEF_COLOR_YELLOW}Skipped the ${line%%$'\t'*} secrets${CHIEF_NO_COLOR} ($(__chief_secrets_tilde "${line#*$'\t'}")); the others still load." >&2
-    done
-    return $rc
+    return 0
   fi
   if [[ "$secrets_file" != /* ]]; then
     secrets_file="$(realpath "$secrets_file" 2>/dev/null || echo "$(pwd)/$secrets_file")"
@@ -1593,13 +1765,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     }
     unset spw
     rm -f "$aerrf"
-    if source <(printf '%s\n' "$adec"); then
-      __chief_secrets_record_load "$secrets_file" ansible-vault "$pw_src"
-      __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file loaded (ansible-vault)."
-    else
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Sourcing decrypted content failed (syntax error). Check with: ansible-vault view $secrets_file | bash -n"
-      return 1
-    fi
+    __chief_sl_file="$secrets_file" __chief_sl_payload="$adec" __chief_sl_backend=ansible-vault __chief_sl_pwsrc="$pw_src"
+    __chief_sl_hint="Check with: ansible-vault view $secrets_file | bash -n"
+    unset adec
   else
     __chief_secrets_require_gpg || return 1
     local dec gpg_pass errf from_saved=false pw_src="prompt"
@@ -1623,7 +1791,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         return 3
       else
         echo -e "${CHIEF_COLOR_CYAN}GPG password:${CHIEF_NO_COLOR}" >&2
-        read -rs gpg_pass </dev/tty 2>/dev/null || read -rs gpg_pass
+        __chief_secrets_read_pw gpg_pass
         echo >&2
       fi
       dec="$(gpg --batch --passphrase-fd 0 --decrypt "$secrets_file" 2>"$errf" <<< "$gpg_pass")" || {
@@ -1636,13 +1804,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       unset gpg_pass
     fi
     rm -f "$errf"
-    if source <(printf '%s' "$dec"); then
-      __chief_secrets_record_load "$secrets_file" gpg "$pw_src"
-      __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file loaded (gpg)."
-    else
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Sourcing decrypted content failed (syntax error)."
-      return 1
-    fi
+    __chief_sl_file="$secrets_file" __chief_sl_payload="$dec" __chief_sl_backend=gpg __chief_sl_pwsrc="$pw_src"
+    __chief_sl_hint="Fix it with: chief.secrets_file-edit $secrets_file"
+    unset dec
   fi
 }
 

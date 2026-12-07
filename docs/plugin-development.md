@@ -196,15 +196,9 @@ chief.plugin link ~/code/lab/lab_chief-plugin.sh
 
 A path that is missing, or that is not a package and not a `<name>_chief-plugin.sh` file, is skipped with one warning per shell. Chief still loads.
 
-### Symlink mode (deprecated, removed in v3.5.0)
+### Symlinks in the plugins directory
 
-`chief.plugin <name> <existing-script>` still writes a symlink named `<name>_chief-plugin.sh` in the plugins directory. Chief loads it and prints one deprecation notice per shell, suggesting `chief.plugin link` on the package folder or the bare plugin file. A link whose target is missing is skipped, with no error.
-
-```bash
-chief.plugin teamtools ./scripts/team_tools.sh
-```
-
-Prefer `chief.plugin link` when the plugin is a package or a bare `<name>_chief-plugin.sh` in its own repo. A relative symlink inside one checkout still works until v3.5.0. An absolute symlink does not survive a machine that does not have that path.
+A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error. `chief.plugin <name> <existing-script>` no longer creates a symlink; it refuses and points at `chief.plugin link`.
 
 ### Plugin Template
 

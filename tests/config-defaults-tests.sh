@@ -19,7 +19,7 @@ PASS=0; FAIL=0
 # Usage: expect <label> <want-exit-code> <config-lines> <expr>
 expect() {
     local label="$1" want="$2" cfg="$3" expr="$4" got
-    CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null bash -c '
+    CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null "$BASH" -c '
         source "$CHIEF_PATH/VERSION"
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         unset CHIEF_CFG_SSH_LOAD_KEYS CHIEF_CFG_SSH_KEYS_PATH
@@ -54,7 +54,7 @@ cp "$PROJECT_ROOT/VERSION" "$REPO/VERSION"
 branch_is() { # <label> <checkout> <config-value|-unset-> <expected>
     local label="$1" ref="$2" cfg="$3" want="$4" got
     git -C "$REPO" checkout -q "$ref" 2>/dev/null
-    got="$(CHIEF_PATH="$REPO" bash -c '
+    got="$(CHIEF_PATH="$REPO" CHIEF_CONFIG=/dev/null "$BASH" -c '
         source "'"$PROJECT_ROOT"'/libs/core/chief_library.sh" >/dev/null 2>&1
         if [[ "$1" == -unset- ]]; then unset CHIEF_CFG_UPDATE_BRANCH; else CHIEF_CFG_UPDATE_BRANCH="$1"; fi
         __chief_update_branch' _ "$cfg" 2>/dev/null)"
@@ -74,7 +74,7 @@ expect "template: update branch is auto"   0 "$TEMPLATE" '[[ "$CHIEF_CFG_UPDATE_
 STALE="$(mktemp -d "${TMPDIR:-/tmp}/chief-stale-test.XXXXXX")"
 cp "$PROJECT_ROOT/VERSION" "$STALE/VERSION"
 stale_out() { # <loaded-version> -> hint output
-    CHIEF_PATH="$STALE" bash -c '
+    CHIEF_PATH="$STALE" CHIEF_CONFIG=/dev/null "$BASH" -c '
         source "'"$PROJECT_ROOT"'/libs/core/chief_library.sh" >/dev/null 2>&1
         CHIEF_VERSION="$1"; __chief_stale_hint' _ "$1" 2>/dev/null
 }
@@ -92,7 +92,7 @@ rm -rf "$STALE"
 CFGDIR="$(mktemp -d "${TMPDIR:-/tmp}/chief-cfgset-test.XXXXXX")"
 cfgset_out() { # <name> <value> -> chief.config-set output, against a throwaway config
     printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_PROMPT=false\nCHIEF_CFG_MULTILINE_PROMPT=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_CONFIG_UPDATE_BACKUP=false\n' > "$CFGDIR/config.sh"
-    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$CFGDIR/config.sh" bash -c '
+    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$CFGDIR/config.sh" "$BASH" -c '
         source "$CHIEF_CONFIG"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         chief.config-set -y "$1" "$2"' _ "$1" "$2" </dev/null 2>&1
 }
@@ -117,7 +117,7 @@ rm -rf "$CFGDIR"
 
 # Banner indicators: which, in what order, how many lines, and the compact style.
 banner_out() { # <env assignments...> -> banner text (no color)
-    env NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CFG_PLUGINS_TYPE=remote CHIEF_CFG_PLUGINS_CHECK_UPDATES=false "$@" bash -c '
+    env NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null CHIEF_CFG_PLUGINS_TYPE=remote CHIEF_CFG_PLUGINS_CHECK_UPDATES=false "$@" "$BASH" -c '
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1; __chief.banner' </dev/null 2>/dev/null
 }
 bcheck() { # <label> <0|1 result>
@@ -142,7 +142,7 @@ bcheck "banner compact: small logo, indicators beside it, version under it" "$( 
 # (CHIEF_CFG_PLUGINS_GIT_PATH has three "#   CHIEF_CFG_PLUGINS_GIT_PATH=..." examples).
 DUPDIR="$(mktemp -d "${TMPDIR:-/tmp}/chief-dup-test.XXXXXX")"
 cfgupdate() { # <config file>
-    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$1" bash -c '
+    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$1" "$BASH" -c '
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         chief.config-update --force --no-backup >/dev/null 2>&1' </dev/null
 }
@@ -185,13 +185,144 @@ out_names="$(grep -E '^#?CHIEF_CFG_[A-Z_]+=' "$DUPDIR/healthy.sh" | sed -E 's/^#
 if [[ "$tpl_names" == "$out_names" ]]; then
     echo -e "${GREEN}[PASS]${NC} config-update: writes settings in the template's order"; PASS=$((PASS + 1))
 else echo -e "${RED}[FAIL]${NC} config-update order drifted from the template"; FAIL=$((FAIL + 1)); fi
+# Under Bash < 4 the merge can't work (no associative arrays): config-update must refuse and
+# leave the config exactly as it was. CHIEF_TEST_BASH_VERSINFO_MAJOR simulates Bash 3.2.
+cp "$PROJECT_ROOT/templates/chief_config_template.sh" "$DUPDIR/oldbash.sh"
+cp "$DUPDIR/oldbash.sh" "$DUPDIR/oldbash.orig"
+out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/oldbash.sh" CHIEF_TEST_BASH_VERSINFO_MAJOR=3 "$BASH" -c '
+    source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+    chief.config-update --force --no-backup' </dev/null 2>&1)"; rc=$?
+if [[ $rc -ne 0 && "$out" == *"needs Bash 4"* && "$out" != *"update complete"* ]] && cmp -s "$DUPDIR/oldbash.sh" "$DUPDIR/oldbash.orig" \
+   && [[ -z "$(find "$DUPDIR" -name 'oldbash.sh?*' ! -name oldbash.orig)" ]]; then
+    echo -e "${GREEN}[PASS]${NC} config-update under Bash < 4: refuses and leaves the config unchanged"; PASS=$((PASS + 1))
+else echo -e "${RED}[FAIL]${NC} config-update under Bash < 4 (rc=$rc, output: '$out')"; FAIL=$((FAIL + 1)); fi
+# The user's own lines (not CHIEF_CFG_ settings) are kept in their own section; retired
+# CHIEF_CFG_ settings are dropped; a second run doesn't add them again.
+cat > "$DUPDIR/own.sh" <<'EOF'
+CHIEF_CFG_BANNER=false
+export MY_THING=1
+# my own note
+CHIEF_CFG_BANNER_SHOW_TRACKING=false
+alias ll="ls -l"
+EOF
+cfgupdate "$DUPDIR/own.sh"; cfgupdate "$DUPDIR/own.sh"
+own_section="$(sed -n '/^# Your own lines, kept from your previous config/,$p' "$DUPDIR/own.sh")"
+if [[ "$own_section" == *$'\nexport MY_THING=1'* && "$own_section" == *$'\n# my own note'* && "$own_section" == *$'\nalias ll="ls -l"'* ]] \
+   && [[ "$(grep -c '^# Your own lines, kept from your previous config' "$DUPDIR/own.sh")" -eq 1 ]] \
+   && [[ "$(grep -c '^export MY_THING=1$' "$DUPDIR/own.sh") $(grep -c '^# my own note$' "$DUPDIR/own.sh") $(grep -c '^alias ll=' "$DUPDIR/own.sh")" == "1 1 1" ]] \
+   && ! grep -Eq '^#?[[:space:]]*CHIEF_CFG_BANNER_SHOW_TRACKING=' "$DUPDIR/own.sh" \
+   && grep -q '^CHIEF_CFG_BANNER=false$' "$DUPDIR/own.sh"; then
+    echo -e "${GREEN}[PASS]${NC} config-update: keeps your own lines once (run twice), drops retired settings"; PASS=$((PASS + 1))
+else echo -e "${RED}[FAIL]${NC} config-update own lines (section: '$own_section')"; FAIL=$((FAIL + 1)); fi
+
+# chief.config-set writes a value that reads back exactly: sed and shell metacharacters
+# (& \ | / quotes, backquotes) are not interpreted. ($ is left to expand, like a path setting.)
+cp "$PROJECT_ROOT/templates/chief_config_template.sh" "$DUPDIR/set.sh"
+roundtrip() { # <value> -> 0 when CHIEF_CFG_USER reads back as <value>
+    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/set.sh" "$BASH" -c '
+        source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+        chief.config-set -y user "$1" >/dev/null 2>&1 || exit 2
+        line="$(grep "^CHIEF_CFG_USER=" "$CHIEF_CONFIG")"; [[ $(grep -c "^CHIEF_CFG_USER=" "$CHIEF_CONFIG") -eq 1 ]] || exit 3
+        unset CHIEF_CFG_USER; eval "$line"; [[ "$CHIEF_CFG_USER" == "$1" ]]' _ "$1" </dev/null
+}
+for v in 'a&b' 'back\slash \\ \n' 'pipe|bar /slash/ #hash' 'dq"sq'"'"'mix' 'tick `id` &&|\'; do
+    if roundtrip "$v"; then printf '%b config-set round-trips: %s\n' "${GREEN}[PASS]${NC}" "$v"; PASS=$((PASS + 1))
+    else printf '%b config-set round-trip failed for: %s (written: %s)\n' "${RED}[FAIL]${NC}" "$v" "$(grep '^CHIEF_CFG_USER=' "$DUPDIR/set.sh")"; FAIL=$((FAIL + 1)); fi
+done
+
+# An on/off setting is compared, never run: CHIEF_CFG_BANNER=yes must not run `yes` and
+# counts as off. A `yes` on PATH leaves a marker if anything runs it.
+mkdir -p "$DUPDIR/bin" "$DUPDIR/plugins"
+printf '#!/bin/sh\ntouch "%s/yes-ran"\n' "$DUPDIR" > "$DUPDIR/bin/yes"; chmod +x "$DUPDIR/bin/yes"
+banner_cfg() { # <banner value> -> output of a full chief.sh load
+    printf 'CHIEF_CFG_BANNER=%s\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_CHECK_UPDATES=false\n' "$1" "$DUPDIR/plugins" > "$DUPDIR/banner.sh"
+    PATH="$DUPDIR/bin:$PATH" NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/banner.sh" "$BASH" --norc --noprofile -c '
+        source "$CHIEF_PATH/chief.sh"; __chief_true "$CHIEF_CFG_BANNER" && echo "BANNER_ON" || echo "BANNER_OFF"' </dev/null 2>&1
+}
+out_yes="$(banner_cfg yes)"; out_true="$(banner_cfg true)"
+if [[ ! -e "$DUPDIR/yes-ran" && "$out_yes" == *BANNER_OFF* && "$out_true" == *BANNER_ON* && "$out_yes" != *"tracking:"* ]]; then
+    echo -e "${GREEN}[PASS]${NC} CHIEF_CFG_BANNER=yes is not run as a command and counts as off"; PASS=$((PASS + 1))
+else echo -e "${RED}[FAIL]${NC} CHIEF_CFG_BANNER=yes (ran yes: $([[ -e "$DUPDIR/yes-ran" ]] && echo yes || echo no); output: '$out_yes')"; FAIL=$((FAIL + 1)); fi
+
+# More chief.config-update cases. cfgupdate_out prints its output and "rc=N".
+cfgupdate_out() { # <config file> [chief path]
+    NO_COLOR=1 HOME="$DUPDIR" CHIEF_PATH="${2:-$PROJECT_ROOT}" CHIEF_CONFIG="$1" "$BASH" -c '
+        source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+        chief.config-update --force --no-backup; echo "rc=$?"' </dev/null 2>&1
+}
+pass_fail() { # <label> <0|1> [detail]
+    if [[ "$2" == 0 ]]; then echo -e "${GREEN}[PASS]${NC} $1"; PASS=$((PASS + 1))
+    else echo -e "${RED}[FAIL]${NC} $1${3:+ ($3)}"; FAIL=$((FAIL + 1)); fi
+}
+# A setting inside an if/fi block: the block is kept whole, the file still parses, and the
+# setting is not reported as a new option.
+cat > "$DUPDIR/ifblock.sh" <<'EOF'
+CHIEF_CFG_BANNER=false
+if [[ "$(hostname)" == work* ]]; then
+  CHIEF_CFG_VERBOSE=true
+fi
+EOF
+out="$(cfgupdate_out "$DUPDIR/ifblock.sh")"
+block=$'if [[ "$(hostname)" == work* ]]; then\n  CHIEF_CFG_VERBOSE=true\nfi'
+pass_fail "config-update: an if/fi block with a setting is kept whole, file parses, not listed as new" \
+    "$( [[ "$out" == *"rc=0"* && "$(cat "$DUPDIR/ifblock.sh")" == *"$block"* && "$out" != *"• CHIEF_CFG_VERBOSE"* ]] \
+        && "$BASH" -n "$DUPDIR/ifblock.sh" 2>/dev/null; echo $?)" "$out"
+# A value over two lines is written back as it was.
+printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_BANNER_INDICATORS="alias\nplugins tracking"\n' > "$DUPDIR/multiline.sh"
+out="$(cfgupdate_out "$DUPDIR/multiline.sh")"
+pass_fail "config-update: a multi-line value is written back unchanged" \
+    "$( [[ "$out" == *"rc=0"* && "$(cat "$DUPDIR/multiline.sh")" == *$'\nCHIEF_CFG_BANNER_INDICATORS="alias\nplugins tracking"\n'* ]] \
+        && [[ "$(grep -c 'CHIEF_CFG_BANNER_INDICATORS="alias' "$DUPDIR/multiline.sh")" -eq 1 ]]; echo $?)" "$out"
+# Your own variable used by a setting stays directly above it, and a second run is a no-op.
+printf 'CHIEF_CFG_BANNER=false\nMY_ROOT="$HOME/code"\nCHIEF_CFG_PLUGINS_PATH="${MY_ROOT}/x"\n' > "$DUPDIR/myroot.sh"
+cfgupdate_out "$DUPDIR/myroot.sh" >/dev/null; cp "$DUPDIR/myroot.sh" "$DUPDIR/myroot.first"
+cfgupdate_out "$DUPDIR/myroot.sh" >/dev/null
+pass_fail "config-update: MY_ROOT stays directly above the setting that uses it" \
+    "$(grep -B1 '^CHIEF_CFG_PLUGINS_PATH=' "$DUPDIR/myroot.sh" | head -1 | grep -qx 'MY_ROOT="$HOME/code"'; echo $?)"
+pass_fail "config-update: a second run gives an identical file" "$(cmp -s "$DUPDIR/myroot.sh" "$DUPDIR/myroot.first"; echo $?)"
+# A config with a syntax error: refused, unchanged, and the message names the line.
+printf 'CHIEF_CFG_BANNER=false\nif true; then\n  CHIEF_CFG_HINTS=false\n' > "$DUPDIR/broken-syntax.sh"
+cp "$DUPDIR/broken-syntax.sh" "$DUPDIR/broken-syntax.orig"
+out="$(cfgupdate_out "$DUPDIR/broken-syntax.sh")"
+pass_fail "config-update: a config with a syntax error is refused, unchanged, line named" \
+    "$( [[ "$out" == *"rc=1"* && "$out" == *"syntax error"* && "$out" =~ line\ [0-9]+ ]] && cmp -s "$DUPDIR/broken-syntax.sh" "$DUPDIR/broken-syntax.orig"; echo $?)" "$out"
+# An old template's config, in a copy of Chief without .git: nothing counts as your own lines.
+if git -C "$PROJECT_ROOT" cat-file -e b5d48df:templates/chief_config_template.sh 2>/dev/null; then
+    mkdir -p "$DUPDIR/nogit"
+    (cd "$PROJECT_ROOT" && tar --exclude=.git -cf - .) | (cd "$DUPDIR/nogit" && tar -xf -)
+    git -C "$PROJECT_ROOT" show b5d48df:templates/chief_config_template.sh > "$DUPDIR/oldtpl.sh"
+    out="$(cfgupdate_out "$DUPDIR/oldtpl.sh" "$DUPDIR/nogit")"
+    pass_fail "config-update: an old template's config (no .git) keeps no own lines" \
+        "$( [[ "$out" == *"rc=0"* && "$out" != *"Kept your own lines"* ]] && ! grep -q '^# Your own lines' "$DUPDIR/oldtpl.sh"; echo $?)" "$out"
+else
+    echo "    (old template b5d48df not in this clone, e.g. a shallow CI checkout; skipped)"
+fi
+
+# Prompt, start-up and version output.
+lib_eval() { # <code> -> output with the library loaded
+    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null "$BASH" -c '
+        source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+        eval "$1"' _ "$1" </dev/null 2>&1
+}
+out="$(lib_eval '__git_ps1() { :; }; false; __chief_build_git_prompt; echo "rc=$?"; true; __chief_build_git_prompt; echo "rc=$?"')"
+pass_fail "__chief_build_git_prompt keeps the previous exit status" "$( [[ "$out" == *"rc=1"*"rc=0"* ]]; echo $?)" "$out"
+out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
+pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
+    "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_VERSION=v9.8.0-dev; ${BASH_ALIASES[chief.ver]}')"
+pass_fail "chief.ver ends with the dev release-notes link" \
+    "$( [[ "$(tail -1 <<<"$out")" == "Release notes: "*"/blob/dev/release-notes/v9.8.0-dev.md" ]]; echo $?)" "$out"
+out="$(lib_eval '__chief_notes_url v3.3.1')"
+pass_fail "__chief_notes_url for a release is the GitHub release" "$( [[ "$out" == *"/releases/tag/v3.3.1" ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_VERSION=v9.8.0-dev; ${BASH_ALIASES[chief.banner]}')"
+pass_fail "chief.banner has no Release notes line" "$( [[ -n "$out" && "$out" != *"Release notes"* ]]; echo $?)" "$out"
 rm -rf "$DUPDIR"
 
 # Step logs: a log left by a shell that has exited is removed when the next step run starts;
 # this shell's own log is removed by __chief_steps_cleanup.
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/chief-steplog-test.XXXXXX")"
 : > "$LOGS/chief-steps.999999.log"
-steplog_out="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null TMPDIR="$LOGS/" CHIEF_STEPS_PLAIN=1 bash -c '
+steplog_out="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null TMPDIR="$LOGS/" CHIEF_STEPS_PLAIN=1 "$BASH" -c '
     source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
     __chief_steps_begin "" "One"
     [[ -e "$TMPDIR/chief-steps.999999.log" ]] && echo "STALE_KEPT" || echo "STALE_REMOVED"

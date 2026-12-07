@@ -7,7 +7,7 @@
 # without errors in isolated environments.
 ########################################################################
 
-set -e
+# No set -e: a failing check is counted and reported, and the run goes on to the next one.
 
 # Colors for output
 RED='\033[0;31m'
@@ -86,14 +86,14 @@ EOF
     chmod +x "$test_script"
     
     # Run the test in a clean subshell
-    if bash "$test_script" "$file" >/dev/null 2>&1; then
+    if "$BASH" "$test_script" "$file" >/dev/null 2>&1; then
         log_success "Source OK: $test_name"
         return 0
     else
         log_error "Source FAILED: $test_name"
         # Show the actual error for debugging
         echo -e "${RED}Error details:${NC}"
-        bash "$test_script" "$file" 2>&1 | head -10 | sed 's/^/  /'
+        "$BASH" "$test_script" "$file" 2>&1 | head -10 | sed 's/^/  /'
         return 1
     fi
 }
@@ -161,7 +161,7 @@ EOF
     local timeout_seconds=30
     
     # Start the test in background
-    bash "$test_script" "$chief_file" 2>/dev/null &
+    "$BASH" "$test_script" "$chief_file" 2>/dev/null &
     test_pid=$!
     
     # Wait for completion or timeout
@@ -169,8 +169,8 @@ EOF
     while [[ $count -lt $timeout_seconds ]]; do
         if ! kill -0 "$test_pid" 2>/dev/null; then
             # Process has completed
-            wait "$test_pid"
-            local exit_code=$?
+            local exit_code=0
+            wait "$test_pid" || exit_code=$?
             if [[ $exit_code -eq 0 ]]; then
                 log_success "Chief lib-only mode OK"
                 return 0
