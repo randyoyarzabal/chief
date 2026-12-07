@@ -8237,7 +8237,7 @@ function __chief_complete_setting_values() {
       # Each choice is one word; a note in parentheses or a <placeholder> is not a value.
       desc="$(echo "$desc" | sed -E 's/ *\([^)]*\)//g')"
       while IFS= read -r w; do
-        [[ "$w" =~ ^[a-z][a-z0-9_-]*$ ]] && out+="${out:+ }$w"
+        [[ "$w" =~ ^[a-z0-9][a-z0-9_-]*$ ]] && out+="${out:+ }$w"
       done <<<"${desc// | /$'\n'}"
       echo "$out" ;;
   esac
@@ -8271,7 +8271,11 @@ function __chief_complete_options() {
   local cmd="$1" key
   key="__CHIEF_COMPLETE_OPTS_${cmd//[^a-zA-Z0-9_]/_}"
   if [[ -z "${!key+x}" ]]; then
+    # A case branch that only prints an error (an option kept to point elsewhere) is left out.
     printf -v "$key" '%s' "$(declare -f "$cmd" 2>/dev/null \
+      | awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) {
+          if (l[i] ~ /^[[:space:]]+[-a-z?| ]*--[a-z][^)]*\)[[:space:]]*$/ && l[i+1] ~ /Error/) continue
+          print l[i] } }' \
       | grep -E -- '^[[:space:]]+[-a-z?| ]*--[a-z][^)]*\)[[:space:]]*$|^[[:space:]]*(-[a-zA-Z?], )?--[a-z][a-z0-9-]*' \
       | grep -oE -- '(^|[ |(])--[a-z][a-z0-9-]*' | grep -oE -- '--[a-z0-9-]+' | sort -u | tr '\n' ' ')"
   fi
