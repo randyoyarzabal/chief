@@ -619,7 +619,7 @@ __chief_check_plugins_local_changes() {
   return 1  # No local changes or not a git repo
 }
 
-# 0 when the plugins clone exists and HEAD is already the remote branch tip.
+# 0 when the plugins clone exists and HEAD is the remote branch tip or ahead of it.
 # 1 when the remote tip is different. 2 when the check could not be made
 # (no clone, offline, bad URL). Start-up stays quiet on 0 and 2.
 __chief_plugins_remote_current() {
@@ -633,6 +633,8 @@ __chief_plugins_remote_current() {
   local_hash="$(git -C "${CHIEF_CFG_PLUGINS_PATH}" rev-parse HEAD 2>/dev/null)"
   [[ -n "$local_hash" ]] || return 2
   [[ "$local_hash" == "$remote_hash" ]] && return 0
+  # Ahead of the remote (its tip is already in HEAD, e.g. unpushed plugin commits): not an update.
+  git -C "${CHIEF_CFG_PLUGINS_PATH}" merge-base --is-ancestor "$remote_hash" HEAD 2>/dev/null && return 0
   return 1
 }
 
@@ -1789,6 +1791,12 @@ You can run 'chief.plugin update' anytime."; then
   __chief_spin "Checking for shared plugin updates (${CHIEF_CFG_PLUGINS_GIT_BRANCH:-${CHIEF_DEFAULT_PLUGINS_GIT_BRANCH}})..." "__chief_plugins_remote_current"
   remote_rc=$?
   if [[ $remote_rc -ne 1 ]]; then
+    return 0
+  fi
+  # A clone you can't write (a shared one that IaC or another user keeps up to date): a pull
+  # would fail, so say so once instead of offering an update that can't happen.
+  if [[ ! -w "${CHIEF_CFG_PLUGINS_PATH}/.git" ]] || [[ ! -w "${CHIEF_CFG_PLUGINS_PATH}" ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Shared plugin updates found, but you can't write ${CHIEF_CFG_PLUGINS_PATH}; it's updated by its owner.${CHIEF_NO_COLOR}"
     return 0
   fi
   if __chief_check_plugins_local_changes; then
