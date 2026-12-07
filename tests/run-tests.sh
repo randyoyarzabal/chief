@@ -24,6 +24,60 @@ if (( BASH_VERSINFO[0] < 4 )); then
 fi
 export PATH="$(dirname "$BASH"):$PATH"
 
+# Many tests check for "no terminal" by opening /dev/tty. Started from a real terminal, that
+# works, so code under test asks its question there and waits forever. Run the suites in a new
+# session with no terminal (setsid, or python3's os.setsid on macOS), with output through a
+# pipe. Ctrl+C still stops them: this wrapper stays in the foreground and passes it on.
+if [[ -z ${CHIEF_TESTS_DETACHED:-} ]] && { : </dev/tty; } 2>/dev/null; then
+    export CHIEF_TESTS_DETACHED=1
+    # A script's "&" starts the command with Ctrl+C ignored, and a shell that starts that way
+    # can't trap it (tests do). python3 puts Ctrl+C back to normal before starting the suites;
+    # with only setsid, job control does it (setsid then forks: the suites are its child).
+    __chief_mode="${CHIEF_TESTS_DETACH_MODE:-}"   # python or setsid; set it to try one
+    if [[ -n $__chief_mode ]]; then
+        :
+    elif command -v python3 >/dev/null 2>&1; then
+        __chief_mode=python
+    elif command -v setsid >/dev/null 2>&1; then
+        __chief_mode=setsid
+    fi
+    if [[ -n $__chief_mode ]]; then
+        # Output through a pipe too, as in CI: some tests take their interactive path when
+        # output is a terminal.
+        exec 3> >(cat)
+        __chief_cat=$!
+        if [[ $__chief_mode == python ]]; then
+            python3 -c 'import os, signal, sys
+os.setsid()
+for s in (signal.SIGINT, signal.SIGQUIT): signal.signal(s, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])' "$BASH" "$0" "$@" </dev/null >&3 2>&3 &
+        else
+            set -m
+            setsid -w "$BASH" "$0" "$@" </dev/null >&3 2>&3 &
+            set +m
+        fi
+        __chief_pid=$!
+        exec 3>&-
+        # Stop the whole new session: python's process is its leader; setsid's child is.
+        # The child first: once setsid is gone, its child no longer shows up as its child.
+        __chief_stop() {
+            local c
+            # (|| true: set -e is on, and a child that leads no group of its own makes kill fail.)
+            for c in $(pgrep -P "$__chief_pid" 2>/dev/null || true); do kill -TERM -- "-$c" 2>/dev/null || true; done
+            kill -TERM -- "-$__chief_pid" 2>/dev/null || true
+        }
+        __chief_sig=""
+        trap '__chief_sig=130; __chief_stop' INT
+        trap '__chief_sig=143; __chief_stop' TERM HUP
+        while :; do
+            wait "$__chief_pid" && __chief_rc=0 || __chief_rc=$?
+            kill -0 "$__chief_pid" 2>/dev/null || break
+        done
+        wait "$__chief_cat" 2>/dev/null || true
+        exit "${__chief_sig:-$__chief_rc}"
+    fi
+fi
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
