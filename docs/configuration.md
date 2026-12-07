@@ -37,8 +37,9 @@ chief.config-set banner=false         # Same as above using key=value syntax
 chief.config-set --yes prompt true    # Sets CHIEF_CFG_PROMPT=true (no prompt)  
 chief.config-set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts for confirmation)
 
-# List all configuration variables and current values  
-chief.config-set --list
+# Every setting: the value in effect, the layer it came from (host, shared, personal or
+# default) and what it overrides
+chief.config --list                   # same as chief.config-set --list
 
 # Update configuration with new template options (perfect for upgrades)
 chief.config-update                   # Add missing options, handle renames, drop retired settings
@@ -445,6 +446,13 @@ Settings apply in this order, later ones winning: this host's `~/.chief_config.s
 - `chief.config` warns after a save when a setting you changed has no effect because a shared layer sets it to something else; it shows the value in effect and where to change it. `chief.shared config` warns the same way when your personal settings override a shared one.
 - **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_CHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
 - `chief.config-update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
+
+To see what's in effect and where each value comes from, run `chief.config --list` (or `chief.config-set --list`). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
+
+```
+  PROMPT                       shared   "true"  (overrides host: "false")
+  PROMPT_CLOCK                 default  "24"
+```
 
 ### Profile: a shared `~/.bash_profile`
 

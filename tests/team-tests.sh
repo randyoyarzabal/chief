@@ -183,6 +183,11 @@ check "config-set --shared: sets it in the shared settings, applies it, and says
 $(cat "$SCF")"
 check "config-set --shared: the line takes the setting's place, under its Options comment" \
   "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" | grep -qx '# Options: legacy | rainbow | classic | lean' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
+out="$(start "$HOMEA" -c 'chief.config --list; echo ===; chief.config-set --list')"
+check "chief.config --list and config-set --list: the value in effect, from the shared layer" \
+  "$( [[ "$(echo "$out" | grep -cE 'PROMPT_STYLE.*shared.*"lean"')" == 2 && "$out" == *"layers: host shared"* ]]; echo $?)" "$out"
+check "chief.config --list: a setting no layer sets shows default" \
+  "$( echo "$out" | grep -qE 'PROMPT_CLOCK.*default'; echo $?)" "$out"
 out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style classic; chief.config-set --shared -y prompt_style lean')"
 check "config-set --shared: setting it again replaces the line instead of adding one" \
   "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"

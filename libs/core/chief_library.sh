@@ -4879,8 +4879,79 @@ Run the install script again to reinstall Chief with your backed up configuratio
   ${CHIEF_PATH}/tools/uninstall.sh
 }
 
+# Every setting with the value in effect in this shell and the layer it came from: host
+# (~/.chief_config.sh), shared, personal, or default (the template's, when no layer sets it).
+# When a higher layer overrides a lower one, the lower value is shown too. The layers are
+# read in a subshell, the same way start-up applies them, so if-blocks count as they do on
+# this host. Used by chief.config --list and chief.config-set --list.
+function __chief_config_list() {
+  __chief_require_bash4 "chief.config --list" || return 1
+  local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" dir user_dir var layer val
+  local -a vars=()
+  local -A seen=() host=() shared=() personal=()
+  while IFS= read -r var; do
+    [[ -n "${seen[$var]:-}" ]] && continue
+    seen[$var]=1; vars+=("$var")
+  done < <(grep -oE '^#?[[:space:]]*CHIEF_CFG_[A-Z0-9_]+=' "$tpl" | sed -E 's/^#?[[:space:]]*//; s/=$//')
+  dir="$(__chief_shared_dir 2>/dev/null)"
+  user_dir="$(__chief_user_dir 2>/dev/null)"
+  # One line per layer and setting: layer<TAB>VAR<TAB>value (only the ones that are set).
+  while IFS=$'\t' read -r layer var val; do
+    case "$layer" in
+      host) host[$var]="$val" ;;
+      shared) shared[$var]="$val" ;;
+      personal) personal[$var]="$val" ;;
+    esac
+  done < <(
+    _dump() { local v; for v in "${vars[@]}"; do [[ -n "${!v+x}" ]] && printf '%s\t%s\t%s\n' "$1" "$v" "${!v}"; done; }
+    local -A keep=()
+    for var in "${vars[@]}"; do unset "$var"; done
+    [[ -f "${CHIEF_CONFIG}" ]] && source "${CHIEF_CONFIG}" >/dev/null 2>&1
+    __chief_apply_config_renames >/dev/null 2>&1
+    _dump host
+    for var in $CHIEF_LOCAL_ONLY_SETTINGS; do keep[$var]="${!var-__chief_unset__}"; done
+    if [[ -n "$dir" && -f "$dir/.chief_shared-config.sh" ]]; then
+      for var in "${vars[@]}"; do unset "$var"; done
+      source "$dir/.chief_shared-config.sh" >/dev/null 2>&1
+      __chief_apply_config_renames >/dev/null 2>&1
+      _dump shared
+    fi
+    if [[ -n "$dir" && -n "$user_dir" && -f "$user_dir/config.sh" ]]; then
+      for var in "${vars[@]}"; do unset "$var"; done
+      source "$user_dir/config.sh" >/dev/null 2>&1
+      __chief_apply_config_renames >/dev/null 2>&1
+      _dump personal
+    fi
+  )
+  local local_only=" ${CHIEF_LOCAL_ONLY_SETTINGS} " from under shown w=0
+  for var in "${vars[@]}"; do (( ${#var} - 10 > w )) && w=$(( ${#var} - 10 )); done
+  echo -e "${CHIEF_COLOR_CYAN}Chief settings in effect${CHIEF_NO_COLOR} (layers: $(echo "${CHIEF_CONFIG_LAYERS:-local}" | sed 's/local/host/'); later ones win)"
+  echo -e "${CHIEF_COLOR_BLUE}host${CHIEF_NO_COLOR} $(__chief_tilde "${CHIEF_CONFIG}")"
+  [[ -n "$dir" && -f "$dir/.chief_shared-config.sh" ]] && echo -e "${CHIEF_COLOR_BLUE}shared${CHIEF_NO_COLOR} $(__chief_tilde "$dir/.chief_shared-config.sh")"
+  [[ -n "$dir" && -n "$user_dir" && -f "$user_dir/config.sh" ]] && echo -e "${CHIEF_COLOR_BLUE}personal${CHIEF_NO_COLOR} $(__chief_tilde "$user_dir/config.sh")"
+  echo
+  for var in "${vars[@]}"; do
+    from=default under=""
+    if [[ -n "${host[$var]+x}" ]]; then from=host; fi
+    if [[ "$local_only" != *" $var "* ]]; then
+      if [[ -n "${shared[$var]+x}" ]]; then
+        [[ $from == host && "${host[$var]}" != "${shared[$var]}" ]] && under="host: \"${host[$var]}\""
+        from=shared
+      fi
+      if [[ -n "${personal[$var]+x}" ]]; then
+        if [[ $from == shared && "${shared[$var]}" != "${personal[$var]}" ]]; then under="shared: \"${shared[$var]}\""
+        elif [[ $from == host && "${host[$var]}" != "${personal[$var]}" ]]; then under="host: \"${host[$var]}\""; fi
+        from=personal
+      fi
+    fi
+    if [[ -n "${!var+x}" ]]; then shown="\"${!var}\""; else shown="(not set)"; fi
+    printf "  ${CHIEF_COLOR_GREEN}%-*s${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}%-8s${CHIEF_NO_COLOR} ${CHIEF_COLOR_YELLOW}%s${CHIEF_NO_COLOR}%s\n" \
+      "$w" "${var#CHIEF_CFG_}" "$from" "$shown" "${under:+  (overrides ${under})}"
+  done
+}
+
 function chief.config() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code] | --list
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit this host's Chief config (\$CHIEF_CONFIG), with automatic reload on changes.
@@ -4906,6 +4977,11 @@ ${CHIEF_COLOR_GREEN}Configuration Options:${CHIEF_NO_COLOR}
 - CHIEF_CFG_SSH_LOAD_KEYS: Auto-load SSH keys at start-up (from ~/.ssh or CHIEF_CFG_SSH_KEYS_PATH)
 - CHIEF_CFG_SECRETS_LOAD: Load secrets at start-up: false (default), true or saved (never prompts)
 - And many more...
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --list, -l     Every setting with the value in effect and the layer it came from
+                 (host, shared, personal or default), and what it overrides
+  --code         Use the GUI editor (Cursor or VS Code)
 
 ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
 - Opens in your configured editor (CHIEF_CFG_DEFAULT_EDITOR_PATH or \$EDITOR)
@@ -4935,6 +5011,7 @@ Some changes require terminal restart to take full effect.
         return 1
         ;;
       --code|--vscode) ;;
+      --list|-l) __chief_config_list; return ;;
       *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg (see: $FUNCNAME -?)" >&2; return 1 ;;
     esac
   done
@@ -4964,7 +5041,8 @@ Supports both key=value and separate argument formats for flexibility.
 By default, prompts for confirmation before modifying config file. Use --yes to skip prompts.
 
 ${CHIEF_COLOR_GREEN}Options:${CHIEF_NO_COLOR}
-  --list, -l     List all available configuration variables and their current values
+  --list, -l     Every setting with the value in effect and the layer it came from
+                 (host, shared, personal or default); same as chief.config --list
   --yes, -y      Skip confirmation prompt (non-interactive mode for scripting)
                  Can be placed anywhere in the argument list
   --shared       Set it in the shared settings (chief.shared config): every host using the
@@ -5052,26 +5130,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   # Handle --list option
   if [[ $1 == "--list" || $1 == "-l" ]]; then
-    echo -e "${CHIEF_COLOR_CYAN}Current Chief Configuration Settings:${CHIEF_NO_COLOR}"
-    echo -e "${CHIEF_COLOR_BLUE}Source:${CHIEF_NO_COLOR} ${CHIEF_CONFIG}"
-    echo
-    
-    # List all CHIEF_CFG_ variables from config file
-    local line
-    while IFS= read -r line; do
-      if [[ $line =~ ^[#]*CHIEF_CFG_([A-Z_]+)=(.*)$ ]]; then
-        local var_name="${BASH_REMATCH[1]}"
-        local var_value="${BASH_REMATCH[2]}"
-        local is_commented=""
-        
-        if [[ $line =~ ^# ]]; then
-          is_commented=" ${CHIEF_COLOR_RED}(commented/disabled)${CHIEF_NO_COLOR}"
-        fi
-        
-        echo -e "  ${CHIEF_COLOR_GREEN}${var_name}${CHIEF_NO_COLOR}=${CHIEF_COLOR_YELLOW}${var_value}${CHIEF_NO_COLOR}${is_commented}"
-      fi
-    done < "${CHIEF_CONFIG}"
-    
+    __chief_config_list
     return
   fi
 
