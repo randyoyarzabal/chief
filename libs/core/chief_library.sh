@@ -1331,10 +1331,10 @@ function __chief_shared_settings_update_all() {
     if [[ "$dry" == true ]]; then
       copy="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || continue
       cp "$f" "$copy" && __chief_shared_settings_refresh "$copy" &&
-        echo -e "${CHIEF_COLOR_BLUE}Would also update${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
+        echo -e "\n${CHIEF_COLOR_BLUE}Would also update${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
       rm -f "$copy"
     elif __chief_shared_settings_refresh "$f"; then
-      echo -e "${CHIEF_COLOR_GREEN}✓ Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
+      echo -e "\n${CHIEF_COLOR_GREEN}✓ Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
       __chief_repo_offer_commit "$f" "config: settings in the template's order" true
     fi
   done
@@ -5685,9 +5685,9 @@ ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
 - Writes settings in the template's order
-- Does the same for the shared repo's settings files (.chief_shared-config.sh and yours,
-  users/<you>/config.sh): every setting in that order, unset ones commented, then offers
-  to commit and push
+- Then, as the last step, does the same for the shared repo's settings files
+  (.chief_shared-config.sh and yours, users/<you>/config.sh): every setting in that order,
+  unset ones commented, and offers to commit and push. Skipped if you cancel
 - Reloads Chief with the updated configuration
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
@@ -5742,9 +5742,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # The merge below needs associative arrays: under Bash 3.2 they fail and the rewrite would drop
   # almost every setting from the config.
   __chief_require_bash4 "$FUNCNAME" || return 1
-
-  # The shared repo's settings files follow the template too.
-  __chief_shared_settings_update_all "$dry_run"
 
   # Validate required files exist
   if [[ ! -f "$CHIEF_CONFIG" ]]; then
@@ -6016,6 +6013,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   if ! $changes_needed && ! $force_update; then
     echo -e "\n${CHIEF_COLOR_GREEN}✓ Your configuration is already up-to-date!${CHIEF_NO_COLOR}"
+    # Your config first, then the shared repo's settings files.
+    __chief_shared_settings_update_all false
     return 0
   fi
 
@@ -6054,6 +6053,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   if $dry_run; then
+    __chief_shared_settings_update_all true
     echo -e "\n${CHIEF_COLOR_CYAN}Dry run completed. Use without --dry-run to apply changes.${CHIEF_NO_COLOR}"
     return 0
   fi
@@ -6244,6 +6244,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ${#own_idx[@]} -gt 0 ]]; then
     echo -e "${CHIEF_COLOR_BLUE}Kept your own lines: ${own_in_place} where they were, ${own_at_end} at the end of the file (listed above)${CHIEF_NO_COLOR}"
   fi
+  # Last, the shared repo's settings files (after your config, so the commit offer comes last).
+  __chief_shared_settings_update_all false
 }
 
 function __chief_plugin_root() {
