@@ -153,7 +153,10 @@ if $RUN_TESTS; then
   if [[ -z "$SRC" || ! -f "$SRC/tests/run-tests.sh" ]]; then
     fail "--tests needs --src <the copy you installed from>"
   else
-    ( cd "$SRC" && bash tests/run-tests.sh ) >"$WORK/tests.log" 2>&1; rc=$?
+    echo "  (takes a few minutes; each suite is listed as it starts)"
+    ( cd "$SRC" && bash tests/run-tests.sh ) 2>&1 | tee "$WORK/tests.log" \
+      | awk '{ gsub(/\033\[[0-9;]*m/, "") } /Running .* tests\.\.\./ { sub(/.*Running /, ""); sub(/\.\.\.$/, ""); if (!seen[$0]++) { print "    running " $0; fflush() } }'
+    rc=${PIPESTATUS[0]}
     summary="$(sed 's/\x1b\[[0-9;]*m//g' "$WORK/tests.log" | grep -aE 'Suites (Run|Passed|Failed)|Test Suites' | tr '\n' ' ')"
     (( rc == 0 )) && pass "all suites passed: $summary" || { fail "tests failed (rc $rc): $summary"
       sed 's/\x1b\[[0-9;]*m//g' "$WORK/tests.log" | grep -a 'FAIL' | head -10 | sed 's/^/       /'
