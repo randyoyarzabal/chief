@@ -4809,7 +4809,7 @@ function __chief_config_override_warn() {
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" && -f "$file" ]] || return 0
   user_dir="$(__chief_user_dir 2>/dev/null)"
-  local later=()
+  local later=() lines=()
   [[ $layer == local ]] && later+=("$dir/.chief_shared-config.sh|the shared settings|chief.shared config")
   [[ -n "$user_dir" ]] && later+=("$user_dir/config.sh|your settings in the shared repo|chief.shared config --personal")
   while IFS= read -r var; do
@@ -4828,8 +4828,16 @@ function __chief_config_override_warn() {
       fi
     done
     [[ -n "$where" ]] || continue
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${var}=\"${mine}\" here has no effect: ${where} set it to \"${now}\", and they win over this file. Change it there: ${CHIEF_COLOR_GREEN}${cmd}${CHIEF_NO_COLOR}"
+    lines+=("  ${var}=\"${mine}\" here, but ${where} set it to \"${now}\". Change it with: ${CHIEF_COLOR_GREEN}${cmd}${CHIEF_NO_COLOR}")
   done < <(__chief_config_changed_vars "$before" "$file")
+  (( ${#lines[@]} > 0 )) || return 0
+  # Set apart from the reload output above, so it isn't missed.
+  local n=${#lines[@]} what="settings you changed have"
+  (( n == 1 )) && what="setting you changed has"
+  echo
+  echo -e "${CHIEF_COLOR_YELLOW}⚠ Warning: ${n} ${what} no effect; a shared layer overrides it:${CHIEF_NO_COLOR}"
+  printf '%b\n' "${lines[@]}"
+  echo
 }
 
 # After chief.config-set: if the shared or personal settings in the shared repo also set this

@@ -159,19 +159,19 @@ printf '#!/bin/sh\nsleep 1\nprintf "CHIEF_CFG_BANNER=true\\n" >> "$1"\n' > "$WOR
 chmod +x "$WORK/cfg-editor.sh" "$WORK/cfg-same-editor.sh"
 out="$(start "$HOMEA" -c 'chief.config' EDITOR="$WORK/cfg-editor.sh")"
 check "chief.config: warns when the shared settings override a setting you changed" \
-  "$( [[ "$out" == *'CHIEF_CFG_HINTS="false" here has no effect: the shared settings set it to "true"'*"chief.shared config"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *"⚠ Warning: 2 settings you changed have no effect"*'CHIEF_CFG_HINTS="false" here, but the shared settings set it to "true"'*"chief.shared config"* ]]; echo $?)" "$out"
 check "chief.config: names your settings in the repo when they are the ones that win" \
-  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here has no effect: your settings in the shared repo set it to "true"'*"chief.shared config --personal"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here, but your settings in the shared repo set it to "true"'*"chief.shared config --personal"* ]]; echo $?)" "$out"
 check "chief.config: no warning for a setting that takes effect" \
-  "$( [[ "$out" != *"CHIEF_CFG_VERBOSE"*"no effect"* ]]; echo $?)" "$out"
+  "$( [[ "$out" != *"CHIEF_CFG_VERBOSE="* ]]; echo $?)" "$out"
 write_cfg "$HOMEA"
 out="$(start "$HOMEA" -c 'chief.config' EDITOR="$WORK/cfg-same-editor.sh")"
 check "chief.config: no warning when your value is the one in effect" \
-  "$( [[ "$out" != *"no effect"* ]]; echo $?)" "$out"
+  "$( [[ "$out" != *"Warning:"* ]]; echo $?)" "$out"
 write_cfg "$HOMEA"
 out="$(start "$HOMEA" -c 'chief.shared config' EDITOR="$WORK/cfg-editor.sh")"
 check "chief.shared config: warns when your personal settings override the shared one" \
-  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here has no effect'*"chief.shared config --personal"* && "$out" != *"CHIEF_CFG_HINTS"*"no effect"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *"⚠ Warning: 1 setting you changed has no effect"*'CHIEF_CFG_BANNER="false" here, but your settings'*"chief.shared config --personal"* && "$out" != *"CHIEF_CFG_HINTS="* ]]; echo $?)" "$out"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
 
 # --- Unset settings get the template's defaults --------------------------
