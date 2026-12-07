@@ -325,6 +325,12 @@ done
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
 pass_fail "Prompt: the right side shows the failed status, the time taken and the clock, on two lines" \
     "$( [[ "$out" == *"PS=[✘ 3]"* && "$out" == *"PS=[5s]"* && "$out" == *'\A'*'\n'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h')"
+pass_fail "Prompt: home shows as ~/ (like / for the root)" "$( [[ "$out" == *"PS=[~/]"* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/hx/a')"
+pass_fail "Prompt: a folder that only starts like home is not shown as ~" "$( [[ "$out" == *"PS=[/tmp/hx/a]"* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h/a')"
+pass_fail "Prompt: a folder under home starts with ~/" "$( [[ "$out" == *"PS=[~/a]"* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_PROMPT_RIGHT=true; CHIEF_CFG_PROMPT_CLOCK=12')"
 pass_fail "Prompt: a 12-hour clock shows the hour without a leading zero and a or p" \
     "$( [[ "$out" =~ PS=\[(1[0-2]|[1-9]):[0-5][0-9][ap]\] && "$out" != *'\A'* ]]; echo $?)" "$out"

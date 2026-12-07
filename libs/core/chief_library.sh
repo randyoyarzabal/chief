@@ -3214,10 +3214,16 @@ function __chief_prompt_styled() {
     host="${CHIEF_HOST:-$(hostname -s)}"
     who+="${who:+@}${host}"
   fi
+  # Home is ~/, like / for the root, so both read as folders. Only $HOME itself or a folder
+  # under it becomes ~ (not /Users/randyx when home is /Users/randy).
   if __chief_true "${CHIEF_CFG_SHORT_PATH}"; then
-    path="${PWD##*/}"; [[ "$PWD" == "$HOME" ]] && path="~"; [[ -z "$path" ]] && path="/"
+    path="${PWD##*/}"; [[ "$PWD" == "$HOME" ]] && path="~/"; [[ -z "$path" ]] && path="/"
+  elif [[ "$PWD" == "$HOME" ]]; then
+    path="~/"
+  elif [[ -n "$HOME" && "$HOME" != / && "$PWD" == "$HOME"/* ]]; then
+    path="~${PWD#"$HOME"}"
   else
-    path="${PWD/#"$HOME"/\~}"
+    path="$PWD"
   fi
   if __chief_true "${CHIEF_CFG_GIT_PROMPT}" && declare -F __git_ps1 >/dev/null; then
     git="$(__git_ps1 '%s' 2>/dev/null)"
