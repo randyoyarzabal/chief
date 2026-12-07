@@ -102,7 +102,7 @@ CHIEF_CFG_PLUGINS_GIT_PATH=""
 # Use the same name on every host, even where your login name differs. Letters, digits, . _ -
 # Set it with: chief.config-set user <name>   (or: chief.plugin repo <url> --user <name>)
 # The repo becomes a team repo when someone first creates users/<name>/ (for example with
-# chief.shared-profile --personal); from then on Chief warns on hosts where it isn't set.
+# chief.shared profile --personal); from then on Chief warns on hosts where it isn't set.
 CHIEF_CFG_USER=""
 
 # If set to true, a new terminal checks the remote plugins repo and asks before pulling.

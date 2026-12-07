@@ -8,7 +8,9 @@ description: "Plugin names, commands, the package skeleton, and where secrets go
 
 # Conventions
 
-Short rules for a plugin. The longer tutorial is [Plugin Development](plugin-development.html). Agents also read [AGENTS.md](https://github.com/randyoyarzabal/chief/blob/dev/AGENTS.md).
+These are the plugin conventions: the name and command prefix, the package skeleton, and where secrets live (outside the plugin).
+
+The longer tutorial is [Plugin Development](plugin-development.html). Agents also read [AGENTS.md](https://github.com/randyoyarzabal/chief/blob/dev/AGENTS.md).
 
 ## Name
 
@@ -28,6 +30,16 @@ Secrets do not live in the plugin file, in `files/`, or in the repo README. They
 
 Load and edit them with `chief.secrets_file-load` and `chief.secrets_file-edit` (`--shared`, `--personal`, `--local`). A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
 
+## Shared repo
+
+Best practice is a dedicated Chief plugins repo. Its job is Chief: plugins, the shared settings, and the shared profile. `--path` and `--repo-path` are optional. The default is the repo root, so a dedicated repo does not pass them.
+
+```bash
+chief.plugin repo git@github.com:yourusername/my-plugins.git
+```
+
+Pass `--path` (or `--repo-path` on a new install) only when Chief's files are a subfolder of a repo that also holds other things, for example `bash/plugins`.
+
 ## Package
 
 A plugin is a directory:
@@ -41,7 +53,7 @@ A plugin is a directory:
   templates/
 ```
 
-`chief.plugin init <name>` creates it. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`.
+`chief.plugin init <name>` creates it. A flat `<name>_chief-plugin.sh` in the plugins folder still loads. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
 
 ---
 

@@ -955,7 +955,7 @@ function __chief_user_check() {
     local user_dir
     user_dir="$(__chief_user_dir)"
     if [[ -n "$user_dir" && -d "$(__chief_shared_dir)" && ! -d "$user_dir" ]]; then
-      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No personal folder for '${CHIEF_CFG_USER}' in the shared repo yet ($(__chief_tilde "$user_dir")). A typo? To start one: ${CHIEF_COLOR_CYAN}chief.shared-profile --personal${CHIEF_NO_COLOR}" >&2
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No personal folder for '${CHIEF_CFG_USER}' in the shared repo yet ($(__chief_tilde "$user_dir")). A typo? To start one: ${CHIEF_COLOR_CYAN}chief.shared profile --personal${CHIEF_NO_COLOR}" >&2
     fi
   fi
 }
@@ -1064,7 +1064,7 @@ function __chief_shared_file() {
   local shared_name="$1" personal_name="$2" personal="$3" kind="$4" dir user_dir file who made="" d
   dir="$(__chief_shared_dir)"
   if [[ -z "$dir" || ! -d "$dir" ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No shared plugins folder here. Point Chief at your repo first: chief.plugin repo <git-url> --path <folder>" >&2
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No shared plugins folder here. Point Chief at your repo first: chief.plugin repo <git-url>" >&2
     return 1
   fi
   if [[ "$personal" == "true" ]]; then
@@ -1148,39 +1148,49 @@ function __chief_shared_edit() {
   return 1
 }
 
-function chief.shared-profile() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--personal] [--code]
+# Help is a literal -? or --help. Checked with [[ ]] so a ? in a case pattern
+# cannot fall through into the editor. Returns 0 when one of the arguments is help.
+function __chief_shared_wants_help() {
+  local arg
+  for arg in "$@"; do
+    [[ "$arg" == "-?" || "$arg" == "--help" ]] && return 0
+  done
+  return 1
+}
+
+# Edit the shared profile, or the personal one with --personal.
+function __chief_shared_profile_edit() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.shared profile [--personal] [--code]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Edit the shared profile in your plugins repo: start-up code (exports, PATH, aliases, functions)
-that every host using the repo runs, so you don't keep it in each ~/.bash_profile.
-After saving, offers to commit and push it so your other hosts get it. Close the editor
-without changes and it doesn't ask; a file it had just created is removed again.
+Edit .chief_shared-profile.sh in the plugins repo: start-up code for every host
+that uses the repo. Closing the editor with no changes asks nothing. A save
+offers to commit and push. --personal edits users/\$CHIEF_CFG_USER/profile.sh
+instead: your start-up code on every host.
 
-${CHIEF_COLOR_GREEN}Files (in the repo's plugins folder):${CHIEF_NO_COLOR}
-  (default)       .chief_shared-profile.sh: shared, for every host using the repo
-  --personal      users/\$CHIEF_CFG_USER/profile.sh: yours, on every host you use
-
-${CHIEF_COLOR_GREEN}When it runs:${CHIEF_NO_COLOR}
-  Once per shell, before plugins load (so plugins see its exports), not on chief.reload.
-  Order: shared, personal, then each host's ~/.bash_profile (which can override both).
-  Host-specific lines: if chief.host_is <host>; then ...; fi
-  After the banner: chief.on_startup "<shell code>" queues a command. Chief runs it once,
-  after the banner, SSH keys, and the update checks. Not on chief.reload. An if around
-  the call decides whether to queue it.
+${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
+  (default)   .chief_shared-profile.sh
+  --personal  users/\$CHIEF_CFG_USER/profile.sh
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  --personal      Edit your own profile (team repo: users/<you>/) instead of the shared one
+  --personal      Edit your profile instead of the shared one
   --code          Use the GUI editor (Cursor or VS Code)
   -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.shared profile
+  chief.shared profile --personal
 "
+  if __chief_shared_wants_help "$@"; then
+    echo -e "${USAGE}"
+    return 0
+  fi
   local personal=false gui=false arg file
   for arg in "$@"; do
     case "$arg" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
       --personal) personal=true ;;
       --code|--vscode) gui=true ;;
-      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; return 1 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; echo -e "${USAGE}"; return 1 ;;
     esac
   done
   local out made edited=true
@@ -1194,8 +1204,88 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   $edited && echo -e "${CHIEF_COLOR_BLUE}Applies at start-up:${CHIEF_NO_COLOR} open a new terminal to use it (chief.reload doesn't re-run profiles)."
 }
 
+# Edit the shared settings, or the personal ones with --personal.
+function __chief_shared_config_command() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.shared config [--personal] [--code]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Edit .chief_shared-config.sh in the plugins repo: Chief settings for every host
+that uses the repo. Closing the editor with no changes asks nothing. A save
+offers to commit and push. --personal edits users/\$CHIEF_CFG_USER/config.sh
+instead: your settings on every host. This host's own config stays chief.config.
+
+${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
+  (default)   .chief_shared-config.sh
+  --personal  users/\$CHIEF_CFG_USER/config.sh
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --personal      Edit your settings instead of the shared ones
+  --code          Use the GUI editor (Cursor or VS Code)
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.shared config
+  chief.shared config --personal
+"
+  if __chief_shared_wants_help "$@"; then
+    echo -e "${USAGE}"
+    return 0
+  fi
+  local personal=false gui=false arg
+  for arg in "$@"; do
+    case "$arg" in
+      --personal) personal=true ;;
+      --code|--vscode) gui=true ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; echo -e "${USAGE}"; return 1 ;;
+    esac
+  done
+  __chief_shared_config_edit "$personal" "$gui"
+}
+
+function chief.shared() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <profile|config> [--personal] [--code]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Edit the shared files in the plugins repo. profile is start-up code. config is
+Chief settings. Closing the editor with no changes asks nothing. A save offers
+to commit and push. --personal edits your copy under users/\$CHIEF_CFG_USER/.
+
+${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
+  profile                 .chief_shared-profile.sh, start-up code for every host
+  profile --personal      users/\$CHIEF_CFG_USER/profile.sh
+  config                  .chief_shared-config.sh, Chief settings for every host
+  config --personal       users/\$CHIEF_CFG_USER/config.sh
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --personal      Your file in the repo, instead of the shared one
+  --code          Use the GUI editor (Cursor or VS Code)
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.shared profile
+  chief.shared profile --personal
+  chief.shared config
+  chief.shared config --personal
+"
+  local verb="${1:-}"
+  if [[ $# -eq 0 || "$verb" == "-?" || "$verb" == "--help" ]]; then
+    echo -e "${USAGE}"
+    return 0
+  fi
+  shift
+  case "$verb" in
+    profile) __chief_shared_profile_edit "$@" ;;
+    config) __chief_shared_config_command "$@" ;;
+    *)
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.shared command: $verb" >&2
+      echo -e "${USAGE}"
+      return 1
+      ;;
+  esac
+}
+
 # Edit the shared (or, with personal=true, your own) settings file in the shared repo, reload,
-# and offer to commit and push. Used by chief.config --shared / --personal.
+# and offer to commit and push. Used by chief.shared config.
 # Usage: __chief_shared_config_edit <personal:true|false> <gui:true|false>
 function __chief_shared_config_edit() {
   local personal="$1" gui="$2" out file made edited=true
@@ -1210,38 +1300,150 @@ function __chief_shared_config_edit() {
   __chief_repo_offer_commit "$file" "config: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) settings" "$edited"
 }
 
+# Terminal width for wrapping help. A stale $COLUMNS that is wider than the
+# terminal would soft-wrap too late, and the terminal would hard-wrap on top.
+# Use the narrower of the two when both are known.
+__chief_term_cols() {
+  local cols="" envc="" ttyc=""
+  if [[ "${COLUMNS:-}" =~ ^[0-9]+$ && "${COLUMNS}" -ge 40 ]]; then
+    envc="${COLUMNS}"
+  fi
+  ttyc="$(tput cols 2>/dev/null || true)"
+  [[ "$ttyc" =~ ^[0-9]+$ && "$ttyc" -ge 40 ]] || ttyc=""
+  if [[ -n "$envc" && -n "$ttyc" ]]; then
+    if (( envc < ttyc )); then cols="$envc"; else cols="$ttyc"; fi
+  else
+    cols="${envc:-${ttyc:-80}}"
+  fi
+  printf '%s\n' "$cols"
+}
+
+__chief_strip_ansi() {
+  printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g'
+}
+
+# Break one plain line on whitespace. A word is never cut. A bracketed option
+# and its argument ([--branch <branch>]) stay one unit when they contain spaces.
+# Continuation lines of "Usage:" line up under the text after the label.
+# An option row continues under the description: the first run of two or more
+# spaces, not the last (a greedy match jumps too far when the description
+# itself has a wide gap). No printed line is longer than cols, except a single
+# word that is already longer than the terminal.
+__chief_wrap_plain() {
+  local text="$1" cols="$2"
+  local cont=0 start_pad="" rest="$text" word joined line="" pad=""
+  local -a tokens=()
+
+  if [[ "$text" =~ ^([[:space:]]*)Usage:[[:space:]] ]]; then
+    cont=${#BASH_REMATCH[0]}
+  elif [[ "$text" =~ ^([[:space:]]*)(([^[:space:]]+[[:space:]])*)([^[:space:]]+)([[:space:]]{2,}) ]]; then
+    # First wide gap only. The repeated group allows a single space, so it
+    # cannot jump to a later gap inside the description.
+    cont=$(( ${#BASH_REMATCH[1]} + ${#BASH_REMATCH[2]} + ${#BASH_REMATCH[4]} + ${#BASH_REMATCH[5]} ))
+  elif [[ "$text" =~ ^([[:space:]]*)(-[^[:space:]]+|<[^[:space:]]+>)([[:space:]]+<[^[:space:]]+>)?[[:space:]] ]]; then
+    cont=${#BASH_REMATCH[0]}
+  elif [[ "$text" =~ ^([[:space:]]+) ]]; then
+    cont=${#BASH_REMATCH[1]}
+  fi
+  if (( cont > cols - 16 )); then
+    cont=0
+  fi
+
+  if [[ "$rest" =~ ^([[:space:]]+) ]]; then
+    start_pad="${BASH_REMATCH[1]}"
+    rest="${rest:${#start_pad}}"
+  fi
+  while [[ -n "$rest" ]]; do
+    if [[ "$rest" =~ ^[[:space:]]+ ]]; then
+      rest="${rest:${#BASH_REMATCH[0]}}"
+      continue
+    fi
+    if [[ "$rest" == \[* && "$rest" =~ ^(\[[^]]*\]) ]]; then
+      tokens+=("${BASH_REMATCH[1]}")
+      rest="${rest:${#BASH_REMATCH[1]}}"
+      continue
+    fi
+    if [[ "$rest" =~ ^([^[:space:]]+) ]]; then
+      tokens+=("${BASH_REMATCH[1]}")
+      rest="${rest:${#BASH_REMATCH[1]}}"
+      continue
+    fi
+    break
+  done
+
+  pad="$start_pad"
+  for word in "${tokens[@]}"; do
+    if [[ -z "$line" ]]; then
+      joined="${pad}${word}"
+    else
+      joined="${line} ${word}"
+    fi
+    if (( ${#joined} <= cols )); then
+      line="$joined"
+      continue
+    fi
+    [[ -n "$line" ]] && printf '%s\n' "$line"
+    pad="$(printf '%*s' "$cont" '')"
+    if (( ${#word} <= cols && ${#pad} + ${#word} > cols )); then
+      pad=""
+    fi
+    line="${pad}${word}"
+  done
+  [[ -n "$line" ]] && printf '%s\n' "$line"
+}
+
+# Print help so long lines wrap on a word, not in the middle of one.
+__chief_print_wrapped() {
+  local cols line plain
+  cols="$(__chief_term_cols)"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    plain="$(__chief_strip_ansi "$line")"
+    if ((${#plain} <= cols)); then
+      printf '%s\n' "$line"
+    elif [[ "$plain" == Usage:* ]]; then
+      local wrapped first=1 piece
+      first=1
+      while IFS= read -r piece; do
+        if [[ "$first" -eq 1 ]]; then
+          printf '%b%s\n' "${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR}" "${piece#Usage:}"
+          first=0
+        else
+          printf '%s\n' "$piece"
+        fi
+      done < <(__chief_wrap_plain "$plain" "$cols")
+    else
+      __chief_wrap_plain "$plain" "$cols"
+    fi
+  done < <(echo -e "$1")
+}
+
 function __chief_plugin_repo() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin repo <git-url> [--path <folder>] [--user <name>] [--branch <branch>] [--dir <clone-dir>]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Adopt a shared plugins repo on this host in one step: clone it, point Chief at it, set your
-Chief identity, and pick up the shared plugins, settings, profile and secrets it holds.
-Safe to re-run (idempotent): if this host already uses that repo, folder and user, it reports
-that and changes nothing. (On a new machine, tools/install.sh --repo ... does the same as
-part of installing Chief.)
+Adopt a shared plugins repo on this host in one step: clone it, point Chief at it, set your Chief identity, and pick up the shared plugins, settings, profile and secrets it holds.
+Safe to re-run. If this host already uses that repo, folder, and user, it reports that and changes nothing. On a new machine, tools/install.sh --repo does the same as part of installing Chief. --path is optional. The default is the repo root. Leave it out for a dedicated Chief plugins repo. Pass it only when Chief's files are a subfolder of a repo that also holds other things.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  <git-url>       The repo, e.g. ssh://git@git.example.com:2222/team/common.git
-  --path <folder> Folder inside the repo that holds the plugins and shared files, e.g.
-                  path/to/plugins (default: the repo root)
-  --user <name>   Your Chief identity: your folder users/<name>/ in the repo, the same on every
-                  host even when your login name differs. Needed when the repo has a users/
-                  folder (a team repo); asked for when there's a terminal.
+  <git-url>       The repo, for example git@github.com:yourusername/my-plugins.git
+  --path <folder> Optional. Default: the repo root. Pass it only for a subfolder of a repo that also holds other things, for example bash/plugins.
+  --user <name>   Your Chief identity: the folder users/<name>/ in the repo, the same on every host even when your login name differs. Needed when the repo has a users/ folder (a team repo). Asked for when there is a terminal.
   --branch <b>    Branch to use (default: the repo's default branch)
-  --dir <dir>     Where to clone it (default: \$CHIEF_CFG_PLUGINS_PATH or ~/chief_plugins).
-                  If that folder already has local plugins (and isn't a clone of this
-                  repo), it is moved aside to <dir>_backup_<timestamp> before cloning.
+  --dir <dir>     Where to clone it (default: \$CHIEF_CFG_PLUGINS_PATH or ~/chief_plugins). If that folder already has local plugins and is not a clone of this repo, it is moved aside to <dir>_backup_<timestamp> before cloning.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.plugin repo ssh://git@git.example.com:2222/team/common.git --path path/to/plugins --user alice
+  Dedicated repo, files at the root:
+  chief.plugin repo git@github.com:yourusername/my-plugins.git --user alice
+  Subfolder of a repo that also holds other things:
+  chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins --user alice
 "
   local url="" path="" user="" branch="" dir="" user_flag=false branch_flag=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_print_wrapped "${USAGE}"; return 0 ;;
       --path) path="$2"; shift 2 ;;
       --path=*) path="${1#--path=}"; shift ;;
       --user) user="$2"; user_flag=true; shift 2 ;;
@@ -1255,7 +1457,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     esac
   done
   if [[ -z "$url" ]]; then
-    echo -e "${USAGE}"
+    __chief_print_wrapped "${USAGE}"
     return 1
   fi
   path="${path#/}"; path="${path%/}"
@@ -1386,7 +1588,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} This is a team repo (it has a users/ folder), so set your Chief user to load your own settings, profile and secrets: ${CHIEF_COLOR_CYAN}chief.config-set user <name>${CHIEF_NO_COLOR}"
     fi
   elif [[ ! -d "$user_dir" ]]; then
-    echo -e "${CHIEF_COLOR_BLUE}No folder for ${user} in the repo yet.${CHIEF_NO_COLOR} Start one with: chief.shared-profile --personal (or chief.secrets_file-edit --personal)"
+    echo -e "${CHIEF_COLOR_BLUE}No folder for ${user} in the repo yet.${CHIEF_NO_COLOR} Start one with: chief.shared profile --personal (or chief.secrets_file-edit --personal)"
   fi
   echo -e "${CHIEF_COLOR_BLUE}Next:${CHIEF_NO_COLOR} open a new terminal so the shared profiles run. Save secrets passwords on this host with chief.secrets_password-save."
 }
@@ -2814,7 +3016,7 @@ __chief_stdout_color_ok() {
 }
 
 # True for a reload with its output silenced (e.g. __chief_load_library >/dev/null, as
-# chief.config --shared and chief.plugin repo do) in an interactive shell that already has
+# chief.shared config and chief.plugin repo do) in an interactive shell that already has
 # colors: stdout isn't a terminal just for that call, so keep the colors instead of switching
 # the prompt and every later message to plain text until a new terminal. NO_COLOR still wins.
 __chief_keep_colors_on_silent_reload() {
@@ -4070,17 +4272,15 @@ Run the install script again to reinstall Chief with your backed up configuratio
 }
 
 function chief.config() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--shared|--personal] [--code]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Edit Chief's settings, with automatic reload on changes. With a shared plugins repo there are
-up to three layers, later ones winning:
-  (default)   this host's config (\$CHIEF_CONFIG)
-  --shared    .chief_shared-config.sh in the repo: every host using it
-  --personal  users/\$CHIEF_CFG_USER/config.sh in the repo: yours (team repos)
-The shared and personal files offer to commit and push after a change (closing the editor
-without changes asks nothing). Host exceptions go inside them: if chief.host_is <host>; then
-...; fi. Where the repo is and CHIEF_CFG_USER always come from this host's config.
+Edit this host's Chief config (\$CHIEF_CONFIG), with automatic reload on changes.
+Shared settings for every host are chief.shared config. Your settings in the repo
+are chief.shared config --personal. Those files offer to commit and push after a
+save. Closing the editor with no changes asks nothing. Host exceptions go in the
+shared file: if chief.host_is <host>; then ...; fi. Where the repo is and
+CHIEF_CFG_USER always come from this host's config.
 
 ${CHIEF_COLOR_GREEN}Configuration Options:${CHIEF_NO_COLOR}
 - CHIEF_CFG_BANNER: Show startup banner
@@ -4107,20 +4307,25 @@ ${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR}
 Some changes require terminal restart to take full effect.
 "
 
-  local layer="" gui=false arg
+  local arg
+  if __chief_shared_wants_help "$@"; then
+    echo -e "${USAGE}"
+    return 0
+  fi
   for arg in "$@"; do
     case "$arg" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
-      --shared) layer=shared ;;
-      --personal) layer=personal ;;
-      --code|--vscode) gui=true ;;
+      --shared)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config edits this host only. Shared settings: chief.shared config" >&2
+        return 1
+        ;;
+      --personal)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config edits this host only. Your settings: chief.shared config --personal" >&2
+        return 1
+        ;;
+      --code|--vscode) ;;
       *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg (see: $FUNCNAME -?)" >&2; return 1 ;;
     esac
   done
-  if [[ -n "$layer" ]]; then
-    __chief_shared_config_edit "$([[ "$layer" == personal ]] && echo true || echo false)" "$gui"
-    return
-  fi
 
   # Third parameter is to reload entire library if config is modified.
   __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload" && {
@@ -4417,8 +4622,8 @@ function __chief_config_layer_note() {
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" ]] || return 0
   user_dir="$(__chief_user_dir)"
-  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null && where+=("shared settings (chief.config --shared)")
-  [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null && where+=("your settings (chief.config --personal)")
+  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null && where+=("shared settings (chief.shared config)")
+  [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null && where+=("your settings (chief.shared config --personal)")
   (( ${#where[@]} > 0 )) || return 0
   echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${var} is also set in the shared repo's $(IFS=';'; echo "${where[*]}" | sed 's/;/ and /'), which take precedence over this host's config. Change it there to change it everywhere."
 }
@@ -4728,7 +4933,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     user_status["$var_name"]="$status"
   done <<< "$user_options"
 
-  # Options the shared settings set (chief.config --shared) aren't missing here: those win over
+  # Options the shared settings set (chief.shared config) aren't missing here: those win over
   # this file anyway. They're reported, not added.
   declare -A layer_vars=()
   local layer_var
@@ -4820,7 +5025,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Only while something else is changing. An up-to-date host whose copy of a
   # shared setting is empty would otherwise list that setting on every run.
   if [[ ${#layer_options[@]} -gt 0 ]]; then
-    echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.config --shared), so not needed here:${CHIEF_NO_COLOR}"
+    echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.shared config), so not needed here:${CHIEF_NO_COLOR}"
     printf '  • %s\n' $(printf '%s\n' "${layer_options[@]}" | sort)
   fi
 
@@ -4896,7 +5101,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       local from_layer=false
       if [[ -z "$user_value" && -n "${layer_vars[$var_name]:-}" ]]; then
         from_layer=true
-        echo "# Set in the shared settings (chief.config --shared), which win over this file."
+        echo "# Set in the shared settings (chief.shared config), which win over this file."
       fi
 
       # Use template default if no user value
@@ -5112,6 +5317,12 @@ function __chief_plugin_write_skeleton() {
 Chief user plugin \`${name}\`.
 
 \`${name}.help\` lists the commands. \`${name}.<command> -?\` prints one command's usage.
+
+## Package
+
+The directory layout is optional. The simple form is one file, \`${name}_chief-plugin.sh\`, in the plugins directory. Chief sources that file. Nothing else is required.
+
+When you use a directory, \`${name}_chief-plugin.sh\` is the plugin file. It is sourced. It is not run as a script. \`files/\`, \`scripts/\`, and \`templates/\` are optional places for extra files, helper scripts, and files copied for the user. Chief does not load plugins from those three directories.
 EOF
   echo -e "${CHIEF_COLOR_GREEN}Created${CHIEF_NO_COLOR} ${pkg}"
 }
@@ -5568,6 +5779,157 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   return $install_rc
 }
 
+# True when <target> may be removed as a user plugin path under <root>.
+# A symlink is allowed only as the symlink itself (the caller must not follow it).
+# A real directory must resolve inside <root>. Returns 1 otherwise.
+function __chief_plugin_delete_allowed() {
+  local root="$1" target="$2" root_phys parent phys
+  [[ -n "$root" && -n "$target" ]] || return 1
+  [[ -e "$target" || -L "$target" ]] || return 1
+  root_phys="$(cd "$root" 2>/dev/null && pwd -P)" || return 1
+  parent="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)" || return 1
+  [[ "$parent" == "$root_phys" ]] || return 1
+  if [[ -L "$target" ]]; then
+    return 0
+  fi
+  if [[ -d "$target" ]]; then
+    phys="$(cd "$target" 2>/dev/null && pwd -P)" || return 1
+    [[ "$phys" == "$root_phys"/* ]] || return 1
+    return 0
+  fi
+  [[ -f "$target" ]]
+}
+
+# Remove a user plugin: the package directory, the flat file, or both.
+# Asks first. --yes skips the prompt. A non-interactive shell with no tty
+# refuses unless --yes was passed.
+function __chief_plugin_delete() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin delete <name> [--yes]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Delete a user plugin from the plugins directory. Removes the package directory
+<name>/ when it contains <name>_chief-plugin.sh, the flat file
+<name>_chief-plugin.sh, or both after one confirmation. Core and contrib
+plugins are refused. A symlink is removed as a symlink and is not followed.
+The default answer is no.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  name    User plugin name (lowercase letter, then letters and digits)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --yes           Delete without asking
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin delete weather
+  chief.plugin delete weather --yes"
+  local name="" yes=false reply dir pkg flat shipped
+  local -a targets=()
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\?|--help)
+        echo -e "${USAGE}"
+        return 0
+        ;;
+      --yes)
+        yes=true
+        shift
+        ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        echo -e "${USAGE}"
+        return 1
+        ;;
+      *)
+        [[ -z $name ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2; return 1; }
+        name="$1"
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $name ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete requires a plugin name." >&2
+    echo -e "${USAGE}"
+    return 1
+  fi
+  name="$(__chief_lower "$name")"
+  if [[ "$name" == core.* || "$name" == contrib.* ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete only removes a user plugin. Core and contrib plugins stay with Chief." >&2
+    return 1
+  fi
+  if ! __chief_plugin_valid_name "$name"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} '${name}' is not a plugin name (lowercase letter, then letters and digits)." >&2
+    return 1
+  fi
+  for shipped in \
+    "${CHIEF_PATH}/libs/core/plugins/${name}${CHIEF_PLUGIN_SUFFIX}" \
+    "${CHIEF_PATH}/libs/contrib/plugins/${name}${CHIEF_PLUGIN_SUFFIX}" \
+    "${CHIEF_PATH}/libs/core/plugins/${name}/${name}${CHIEF_PLUGIN_SUFFIX}" \
+    "${CHIEF_PATH}/libs/contrib/plugins/${name}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  do
+    if [[ -e "$shipped" || -L "$shipped" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete only removes a user plugin. Core and contrib plugins stay with Chief." >&2
+      return 1
+    fi
+  done
+  dir="$(__chief_user_plugins_dir)"
+  if [[ -z $dir || ! -d $dir ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} CHIEF_CFG_PLUGINS_PATH is not set." >&2
+    return 1
+  fi
+  pkg="${dir}/${name}"
+  flat="${dir}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  if [[ -e "${pkg}/${name}${CHIEF_PLUGIN_SUFFIX}" || -L "${pkg}/${name}${CHIEF_PLUGIN_SUFFIX}" ]]; then
+    targets+=("$pkg")
+  fi
+  if [[ -e "$flat" || -L "$flat" ]]; then
+    targets+=("$flat")
+  fi
+  if (( ${#targets[@]} == 0 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} is not in ${dir}." >&2
+    return 1
+  fi
+  local target
+  for target in "${targets[@]}"; do
+    if ! __chief_plugin_delete_allowed "$dir" "$target"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} refused to delete ${target} (it is not inside ${dir})." >&2
+      return 1
+    fi
+  done
+  if (( ${#targets[@]} > 1 )); then
+    echo "${name} is both a package directory and a flat file. One yes deletes both."
+  fi
+  if [[ "$yes" != true ]]; then
+    if [[ ! -t 0 ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete asks before it removes anything. Re-run in a terminal, or pass --yes." >&2
+      return 1
+    fi
+    echo -ne "${CHIEF_COLOR_YELLOW}Delete ${name}?${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
+    read -r reply
+    case "$(printf '%s' "$reply" | tr '[:upper:]' '[:lower:]')" in
+      y|yes) ;;
+      *)
+        echo -e "${CHIEF_COLOR_RED}Cancelled.${CHIEF_NO_COLOR}"
+        return 1
+        ;;
+    esac
+  fi
+  for target in "${targets[@]}"; do
+    if ! __chief_plugin_delete_allowed "$dir" "$target"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} refused to delete ${target} (it is not inside ${dir})." >&2
+      return 1
+    fi
+    if [[ -L "$target" ]]; then
+      rm -- "$target" || return 1
+    elif [[ -d "$target" ]]; then
+      rm -rf -- "$target" || return 1
+    else
+      rm -f -- "$target" || return 1
+    fi
+    echo -e "${CHIEF_COLOR_GREEN}Removed${CHIEF_NO_COLOR} ${target}"
+  done
+}
+
 function __chief_plugin_init() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin init <name>
 
@@ -5629,6 +5991,7 @@ function chief.plugin() {
        $FUNCNAME disable contrib.<name> Disable a contrib plugin
        $FUNCNAME status                Show enabled/disabled for core and user plugins
        $FUNCNAME init <name>           Create a <name>/ package (plugin, README, files, scripts, templates)
+       $FUNCNAME delete <name>         Delete a user plugin (asks first; --yes skips the prompt)
        $FUNCNAME pack <name>           Pack a user plugin into <name>-chief-plugin.tgz
        $FUNCNAME install <file.tgz>    Install a packed plugin as <plugins-dir>/<name>/
        $FUNCNAME install <github-url> --path <dir>   Install one plugin from a public GitHub repo
@@ -5677,10 +6040,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME pl /path/to/pl.sh  # Symlink existing script as pl_chief-plugin.sh (relative if portable)
   $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
   $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
+  $FUNCNAME delete weather     # Ask, then delete the weather package or flat file
   $FUNCNAME pack weather       # Pack the weather package
   $FUNCNAME install ./weather-chief-plugin.tgz
   $FUNCNAME install https://github.com/example/tools --path plugins/weather
-  $FUNCNAME repo git@github.com:you/plugins.git --path bash/plugins
+  $FUNCNAME repo git@github.com:you/plugins.git
+  $FUNCNAME repo git@github.com:you/dotfiles.git --path bash/plugins
   $FUNCNAME update
   $FUNCNAME root
   $FUNCNAME repo -?                # Help for adopting a shared repo
@@ -5741,6 +6106,11 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         __chief_plugin_init "$@"
         return
         ;;
+      delete)
+        shift
+        __chief_plugin_delete "$@"
+        return
+        ;;
       pack)
         shift
         __chief_plugin_pack "$@"
@@ -5792,7 +6162,8 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         echo -e "  Enabled:  ${CHIEF_COLOR_CYAN}${u_fmt:-<none>}${CHIEF_NO_COLOR}"
         echo -e "  Disabled: ${CHIEF_COLOR_YELLOW}${udis_fmt:-<none>}${CHIEF_NO_COLOR}"
         echo
-        echo -e "${CHIEF_COLOR_BLUE}Use ${CHIEF_NO_COLOR}chief.plugin enable|disable <name>${CHIEF_COLOR_BLUE} or ${CHIEF_NO_COLOR}core.<name>${CHIEF_COLOR_BLUE} (e.g. bc, core.ssl, contrib.ddc). Config updated; Chief reloads.${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_BLUE}Use ${CHIEF_NO_COLOR}chief.plugin enable|disable <name>${CHIEF_COLOR_BLUE} or ${CHIEF_NO_COLOR}core.<name>${CHIEF_COLOR_BLUE}."
+        echo -e "${CHIEF_COLOR_BLUE}For example, notes, core.ssl, or contrib.ddc. Config updated; Chief reloads.${CHIEF_NO_COLOR}"
         return
         ;;
     esac
@@ -6179,10 +6550,11 @@ function __chief_show_core_commands() {
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin update${CHIEF_NO_COLOR} Update remote plugins"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Shared Repo (solo or team):${CHIEF_NO_COLOR}"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin repo${CHIEF_NO_COLOR}    Adopt a shared plugins repo on this host (clone, point config, set user)"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared-profile${CHIEF_NO_COLOR} Edit the shared start-up profile (--personal: yours)"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config --shared${CHIEF_NO_COLOR} Edit the shared settings (--personal: yours)"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Test this host/login in shared files (host, login@host, wildcards)"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin repo${CHIEF_NO_COLOR}       Adopt a shared plugins repo on this host"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared${CHIEF_NO_COLOR}           Shared profile and settings (chief.shared -?)"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared profile${CHIEF_NO_COLOR}   Start-up code for every host"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared config${CHIEF_NO_COLOR}    Chief settings for every host"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Test this host in a shared file"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}on_startup${CHIEF_NO_COLOR}     Run a command at the end of start-up (from a shared profile)"
   echo -e "${CHIEF_COLOR_CYAN}Utilities:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}status${CHIEF_NO_COLOR}        Show Chief status (banner + stats, including disabled plugins)"
@@ -6209,6 +6581,7 @@ function __chief_show_plugin_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}plugin enable [core.|contrib.]<name>${CHIEF_NO_COLOR}   Enable a plugin (load on reload)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin disable [core.|contrib.]<name>${CHIEF_NO_COLOR}  Disable a plugin (skip loading)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin status${CHIEF_NO_COLOR}         Show enabled/disabled plugins"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin delete <name>${CHIEF_NO_COLOR}  Delete a user plugin (asks first)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin pack <name>${CHIEF_NO_COLOR}    Pack a user plugin into a tarball"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin install <file>${CHIEF_NO_COLOR} Install a packed plugin"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin repo <git-url>${CHIEF_NO_COLOR} Adopt a shared plugins repo on this host"

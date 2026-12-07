@@ -252,7 +252,7 @@ CHIEF_CFG_GIT_PROMPT=true
 CHIEF_CFG_PLUGINS_TYPE="remote"
 CHIEF_CFG_PLUGINS_GIT_REPO="git@github.com:yourusername/my-bash-plugins.git"
 
-# Auto-update on startup
+# Check on startup and ask before pulling
 CHIEF_CFG_PLUGINS_CHECK_UPDATES="true"
 ```
 
@@ -282,15 +282,15 @@ One command covers a single machine. The shared repo is what makes the next mach
 #### Onboard a host
 
 ```bash
-# This host has no Chief
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo git@github.com:yourusername/my-plugins.git --repo-path bash/plugins
+# This host has no Chief. Dedicated repo: files at the root, so no --repo-path.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
 
 # This host already has Chief (switches it onto the shared settings and profile)
-chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git
 ```
 
-Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.shared-profile` and `chief.config --shared` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
+Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.shared profile` and `chief.shared config` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
 
 For detailed secrets and vault setup, see: [Secrets and Vault Configuration](configuration.html#secrets-and-vault-configuration)
 
@@ -319,17 +319,20 @@ One command covers a single machine ([Getting Started](getting-started.html)). T
 ### TLDR
 
 ```bash
-# This host has no Chief. Leave --repo-path out when the files sit at the repo root.
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo git@github.com:yourusername/my-plugins.git \
-  --repo-path bash/plugins
+# This host has no Chief. Dedicated repo: files at the root, so no --repo-path.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
 
 # This host already has Chief. Switches it onto the shared settings and profile.
-chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git
+
+# Subfolder only: Chief's files live in a repo that also holds other things.
+#   --repo-path bash/plugins
+#   chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
 
 # Once, if the repo has no shared files yet
-chief.shared-profile
-chief.config --shared
+chief.shared profile    # start-up code for every host
+chief.shared config     # Chief settings for every host
 ```
 
 Add `--user <name>` for a team repo. Open a new terminal.
@@ -345,7 +348,7 @@ Chief tells them apart by that folder alone: a repo with `users/` is a team repo
 
 ### What the repo can hold
 
-Everything lives in the repo's plugins folder (`CHIEF_CFG_PLUGINS_GIT_PATH`, which can be deep, e.g. `path/to/plugins`):
+Everything lives at the repo root of a dedicated Chief plugins repo. `--path` and `--repo-path` are optional and default to that root. A subfolder (`CHIEF_CFG_PLUGINS_GIT_PATH`, for example `bash/plugins`) is only for a repo that also holds other things:
 
 | File | Whose | What |
 |------|-------|------|
@@ -357,17 +360,21 @@ Everything lives in the repo's plugins folder (`CHIEF_CFG_PLUGINS_GIT_PATH`, whi
 | `users/<you>/profile.sh` | You (team repo) | Your start-up code |
 | `users/<you>/secrets` | You (team repo) | Your encrypted secrets (your own password) |
 
-`<you>` is **`CHIEF_CFG_USER`**, your Chief identity, the same on every host even where your login name differs (for example `alice.smith` on a laptop and `deploy` on a server, both `alice`). It's **required in a team repo**: one whose plugins folder has a `users/` folder. A repo only you use, with no `users/` folder, doesn't need it; the shared files are yours there. The repo becomes a team repo when someone first creates `users/<name>/`: only the `--personal` commands do that (`chief.shared-profile --personal`, `chief.config --personal`, `chief.secrets_file-edit --personal`), and they say so. Close the editor without changes and nothing is kept. From then on, Chief loads only the shared layers on hosts where the user isn't set, and warns at start-up how to set it. Onboarding asks for it when there's a terminal; otherwise use `chief.config-set user <name>`. `chief.status` shows the user and the layers in use.
+`<you>` is **`CHIEF_CFG_USER`**, your Chief identity, the same on every host even where your login name differs (for example `alice.smith` on a laptop and `deploy` on a server, both `alice`). It's **required in a team repo**: one whose plugins folder has a `users/` folder. A repo only you use, with no `users/` folder, doesn't need it; the shared files are yours there. The repo becomes a team repo when someone first creates `users/<name>/`: only the `--personal` commands do that (`chief.shared profile --personal`, `chief.shared config --personal`, `chief.secrets_file-edit --personal`), and they say so. Close the editor without changes and nothing is kept. From then on, Chief loads only the shared layers on hosts where the user isn't set, and warns at start-up how to set it. Onboarding asks for it when there's a terminal; otherwise use `chief.config-set user <name>`. `chief.status` shows the user and the layers in use.
 
 ### Onboarding a host
 
 ```bash
-# This host has no Chief
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo <git-url> --repo-path <folder>
+# This host has no Chief. Dedicated repo: no --repo-path.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo <git-url>
 
-# This host already has Chief
-chief.plugin repo <git-url> --path <folder>
+# This host already has Chief. Dedicated repo: no --path.
+chief.plugin repo <git-url>
+
+# Subfolder of a repo that also holds other things:
+#   --repo-path bash/plugins
+#   chief.plugin repo <git-url> --path bash/plugins
 ```
 
 `--user` is for a team repo (one with `users/` folders); leave it out for a repo only you use.
@@ -378,7 +385,7 @@ Then open a new terminal. On each host, save your secrets passwords once with `c
 
 ### Settings: shared, then yours
 
-Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.config --shared` and `chief.config --personal` (plain `chief.config` edits this host's file); both offer to commit and push when you changed something.
+Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.shared config` and `chief.shared config --personal` (plain `chief.config` edits this host's file). A save offers to commit and push. Closing the editor with no changes asks nothing.
 
 - **Host exceptions** go inside the shared files: `if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi`.
 - **Shared wins:** a setting in `.chief_shared-config.sh` overrides the same setting in every host's `~/.chief_config.sh`, including one you change there with `chief.config-set`. For a value that should differ on one host, put a `chief.host_is` block in the shared file, or leave the setting out of it.
@@ -390,7 +397,7 @@ Settings apply in this order, later ones winning: this host's `~/.chief_config.s
 
 ### Profile: a shared `~/.bash_profile`
 
-`.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.shared-profile` / `chief.shared-profile --personal`.
+`.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.shared profile` and `chief.shared profile --personal`.
 
 - They run **once per shell, before plugins load**, so plugins see their exports (for example variables a plugin reads while loading). `chief.reload` doesn't re-run them.
 - Order: shared, then yours, then each host's `~/.bash_profile`. Lines after `source …/chief.sh` there can override both.
@@ -714,7 +721,7 @@ chief.secrets_file-load ~/.my-personal-secrets
   - **Linux servers** (you SSH in, no desktop): usually no keyring service runs, so Chief uses the file store below, and `chief.secrets_password-save` and `chief.secrets_password-status` say why. A keyring can be set up on a server (for example `gnome-keyring` unlocked through PAM at login), but it's only open while you're logged in and is rarely worth it. Otherwise, don't save the password there and type it when you load.
   - **Elsewhere** (for example headless servers): in `~/.chief_secrets-store/` (folder 700), encrypted with a random key kept beside it (600). This is **obfuscation, not protection**: it keeps the password out of casual reads, backups and git, but anyone who can read your account can recover it. Force a store with `--store=keychain` or `--store=file`.
   - **Already saved?** It says where, and whether that password still opens the file, then asks before replacing it. The default is to keep a working one and replace one that no longer works; `-y` replaces without asking. A replaced password in the other store (Keychain vs. file) is removed, so the new one is the one used.
-  - `chief.secrets_password-status [file]` shows where the password will come from; `chief.secrets_password-remove [file]` forgets it. Saved passwords are tied to the file's path, so save again after moving the file. `--rekey` updates a saved GPG password automatically; for Ansible Vault (which asks for the new password itself) it removes the outdated one and tells you to save the new one.
+  - `chief.secrets_password-status [file]` shows where the password will come from; `chief.secrets_password-remove [file]` forgets it. A saved Keychain item stays tied to the secrets file's path. When that file has moved and the old path is gone, load uses the one saved `chief-secrets` item for that filename instead of asking again, and does not create a second item. Two old items for the same filename are left alone, and load asks. `--rekey` updates a saved GPG password automatically; for Ansible Vault (which asks for the new password itself) it removes the outdated one and tells you to save the new one.
 - **Changing the password (re-key)**: `chief.secrets_file-edit <file> --rekey` changes the password of an existing file without opening the editor, for both backends. It asks for the current password (or reads the password file above), then the new one twice; `--new-password-file=PATH` reads the new one from a file instead. If anything fails, the file is left as it was. Afterwards, update any password file that still holds the old password. For a shared team file, tell your team the new password.
 - **Layers**: with a shared repo there are shared, personal (team repo) and host secrets, and `chief.secrets_file-load` loads all that exist. See [Shared repo: Secrets](#secrets-shared-and-personal-and-this-host).
 - **Shared secrets**: `CHIEF_CFG_PLUGINS_PATH/.chief_shared-secrets`. Legacy name `.chief_shared-vault` is deprecated.

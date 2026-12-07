@@ -1,0 +1,31 @@
+# Quick install. Plain Mac prompt, not the Chief prompt. Do not source the demo shell.
+# HOME is a throwaway directory, so the installer does not touch the real home.
+# The visible command is the documented one-liner. It clones Chief from GitHub main.
+# Wait holds until the summary is on screen. Sleep is wall-clock and does not wait
+# for the clone. Re-render from the repo root:
+#   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-install.tape
+
+Output docs/assets/chief-demo-install.gif
+
+Set Shell bash
+Set FontFamily "Menlo"
+Set FontSize 16
+Set Columns 80
+Set Rows 24
+Set Padding 16
+Set TypingSpeed 100ms
+Set Framerate 24
+Set Theme { "name": "Chief Dark", "background": "#1c1c1c", "foreground": "#e8e6e3", "black": "#1c1c1c", "red": "#e06c75", "green": "#98c379", "yellow": "#d19a66", "blue": "#61afef", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#e8e6e3", "brightBlack": "#5c6370", "brightRed": "#ff6b6b", "brightGreen": "#b6e890", "brightYellow": "#ffe066", "brightBlue": "#79b8ff", "brightMagenta": "#d2a8ff", "brightCyan": "#7fdbda", "brightWhite": "#ffffff" }
+Env TERM "xterm-256color"
+
+Hide
+Type@10ms `export HOME=/tmp/ada-install; mkdir -p "$HOME" && touch "$HOME/.bash_profile"; rm -rf "$HOME/.chief" "$HOME/.chief_config.sh"; cd "$HOME"; unset PROMPT_COMMAND; PS1='devbox:\W riley\$ '; clear`
+Enter
+Sleep 2s
+Show
+
+Sleep 1s
+Type `bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"`
+Enter
+Wait+Screen@180s /Installation script finished/
+Sleep 8s

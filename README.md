@@ -9,6 +9,8 @@
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
+![Git-aware prompt: the branch appears after changing into the Chief checkout](docs/assets/chief-demo-prompt.gif)
+
 ## One host
 
 ```bash
@@ -46,20 +48,29 @@ For environments without git connectivity:
 
 ## The same Chief on every host
 
-This is the setup that travels. Plugins, Chief settings, and the start-up profile live in a git repo you already have. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
+This is the setup that travels. Best practice is a dedicated Chief plugins repo: plugins, shared settings, and the start-up profile, and nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
-**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root.
+**This host has no Chief.**
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
-  --repo git@github.com:yourusername/my-plugins.git \
-  --repo-path bash/plugins
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/my-plugins.git
 ```
 
 **This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
-chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins
+chief.plugin repo git@github.com:yourusername/my-plugins.git
+```
+
+**Subfolder.** Only when the repo is not dedicated to Chief and the files live in a folder such as `bash/plugins`:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)" -- \
+  --repo git@github.com:yourusername/dotfiles.git \
+  --repo-path bash/plugins
+
+chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
 ```
 
 A plugins folder that is not already a clone of that repo is moved to `<dir>_backup_<timestamp>` first. Running it again with the same repo, path, and user reports **Already using …** and changes nothing.
@@ -67,11 +78,11 @@ A plugins folder that is not already a clone of that repo is moved to `<dir>_bac
 **Once, if the repo has no shared files yet** (on a host that already uses it):
 
 ```bash
-chief.shared-profile      # start-up code for every host; offers to commit and push
-chief.config --shared     # Chief settings for every host; offers to commit and push
+chief.shared profile    # start-up code for every host
+chief.shared config     # Chief settings for every host
 ```
 
-Open a new terminal. A team repo (its plugins folder has a `users/` folder) adds `--user <name>` to either command, the same name on every host. One person, one repo, skips `--user`. (`--repo` is new in v3.2.1; until that release, the install line uses the dev branch.)
+Open a new terminal. A team repo (its plugins folder has a `users/` folder) adds `--user <name>` to either command, the same name on every host. One person, one repo, skips `--user`. `--repo` on a host with no Chief, and `chief.plugin repo` on a host that already has it, is how you adopt a shared repo.
 
 | In the plugins folder | What it is |
 |---|---|
@@ -134,7 +145,7 @@ Off by default; enable with `chief.plugin enable core.vault`.
 - `chief.vault_write-secret` - Write secret to HashiCorp Vault KV
 - `chief.vault_list-secrets` - List keys or paths in HashiCorp Vault KV
 
-### OpenShift/Kubernetes Plugin (9 functions) — opt-in
+### OpenShift/Kubernetes Plugin (10 functions) — opt-in
 
 Off by default; enable with `chief.plugin enable core.openshift`.
 
@@ -147,8 +158,9 @@ Off by default; enable with `chief.plugin enable core.openshift`.
 - `chief.oc_login` - Enhanced login with context management
 - `chief.oc_vault-kubeadmin` - Display kubeadmin credentials from Vault
 - `chief.oc_whoami` - Show current user, API server, and console information
+- `chief.oc_status` - Status report across the clusters found in Vault
 
-### SSL/TLS Plugin (4 functions)
+### SSL/TLS Plugin (5 functions)
 
 - `chief.ssl_create-ca` - Create certificate authorities with minimal setup
 - `chief.ssl_create-tls-cert` - Generate TLS certificates signed by your CA

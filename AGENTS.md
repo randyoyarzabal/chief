@@ -4,7 +4,7 @@
 
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
-The human guide is `docs/plugin-development.md`. Names, the package skeleton, and where secrets go are in `docs/conventions.md`. This file wins on which tier a plugin belongs to, what its commands are called, how help credits an external tool, and what has to be true before a user plugin can ship as contrib.
+The plugin docs are the guide (`docs/plugin-development.md`) and the conventions (`docs/conventions.md`): the name and command prefix, the package skeleton, and secrets live outside the plugin. This file wins on which tier a plugin belongs to, what its commands are called, how help credits an external tool, and what has to be true before a user plugin can ship as contrib.
 
 ## Facts
 

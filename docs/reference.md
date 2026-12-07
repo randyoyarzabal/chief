@@ -69,8 +69,8 @@ grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 chief.config-set PROMPT true
 chief.config-set default_editor_path "vim"
 
-# Interactive configuration editor (--shared / --personal: the shared repo's settings)
-chief.config [--shared|--personal] [--code]
+# This host's config. Shared settings: chief.shared config
+chief.config [--code]
 
 # Update config with new features (after upgrade)
 chief.config-update
@@ -106,7 +106,9 @@ chief.help plugins            # Show plugin-provided commands
 chief.plugin update           # Update remote plugins (if configured)
 chief.plugin root             # Navigate to plugins directory
 
-# Share a user plugin (usage file is <name>.md beside the plugin)
+# Share a user plugin (one-level package, or a flat <name>_chief-plugin.sh)
+chief.plugin init weather
+chief.plugin delete weather   # asks first; removes the package or the flat file
 chief.plugin pack weather
 chief.plugin install ./weather-chief-plugin.tgz
 chief.plugin install https://github.com/example/tools --path plugins/weather
@@ -148,9 +150,11 @@ chief.uninstall
 # Adopt a shared plugins repo on this host (clone, point the config, set your user)
 chief.plugin repo <git-url> [--path <folder>] [--user <name>] [--branch <b>] [--dir <clone-dir>]
 
-# Edit shared start-up code / settings (--personal: yours in users/<you>/); offer to commit & push
-chief.shared-profile [--personal] [--code]
-chief.config --shared|--personal [--code]
+# Shared start-up code and Chief settings. A save offers to commit and push.
+chief.shared profile
+chief.shared profile --personal
+chief.shared config
+chief.shared config --personal
 
 # In shared files: is this host/login one of these? (no @ = host; login@host; wildcards * ?)
 chief.host_is <pattern> [pattern...]
@@ -159,7 +163,7 @@ chief.host_is <pattern> [pattern...]
 chief.on_startup <command> [args...]
 ```
 
-New installs: `tools/install.sh --repo <url> --repo-path <folder> [--user <name>]` (`--user` only for a team repo). See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+New installs: `tools/install.sh --repo <url> [--user <name>]` (`--user` only for a team repo). `--repo-path` is optional and defaults to the repo root; pass it only when Chief's files are a subfolder of a repo that also holds other things. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Secrets Plugin (encrypted file)
 
@@ -360,7 +364,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 > **Note:** This installation only affects your Bash environment. Your current shell (Zsh, Fish, etc.) and any custom configurations remain completely untouched.
 
-To carry a git repo's plugins, settings, and start-up profile: a host with no Chief uses `install.sh --repo <url> --repo-path <folder>`. A host that already has Chief uses `chief.plugin repo <url> --path <folder>`. Create the shared files once with `chief.shared-profile` and `chief.config --shared`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+To carry a dedicated plugins repo's settings and start-up profile: a host with no Chief uses `install.sh --repo <url>`. A host that already has Chief uses `chief.plugin repo <url>`. `--repo-path` and `--path` are optional and default to the repo root; pass them only when Chief's files are a subfolder of a repo that also holds other things. Create the shared files once with `chief.shared profile` and `chief.shared config`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Method 2: Manual Install
 

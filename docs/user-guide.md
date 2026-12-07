@@ -253,9 +253,12 @@ chief.secrets_password-save     # Save its password (Keychain / keyring / obfusc
 chief.secrets_file-edit --shared    # Secrets for every host, in the shared repo (also --personal, --local)
 
 # Shared repo (solo or team): same plugins, settings, profile and secrets on every host
-chief.plugin repo <url> --path <folder> [--user <name>]  # adopt it on this host
-chief.shared-profile [--personal]  # shared start-up code (a shared ~/.bash_profile)
-chief.config --shared|--personal   # shared Chief settings
+chief.plugin repo <url> [--user <name>]                 # dedicated repo (files at the root)
+chief.plugin repo <url> --path bash/plugins            # only if Chief is a subfolder
+chief.shared profile                 # start-up code for every host
+chief.shared profile --personal      # your start-up code, on every host
+chief.shared config                  # Chief settings for every host
+chief.shared config --personal       # your settings, on every host
 chief.host_is my-laptop 'deploy@*'  # in shared files: this host, or this login on any host
 chief.secrets_password-status   # Where the password will come from
 

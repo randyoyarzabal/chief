@@ -2,10 +2,14 @@
 layout: default
 title: Plugin Development
 description: "Complete guide to creating, managing, and sharing Chief plugins"
+---
+
 # Plugin Development
 
 Complete guide to creating custom plugins, best practices, and advanced plugin features.
 {: .fs-6 .fw-300 }
+
+The short rules are [Conventions](conventions.html): the name and command prefix, the package skeleton, and where secrets live (outside the plugin).
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -675,7 +679,7 @@ function project.go() {
 
 ## Package layout
 
-Naming and secrets are in [Conventions](conventions.html). `chief.plugin init <name>` creates this directory in the plugins folder. Chief also loads a flat `<name>_chief-plugin.sh` that sits directly in that folder. The plugin id is the text before the first `_` in the filename. The loader reads the flat file and `<name>/<name>_chief-plugin.sh`. It does not walk `files/`, `scripts/`, or `templates/`.
+Naming and secrets are in [Conventions](conventions.html). `chief.plugin init <name>` creates this directory in the plugins folder. Chief also loads a flat `<name>_chief-plugin.sh` that sits directly in that folder. The plugin id is the text before the first `_` in the filename. The loader reads the flat file and `<name>/<name>_chief-plugin.sh`, one level only. It does not walk `files/`, `scripts/`, or `templates/`. When the same id exists as both, the package is the one that loads.
 
 ```
 <name>/
@@ -817,9 +821,12 @@ Release:
 
 ```bash
 chief.release_status                          # where things stand (read-only)
+chief.release_pages                           # preview docs/ at http://127.0.0.1:4000
 chief.release_publish --next v3.2.1 --dry-run # every step, changes nothing
 chief.release_publish --next v3.2.1           # do it
 ```
+
+`chief.release_pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
 
 `chief.release_publish` runs: checks → test suite → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
 
@@ -835,6 +842,68 @@ git mv release-notes/v3.2.1-dev.md release-notes/v3.3.0-dev.md
 perl -pi -e 's/v3\.2\.1--dev/v3.3.0--dev/g; s/v3\.2\.1-dev/v3.3.0-dev/g' VERSION README.md docs/index.md release-notes/v3.3.0-dev.md
 git commit -am "Retarget dev to v3.3.0-dev" && git push origin dev
 ```
+
+### Demo animations
+
+The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The tapes, the demo shell, and the gifs live in `docs/assets/`:
+
+| Clip | Tape | Gif |
+|------|------|-----|
+| Install | `chief-demo-install.tape` | `chief-demo-install.gif` |
+| Banner | `chief-demo-banner.tape` | `chief-demo-banner.gif` |
+| Prompt | `chief-demo-multiline.tape` | `chief-demo-multiline.gif` |
+| Git prompt | `chief-demo-prompt.tape`, then `chief-demo-legend.tape` | `chief-demo-prompt.gif`, then `chief-demo-legend.gif` |
+| Updates | `chief-demo-update.tape` | `chief-demo-update.gif` |
+| Plugins | `chief-demo-plugins.tape` | `chief-demo-plugins.gif` |
+| Help | `chief-demo-help.tape` | `chief-demo-help.gif` |
+| Commands | `chief-demo-commands.tape` | `chief-demo-commands.gif` |
+| Secrets | `chief-demo-secrets.tape` | `chief-demo-secrets.gif` |
+| Shared profile | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
+| Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
+
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. Those scripts are sourced inside `Hide`.
+
+The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 17 (full logo, the repository line, then the compact logo). The Prompt tape is Rows 12 and starts with multiline off. The page copy for Prompt omits `--yes`; the tape passes it so the recording does not wait for a prompt.
+
+Preview with `chief.release_pages` at http://127.0.0.1:4000. Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
+
+Do not commit `docs/Gemfile`, `docs/Gemfile.lock`, `docs/vendor`, or `docs/.bundle`. `chief.release_pages` writes those for the preview.
+
+**Re-render.** Run this from the repo root. Homebrew `ffmpeg` must be on that `PATH` (VHS reports that ffmpeg is missing when it is not). VHS 2.0 only accepts `Set Shell bash`. The shell is already `--noprofile --norc`, so each tape sources its setup inside `Hide`, then `clear`, then `Show`.
+
+One tape:
+
+```bash
+env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-prompt.tape
+```
+
+Every tape, same command:
+
+```bash
+env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" bash -c '
+  for tape in docs/assets/chief-demo-*.tape; do
+    /opt/homebrew/bin/vhs "$tape" || exit 1
+  done
+'
+```
+
+`Sleep` is wall-clock from when it is issued. It does not wait for the command to finish. A clone that outlasts the sleep is cut off. The Install tape waits for `Installation script finished` and then sleeps 8 seconds so the summary stays on screen.
+
+**Shared recording rules.** Menlo 16, Columns 80, Padding 16. Set `Rows` to the text plus the prompt: the Chief prompt is two lines, the Install prompt is one. Leave a `Sleep` at the end so the result can be read. Words wrap on spaces. Do not widen `Columns` to avoid a wrap. A command longer than 80 columns wraps on a space. A token with no space, such as the install URL, breaks at column 80. Public commands only. No `__` functions on screen. `env -u NO_COLOR` keeps the Chief colors. Quote a tape string that contains an apostrophe with backticks (`Type \`...\``). A double-quoted tape string ends at the apostrophe.
+
+**Identity.** Chief-prompt clips use login `riley`, host `devbox`, prompt `riley@devbox`. The demo shell sets `CHIEF_HOST=devbox` and replaces `\u` with `riley`. User plugins enabled: `tf`, `helm`, `ship`, `logs`. Disabled: `scan` (`CHIEF_CFG_PLUGINS_DISABLED_USER=scan`). The demo alias is `c`, so the personal prefix is not on screen. Never the real login, the real hostname, or this machine's user plugins.
+
+**Install.** This clip only. Do not source the demo shell. The prompt is the plain Mac prompt `devbox:~ riley$`, with no git status. Hide exports `HOME=/tmp/ada-install`, creates `.bash_profile` there, removes any previous sandbox install, `cd`s there, unsets `PROMPT_COMMAND`, and sets `PS1='devbox:\W riley\$ '`. The visible command is the quick-install one-liner, with no `HOME=` prefix and no `--local`:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+```
+
+That command needs the network. It clones Chief from GitHub main into the throwaway home. Rows 24, so the last frame is the installation summary. Confirm the real `~/.bash_profile`, `~/.chief`, and `~/.chief_config.sh` are unchanged after a render.
+
+**Updates.** Throwaway checkout only. The setup script clones this repo under `/tmp/cu` and points that clone's origin at a local bare repo one commit ahead. It does the same for a plugins repo of the demo plugin names. Never fetch or pull the real `~/.chief` checkout or the real plugins repo. The visible commands are `chief.update` (answer `y`) and `chief.plugin update`. The setup stubs `chief.reload` so the pull does not reload this machine's config, and it `cd`s to the sandbox twice so `chief.update` does not `cd` back to the real checkout (that path would show in the prompt). The clip is 52 rows: the banner, both pulls (including git's progress lines), and the prompts. The load line lists the demo plugins in alphabetical order (`helm`, `logs`, `ship`, `tf`, with `scan` off). After `chief.plugin update` the prompt is in the throwaway plugins directory, `/tmp/cu/plug`.
+
+**Secrets.** Only the throwaway file under `/tmp/riley`. Never call `chief.secrets_password-status` or `chief.secrets_file-load` with no file argument. With no file, those commands use this machine's secrets.
 
 ---
 

@@ -163,7 +163,7 @@ check "Unset settings: the repo location, CHIEF_CFG_USER and SSH_LOAD_KEYS stay 
   "$( [[ "$out" == *"sshload=[unset] repo=[unset] user=[unset]"* ]]; echo $?)" "$out"
 
 # --- Colors survive a reload with its output silenced -----------------------
-# chief.config --shared and chief.plugin repo reload with >/dev/null; that used to turn every
+# chief.shared config and chief.plugin repo reload with >/dev/null; that used to turn every
 # color (prompt included) off until a new terminal, since stdout wasn't a TTY for that call.
 out="$(env -i PATH="$PATH" TERM=xterm HOME="$HOMEU" CHIEF_FORCE_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$HOMEU/.chief_config.sh" \
   "$BASH" --norc --noprofile -ic 'source "$CHIEF_PATH/chief.sh" >/dev/null 2>&1; unset CHIEF_FORCE_COLOR
@@ -178,7 +178,7 @@ out="$(echo n | env -i PATH="$PATH" TERM=dumb NO_COLOR=1 HOME="$HOMEA" USER=alic
   "$BASH" --norc --noprofile -c 'source "$CHIEF_PATH/chief.sh" --lib-only >/dev/null 2>&1; CHIEF_CFG_CONFIG_UPDATE_BACKUP=false chief.config-update' 2>&1)"
 newpart="$(sed -n '/New options to be added/,/Set in the shared settings/p' <<<"$out")"
 check "config-update: an option the shared/personal settings set isn't 'new'; it's listed as set there" \
-  "$( [[ "$out" == *"Set in the shared settings (chief.config --shared), so not needed here:"*"CHIEF_CFG_BANNER_INDICATORS"* && "$newpart" != *"CHIEF_CFG_BANNER_INDICATORS"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *"Set in the shared settings (chief.shared config), so not needed here:"*"CHIEF_CFG_BANNER_INDICATORS"* && "$newpart" != *"CHIEF_CFG_BANNER_INDICATORS"* ]]; echo $?)" "$out"
 check "config-update: local-only settings in the shared file don't count (PLUGINS_PATH)" \
   "$( [[ "$(sed -n '/Set in the shared settings/,$p' <<<"$out")" != *"CHIEF_CFG_PLUGINS_PATH"* ]]; echo $?)" "$out"
 
@@ -265,23 +265,23 @@ fi
 printf '#!/bin/sh\nprintf "export ADDED=1\\n" >> "$1"\n' > "$WORK/append-editor.sh"; chmod +x "$WORK/append-editor.sh"
 HAP="$HOMEA/chief_plugins/$FOLDER"
 write_cfg "$HOMEA" "bob"
-out="$(start "$HOMEA" -c 'chief.shared-profile --personal' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.shared profile --personal' EDITOR=true)"
 check "shared-profile: an untouched new personal profile isn't kept (no users/bob, no commit offer)" \
   "$( [[ ! -e "$HAP/users/bob" && "$out" == *"wasn't kept"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.config --personal' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.shared config --personal' EDITOR=true)"
 check "config --personal: same for an untouched new personal settings file" \
   "$( [[ ! -e "$HAP/users/bob" && "$out" == *"wasn't kept"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.shared-profile --personal' EDITOR="$WORK/append-editor.sh")"
+out="$(start "$HOMEA" -c 'chief.shared profile --personal' EDITOR="$WORK/append-editor.sh")"
 check "shared-profile: an edited new profile is kept and offered for commit (declined: no terminal)" \
   "$( grep -q 'ADDED=1' "$HAP/users/bob/profile.sh" && [[ "$out" == *"Not pushed"* ]]; echo $?)" "$out"
 rm -rf "$HAP/users/bob"
 write_cfg "$HOMEA"
 sum="$(cksum < "$HAP/.chief_shared-profile.sh")"
-out="$(start "$HOMEA" -c 'chief.shared-profile' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.shared profile' EDITOR=true)"
 check "shared-profile: closing an existing profile without changes doesn't offer a commit" \
   "$( [[ "$(cksum < "$HAP/.chief_shared-profile.sh")" == "$sum" && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
 printf '# local tweak\n' >> "$HAP/.chief_shared-profile.sh"
-out="$(start "$HOMEA" -c 'chief.shared-profile' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.shared profile' EDITOR=true)"
 check "shared-profile: earlier unpushed changes get a how-to-share note, not a question" \
   "$( [[ "$out" == *"earlier changes that aren't pushed"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
 git -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-profile.sh"
@@ -295,7 +295,7 @@ fi
 # --personal in a repo without users/ warns that it would make it a team repo (and keeps nothing).
 mv "$HAP/users" "$WORK/users.aside"
 write_cfg "$HOMEA" "bob"
-out="$(start "$HOMEA" -c 'chief.shared-profile --personal' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.shared profile --personal' EDITOR=true)"
 check "shared-profile --personal: the repo's first users/ gets a team-repo note, and nothing is kept" \
   "$( [[ "$out" == *"makes it a team repo"* && ! -e "$HAP/users" ]]; echo $?)" "$out"
 mv "$WORK/users.aside" "$HAP/users"
