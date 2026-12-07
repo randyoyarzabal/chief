@@ -83,6 +83,7 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_PROMPT_USER` | `"always"` | Show the user: `always`, `never`, or `auto` (only over SSH or as root) |
 | `CHIEF_CFG_SHORT_PATH` | `false` | Show only current directory name in prompt |
 | `CHIEF_CFG_COLORED_LS` | `false` | Colorize ls command output |
+| `CHIEF_CFG_COMPLETION` | `false` | Tab completion for `chief.*` commands (Bash 4+). See [Tab completion](#tab-completion) |
 | `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config-set` |
 | `CHIEF_CFG_CONFIG_UPDATE_BACKUP` | `true` | Create backups during config updates (only when changes made) |
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
@@ -273,6 +274,23 @@ chief.config-set prompt_right true
 chief.config-set prompt_host auto
 chief.config-set prompt_user auto
 ```
+
+### Tab completion
+
+Tab completion for Chief's commands is off by default. With hints on, start-up says how to turn it on:
+
+```bash
+chief.config-set completion true
+```
+
+It needs Bash 4 or newer and applies right away (Chief reloads). Then Tab completes:
+
+- **Options** of any `chief.*` command: `chief.help --<Tab>` offers `--compact --help --search`.
+- **`chief.config-set`**: setting names, then their values. `chief.config-set prompt_style <Tab>` offers `legacy rainbow classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
+- **`chief.plugin`**: subcommands and your plugin names; after `enable` or `disable`, also `core.<name>` and `contrib.<name>`.
+- **`chief.shared`**: `profile` and `config`.
+
+The alias form completes the same way (`cf.config-set <Tab>`). Anything else falls back to file names. A command that already has a completion (yours, or bash-completion's) keeps it. Turning it off (`chief.config-set completion false`) removes only the completions Chief added. Plugins can add their own words with `chief.complete` (see [Plugin development](plugin-development.md#tab-completion-for-your-commands)).
 
 ### Personal Plugin Sync
 

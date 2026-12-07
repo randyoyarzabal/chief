@@ -375,5 +375,40 @@ for want in STALE_REMOVED OWN_PRESENT OWN_REMOVED; do
 done
 rm -rf "$LOGS"
 
+# Tab completion (CHIEF_CFG_COMPLETION): off by default; when on, chief.* commands complete.
+comp() { # <settings> <words...> -> COMPREPLY after __chief_complete
+    local w q=""
+    for w in "${@:2}"; do q+=" $(printf '%q' "$w")"; done
+    lib_eval "$1; __chief_complete_register; COMP_WORDS=($q); "'COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 )); __chief_complete; echo "[${COMPREPLY[*]}]"'
+}
+out="$(lib_eval '__chief_complete_register; complete -p | grep -c " -F __chief_complete " || true')"
+pass_fail "completion is off by default (nothing registered)" "$( [[ "$out" == 0 ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.config-set')"
+pass_fail "completion on registers chief.* commands" "$( [[ "$out" == *"-F __chief_complete chief.config-set"* ]]; echo $?)" "$out"
+out="$(lib_eval 'complete -F mine chief.help; CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.help')"
+pass_fail "completion keeps a command's existing completion" "$( [[ "$out" == *"-F mine chief.help"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; CHIEF_CFG_COMPLETION=false; __chief_complete_register; complete -p | grep -c " -F __chief_complete " || true')"
+pass_fail "turning completion off removes Chief's completions" "$( [[ "$out" == 0 ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_st)"
+pass_fail "config-set completes setting names" "$( [[ "$out" == "[prompt_style]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_style '')"
+pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[legacy rainbow classic lean]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_host = '')"
+pass_fail "config-set completes name=value, without notes in parentheses" "$( [[ "$out" == "[always never auto]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set hints '')"
+pass_fail "config-set completes true/false settings" "$( [[ "$out" == "[true false]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set --shared plugins_t)"
+pass_fail "config-set --shared leaves out host-only settings" "$( [[ "$out" == "[]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set --)"
+pass_fail "options come from the command's code" "$( [[ "$out" == *--shared* && "$out" == *--personal* && "$out" == *--list* ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.plugin disable core.ss)"
+pass_fail "plugin enable/disable completes core plugins" "$( [[ "$out" == "[core.ssh core.ssl]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.shared c)"
+pass_fail "shared completes its commands" "$( [[ "$out" == "[config]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true; chief.complete lab.vm start stop status' lab.vm st)"
+pass_fail "chief.complete adds words for a plugin command" "$( [[ "$out" == "[start stop status]" ]]; echo $?)" "$out"
+out="$(lib_eval 'chief.complete lab.vm start; complete -p lab.vm 2>/dev/null || echo none')"
+pass_fail "chief.complete registers nothing while completion is off" "$( [[ "$out" == none ]]; echo $?)" "$out"
+
 echo "Passed: $PASS  Failed: $FAIL"
 [[ $FAIL -eq 0 ]]

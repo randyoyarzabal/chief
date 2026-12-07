@@ -234,6 +234,11 @@ CHIEF_CFG_PROMPT_USER="always"
 # If set to true, will use colored ls command.
 CHIEF_CFG_COLORED_LS=false
 
+# Tab completion for chief.* commands (Bash 4 or newer): options, chief.config-set setting
+# names and their values, chief.plugin subcommands and plugin names, chief.shared commands.
+# Off by default. A command that already has a completion (yours, bash-completion's) keeps it.
+CHIEF_CFG_COMPLETION=false
+
 # If set to true, chief.config-set will prompt for confirmation before modifying config file.
 # Set to false for non-interactive operation by default (useful for automation/scripts).
 # Individual commands can still use --yes to skip prompts regardless of this setting.

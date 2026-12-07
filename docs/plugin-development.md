@@ -339,6 +339,17 @@ function myproject.setup() {
 # MYPROJECT_DEPLOY_DIR="/custom/path"
 ```
 
+### Tab completion for your commands
+
+`chief.complete <command> <word>...` makes Tab offer those words after your command. Call it in the plugin file, after the function:
+
+```bash
+function lab.vm() { ... }
+chief.complete lab.vm start stop status
+```
+
+For a `chief.*` command, the `--options` in its help text (or in its `case` patterns) complete too. It only takes effect when the user has turned completion on (`CHIEF_CFG_COMPLETION=true`, Bash 4+), and it still applies after `chief.reload`.
+
 ### Interactive Features
 
 Create interactive functions using Chief's built-in utilities:

@@ -200,6 +200,8 @@ function __chief_load_library() {
   fi
 
   __chief_print_shared_secrets_summary "$1"
+  # Tab completion for chief.* (and the alias form), after every command is defined.
+  __chief_complete_register
   __chief_framework_print "library reloaded." "$1"
   # Job control was already off in a non-interactive shell. Restoring it only
   # when this reload turned it off keeps a successful reload from returning failure.
@@ -2541,6 +2543,10 @@ function __chief.hints_text() {
     if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
       echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic)"
     fi
+    # Tab completion is off by default: say how to turn it on (Bash 4+ only).
+    if ! __chief_true "${CHIEF_CFG_COMPLETION:-false}" && (( ${BASH_VERSINFO[0]:-0} >= 4 )); then
+      echo -e "${CHIEF_COLOR_CYAN}Tab completion:${CHIEF_NO_COLOR} off | turn on with ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR}"
+    fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
       local update_branch
@@ -4800,6 +4806,7 @@ ${CHIEF_COLOR_GREEN}Configuration Options:${CHIEF_NO_COLOR}
 - CHIEF_CFG_MULTILINE_PROMPT: Enable multiline prompt
 - CHIEF_CFG_PROMPT_STYLE: legacy, rainbow, classic or lean
 - CHIEF_CFG_PROMPT_RIGHT, CHIEF_CFG_PROMPT_HOST, CHIEF_CFG_PROMPT_USER: right side; show host/user
+- CHIEF_CFG_COMPLETION: Tab completion for chief.* commands (default false; Bash 4+)
 - CHIEF_CFG_PLUGINS_TYPE: 'local' or 'remote' plugins
 - CHIEF_CFG_SSH_LOAD_KEYS: Auto-load SSH keys at start-up (from ~/.ssh or CHIEF_CFG_SSH_KEYS_PATH)
 - CHIEF_CFG_SECRETS_LOAD: Load secrets at start-up: false (default), true or saved (never prompts)
@@ -4909,6 +4916,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   PROMPT_USER               Show the user: always, never or auto (only over SSH or as root)
   SHORT_PATH                Show short paths in prompt (true/false)
   COLORED_LS                Enable colored ls output (true/false)
+  COMPLETION                Tab completion for chief.* commands (true/false, Bash 4+)
   SSH_KEYS_PATH             Path to SSH keys directory (keys must end in .key)
   ALIAS                     Custom alias for chief commands
 
@@ -8088,6 +8096,205 @@ Use ~/.profile for cross-shell environment settings and ~/.bash_profile for bash
   __chief_edit_file "$HOME/.profile" "" "source"
 }
 
+# ---- Tab completion (Bash 4+) ----
+# One function completes every chief.* command and its alias form (e.g. cf.*). Options
+# are read from each command's own code (its help text and case patterns), never by
+# running it. A few commands know their arguments: config-set (setting names, then
+# values), plugin (subcommands, plugin names) and shared (profile, config). Anything
+# else falls back to file names. Plugins add words for their own commands with
+# chief.complete. Off unless CHIEF_CFG_COMPLETION=true.
+
+# The setting names chief.config-set takes, lowercase, from Chief's template.
+function __chief_complete_settings() {
+  local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" v
+  [[ -f "$tpl" ]] || return 0
+  while IFS= read -r v; do
+    [[ "$1" == shared && " ${CHIEF_LOCAL_ONLY_SETTINGS} " == *" ${v} "* ]] && continue
+    v="${v#CHIEF_CFG_}"
+    __chief_lower "$v"
+  done < <(grep -oE '^CHIEF_CFG_[A-Z0-9_]+' "$tpl")
+}
+
+# Values chief.config-set can take for one setting (lowercase name): true/false for a
+# true/false setting, else the listed choices. Nothing for paths and free text, so
+# file names complete instead.
+function __chief_complete_setting_values() {
+  local var tpl="${CHIEF_PATH}/templates/chief_config_template.sh" desc w out=""
+  var="CHIEF_CFG_$(echo "$1" | tr '[:lower:]-' '[:upper:]_')"
+  desc="$(__chief_setting_values "$var")"
+  if [[ -z "$desc" ]]; then
+    [[ -f "$tpl" ]] && grep -qE "^${var}=\"?(true|false)\"?\$" "$tpl" && echo "true false"
+    return 0
+  fi
+  case "$desc" in
+    "any of: "*)
+      desc="${desc#any of: }"
+      echo "${desc%% (*}" ;;
+    *" | "*)
+      # Each choice is one word; a note in parentheses or a <placeholder> is not a value.
+      desc="$(echo "$desc" | sed -E 's/ *\([^)]*\)//g')"
+      while IFS= read -r w; do
+        [[ "$w" =~ ^[a-z][a-z0-9_-]*$ ]] && out+="${out:+ }$w"
+      done <<<"${desc// | /$'\n'}"
+      echo "$out" ;;
+  esac
+}
+
+# The user plugin names (what chief.plugin enable/disable/delete/pack take).
+function __chief_complete_user_plugins() {
+  local dir="${CHIEF_CFG_PLUGINS_PATH:-}" f
+  if [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == remote && -n ${CHIEF_CFG_PLUGINS_GIT_PATH:-} ]]; then
+    dir="${dir}/${CHIEF_CFG_PLUGINS_GIT_PATH}"
+  fi
+  [[ -n "$dir" && -d "$dir" ]] || return 0
+  while IFS= read -r f; do
+    f="${f##*/}"
+    echo "${f%_chief-plugin.sh}"
+  done < <(__chief_plugin_files "$dir")
+}
+
+# Core or contrib plugin names, with their prefix (core.ssl, contrib.ddc).
+function __chief_complete_builtin_plugins() {
+  local f
+  for f in "${CHIEF_PATH}/libs/$1/plugins/"*_chief-plugin.sh; do
+    [[ -f "$f" ]] || continue
+    f="${f##*/}"
+    echo "$1.${f%_chief-plugin.sh}"
+  done
+}
+
+# The --options a command takes, read from its code and cached until the next reload.
+function __chief_complete_options() {
+  local cmd="$1" key
+  key="__CHIEF_COMPLETE_OPTS_${cmd//[^a-zA-Z0-9_]/_}"
+  if [[ -z "${!key+x}" ]]; then
+    printf -v "$key" '%s' "$(declare -f "$cmd" 2>/dev/null \
+      | grep -E -- '^[[:space:]]+[-a-z?| ]*--[a-z][^)]*\)[[:space:]]*$|^[[:space:]]*(-[a-zA-Z?], )?--[a-z][a-z0-9-]*' \
+      | grep -oE -- '(^|[ |(])--[a-z][a-z0-9-]*' | grep -oE -- '--[a-z0-9-]+' | sort -u | tr '\n' ' ')"
+  fi
+  echo "${!key}"
+}
+
+function __chief_complete() {
+  local cmd="${COMP_WORDS[0]}" cur="${COMP_WORDS[COMP_CWORD]}" base key words="" pre="" i w
+  local -a args=()
+  COMPREPLY=()
+  # "name=value": Bash usually splits at "=", so the value is its own word.
+  [[ "$cur" == "=" ]] && cur=""
+  if [[ "$cur" == *=* ]]; then
+    pre="${cur%%=*}="
+    cur="${cur#*=}"
+  fi
+  # The words before this one, without options and "=".
+  for ((i = 1; i < COMP_CWORD; i++)); do
+    w="${COMP_WORDS[i]}"
+    [[ "$w" == -* || "$w" == "=" ]] && continue
+    args+=("$w")
+  done
+  [[ -n "$pre" ]] && args+=("${pre%=}")
+  # The alias form (cf.config-set) completes like chief.config-set.
+  base="$cmd"
+  [[ "$cmd" != chief.* ]] && declare -F "chief.${cmd#*.}" >/dev/null && base="chief.${cmd#*.}"
+
+  if [[ "$cur" == -* ]]; then
+    words="$(__chief_complete_options "$base")"
+  else
+    case "$base" in
+      chief.config-set)
+        case ${#args[@]} in
+          0)
+            if [[ " ${COMP_WORDS[*]} " == *" --shared "* || " ${COMP_WORDS[*]} " == *" --personal "* ]]; then
+              words="$(__chief_complete_settings shared)"
+            else
+              words="$(__chief_complete_settings)"
+            fi ;;
+          1) words="$(__chief_complete_setting_values "${args[0]}")" ;;
+        esac ;;
+      chief.plugin)
+        case ${#args[@]} in
+          0) words="enable disable status list init delete link unlink pack install repo update root $(__chief_complete_user_plugins)" ;;
+          1)
+            case "${args[0]}" in
+              enable|disable)
+                words="$(__chief_complete_user_plugins) $(__chief_complete_builtin_plugins core) $(__chief_complete_builtin_plugins contrib)" ;;
+              delete|pack|unlink) words="$(__chief_complete_user_plugins)" ;;
+            esac ;;
+        esac ;;
+      chief.shared)
+        (( ${#args[@]} == 0 )) && words="profile config" ;;
+      *)
+        key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
+        [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
+        words="${!key:-}" ;;
+    esac
+  fi
+  [[ -z "$words" ]] && return 0
+  COMPREPLY=($(compgen -W "$words" -- "$cur"))
+  if [[ -n "$pre" ]]; then
+    for i in "${!COMPREPLY[@]}"; do COMPREPLY[i]="${pre}${COMPREPLY[i]}"; done
+  fi
+  return 0
+}
+
+# Register the completion for every chief.* command and its alias form. A command that
+# already has a completion someone else set (you, bash-completion) keeps it.
+function __chief_complete_register() {
+  (( ${CHIEF_TEST_BASH_VERSINFO_MAJOR:-${BASH_VERSINFO[0]:-0}} >= 4 )) || return 0
+  local prefix f spec
+  # Turned off (the default): remove the completions Chief set, keep everyone else's.
+  if ! __chief_true "${CHIEF_CFG_COMPLETION:-false}"; then
+    while read -r spec; do
+      [[ "$spec" == *" -F __chief_complete "* ]] && complete -r "${spec##* }" 2>/dev/null
+    done < <(complete -p 2>/dev/null)
+    return 0
+  fi
+  # Options are read again after a reload, in case a command changed.
+  unset "${!__CHIEF_COMPLETE_OPTS_@}" 2>/dev/null
+  prefix="$(__chief_get_command_prefix)"
+  for f in $(compgen -A function chief.) $([[ "$prefix" != chief. ]] && compgen -A function "$prefix"); do
+    spec="$(complete -p "$f" 2>/dev/null)"
+    [[ -n "$spec" && "$spec" != *" __chief_complete "* ]] && continue
+    complete -o default -F __chief_complete "$f"
+  done
+  # Plugin commands registered with chief.complete.
+  for f in "${!__CHIEF_COMPLETE_CMD_@}"; do
+    [[ -n "${!f}" ]] && complete -o default -F __chief_complete "${!f}"
+  done
+  return 0
+}
+
+function chief.complete() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> <word>...
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
+command offers these words. Options (--name) the command shows in its help, or matches
+in a case statement, complete too for chief.* commands. Needs Bash 4 or later.
+Call it in your plugin file, after the function. It still applies after chief.reload.
+Completion is off until you turn it on: chief.config-set completion true
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.complete lab.vm start stop status
+  chief.complete chief.mytool list show --verbose
+"
+  if [[ $# -lt 2 || "$1" == "-?" || "$1" == "--help" ]]; then
+    echo -e "${USAGE}"
+    [[ "$1" == "-?" || "$1" == "--help" ]] && return 0
+    return 1
+  fi
+  local cmd="$1" key
+  shift
+  key="${cmd//[^a-zA-Z0-9_]/_}"
+  printf -v "__CHIEF_COMPLETE_WORDS_${key}" '%s' "$*"
+  printf -v "__CHIEF_COMPLETE_CMD_${key}" '%s' "$cmd"
+  (( ${CHIEF_TEST_BASH_VERSINFO_MAJOR:-${BASH_VERSINFO[0]:-0}} >= 4 )) || return 0
+  __chief_true "${CHIEF_CFG_COMPLETION:-false}" || return 0
+  complete -o default -F __chief_complete "$cmd"
+}
+
 function chief.reload() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
 
@@ -8397,6 +8604,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_HOST${CHIEF_NO_COLOR}          Show the host: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_USER${CHIEF_NO_COLOR}          Show the user: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}SHORT_PATH${CHIEF_NO_COLOR}           Show short paths in prompt (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}COMPLETION${CHIEF_NO_COLOR}           Tab completion for chief.* commands (true/false, Bash 4+)"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Environment Variables:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}CHIEF_HOST${CHIEF_NO_COLOR}           Override hostname display in prompt (export CHIEF_HOST=\"my-server\")"
