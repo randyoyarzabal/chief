@@ -188,6 +188,8 @@ check "chief.config --list and config-set --list: the value in effect, from the 
   "$( [[ "$(echo "$out" | grep -cE 'PROMPT_STYLE.*shared.*"lean"')" == 2 && "$out" == *"layers: host shared"* ]]; echo $?)" "$out"
 check "chief.config --list: a setting no layer sets shows default" \
   "$( echo "$out" | grep -qE 'PROMPT_CLOCK.*default'; echo $?)" "$out"
+check "chief.config --list: true/false are not quoted, other values are" \
+  "$( echo "$out" | grep -qE '^ +BANNER +[a-z]+ +(true|false)( |$)' && echo "$out" | grep -qE 'PROMPT_CLOCK +default +"24"'; echo $?)" "$out"
 out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style classic; chief.config-set --shared -y prompt_style lean')"
 check "config-set --shared: setting it again replaces the line instead of adding one" \
   "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"

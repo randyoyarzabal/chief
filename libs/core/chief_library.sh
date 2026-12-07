@@ -4930,6 +4930,7 @@ function __chief_config_list() {
     fi
   )
   local local_only=" ${CHIEF_LOCAL_ONLY_SETTINGS} " from under shown w=0
+  _lq() { if [[ "$1" == true || "$1" == false ]]; then printf '%s' "$1"; else printf '"%s"' "$1"; fi; }
   for var in "${vars[@]}"; do (( ${#var} - 10 > w )) && w=$(( ${#var} - 10 )); done
   echo -e "${CHIEF_COLOR_CYAN}Chief settings in effect${CHIEF_NO_COLOR} (layers: $(echo "${CHIEF_CONFIG_LAYERS:-local}" | sed 's/local/host/'); later ones win)"
   echo -e "${CHIEF_COLOR_BLUE}host${CHIEF_NO_COLOR} $(__chief_tilde "${CHIEF_CONFIG}")"
@@ -4941,16 +4942,19 @@ function __chief_config_list() {
     if [[ -n "${host[$var]+x}" ]]; then from=host; fi
     if [[ "$local_only" != *" $var "* ]]; then
       if [[ -n "${shared[$var]+x}" ]]; then
-        [[ $from == host && "${host[$var]}" != "${shared[$var]}" ]] && under="host: \"${host[$var]}\""
+        [[ $from == host && "${host[$var]}" != "${shared[$var]}" ]] && under="host: $(_lq "${host[$var]}")"
         from=shared
       fi
       if [[ -n "${personal[$var]+x}" ]]; then
-        if [[ $from == shared && "${shared[$var]}" != "${personal[$var]}" ]]; then under="shared: \"${shared[$var]}\""
-        elif [[ $from == host && "${host[$var]}" != "${personal[$var]}" ]]; then under="host: \"${host[$var]}\""; fi
+        if [[ $from == shared && "${shared[$var]}" != "${personal[$var]}" ]]; then under="shared: $(_lq "${shared[$var]}")"
+        elif [[ $from == host && "${host[$var]}" != "${personal[$var]}" ]]; then under="host: $(_lq "${host[$var]}")"; fi
         from=personal
       fi
     fi
-    if [[ -n "${!var+x}" ]]; then shown="\"${!var}\""; else shown="(not set)"; fi
+    # true/false as is; anything else in quotes, so an empty value or a space shows.
+    if [[ -z "${!var+x}" ]]; then shown="(not set)"
+    elif [[ "${!var}" == true || "${!var}" == false ]]; then shown="${!var}"
+    else shown="\"${!var}\""; fi
     printf "  ${CHIEF_COLOR_GREEN}%-*s${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}%-8s${CHIEF_NO_COLOR} ${CHIEF_COLOR_YELLOW}%s${CHIEF_NO_COLOR}%s\n" \
       "$w" "${var#CHIEF_CFG_}" "$from" "$shown" "${under:+  (overrides ${under})}"
   done
