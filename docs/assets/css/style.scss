@@ -5,6 +5,22 @@
 
 /* Custom additions for Dinky theme */
 
+/* Code face paired with the body stack (Helvetica Neue). System monospace only:
+   the theme does not load a webfont. Ligatures stay off so shell operators stay readable. */
+code,
+kbd,
+pre,
+samp,
+tt {
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 14px;
+    font-variant-ligatures: none;
+}
+
+pre {
+    line-height: 1.85;
+}
+
 /* Copy button for code blocks - styled for Dinky theme */
 .copy-button {
     /* Use sticky positioning to prevent movement with horizontal scroll */

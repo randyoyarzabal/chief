@@ -1,5 +1,5 @@
-# Shared file host test. This shell's host is devbox.
-# Do not run chief.host_is with no args or -?: that prints the real login.
+# Profile and config. The editor prints each file and does not change it.
+# Setup is hidden. Do not run chief.host_is. Do not open vim.
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-profile.tape
 
@@ -9,6 +9,7 @@ Set Shell bash
 Set FontFamily "Menlo"
 Set FontSize 16
 Set Columns 80
+# 14 rows holds both files and the prompts. Menlo 16 cannot resolve 15 or 16.
 Set Rows 14
 Set Padding 16
 Set TypingSpeed 100ms
@@ -20,18 +21,18 @@ Hide
 Type@10ms "source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-shell.sh --setup"
 Enter
 Sleep 2s
+Type@10ms "source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-shared-setup.sh"
+Enter
+Sleep 1s
 Type "clear"
 Enter
 Sleep 600ms
 Show
 
 Sleep 1s
-Type `chief.host_is devbox && echo "this host's block runs"`
+Type "chief.shared profile"
 Enter
-Sleep 1.2s
-Type `chief.host_is 'build-*' || echo "build hosts are skipped"`
+Sleep 4s
+Type "chief.shared config"
 Enter
-Sleep 1.2s
-Type `if ! chief.host_is 'build-*'; then echo "every other host would run this"; fi`
-Enter
-Sleep 8s
+Sleep 6s
