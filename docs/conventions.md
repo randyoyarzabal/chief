@@ -55,7 +55,9 @@ When the plugin needs extra files, use a directory. The plugin file is sourced, 
   templates/
 ```
 
-`chief.plugin <name>` and `chief.plugin init <name>` create that directory. An existing flat file stays a flat file. `chief.plugin delete <name>` removes either form, and it asks first. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
+`chief.plugin <name>` and `chief.plugin init <name>` create that directory. An existing flat file stays a flat file. `chief.plugin delete <name>` removes either form, and it asks first. It refuses a package added with `chief.plugin link` and points at `chief.plugin unlink`. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
+
+`chief.plugin link <dir-or-file>` loads a package folder or a bare `<name>_chief-plugin.sh` that lives outside the plugins directory. The setting is `CHIEF_CFG_PLUGINS_EXTRA_PATHS`, on this host only. A symlink in the plugins directory still loads and is deprecated; it will be removed in v3.5.0.
 
 ---
 

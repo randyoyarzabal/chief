@@ -122,6 +122,17 @@ chief.plugin mytools
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
 - **Plugin Architecture** - Organize tools into reusable, shareable plugins
 
+## A plugin in its own repo
+
+`chief.plugin link <dir-or-file>` loads a plugin that is not in the plugins checkout. Pass a `<name>/` package folder, or a bare `<name>_chief-plugin.sh` file, the same flat file the plugins directory still loads. The path is stored in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` on this host only, so a shared config cannot point every machine at a checkout it does not have. `chief.plugin unlink <name>` removes it. `chief.plugin status` shows whether a user plugin came from the plugins directory or an extra path.
+
+```bash
+chief.plugin link ~/code/weather
+chief.plugin link ~/code/lab/lab_chief-plugin.sh
+```
+
+A symlink in the plugins directory still loads. Chief prints one deprecation notice per shell and names `chief.plugin link` as the replacement. Symlinked plugins will be removed in v3.5.0. A link whose target is not on this host is skipped, with no error, and `chief.plugin status` marks it skipped.
+
 ## Available Plugins
 
 Chief comes with **8 powerful plugins** providing **58+ functions** for your daily workflow:

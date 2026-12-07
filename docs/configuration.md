@@ -117,6 +117,7 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGINS_GIT_REPO` | Remote Git repository URL for plugins |
 | `CHIEF_CFG_PLUGINS_GIT_BRANCH` | Git branch to use (default: "main") |
 | `CHIEF_CFG_PLUGINS_PATH` | Local plugin directory (also remote repo clone location) |
+| `CHIEF_CFG_PLUGINS_EXTRA_PATHS` | Package folders or bare `<name>_chief-plugin.sh` files outside the plugins directory, on this host only. Space- or colon-separated, so a path can't contain a space or a colon (`chief.plugin link` refuses one). `~` expands. Empty by default. `chief.plugin link` adds one; `chief.plugin unlink` removes it. A plugin of the same name in the plugins directory wins, unless it is a link whose target is missing; between two extra paths with the same name, the first wins and Chief warns once. `chief.plugin <name>` edits a linked plugin in place. A shared config cannot set this. |
 | `CHIEF_CFG_PLUGINS_GIT_PATH` | [Remote only] Relative path within repo containing plugins (empty = repo root) |
 | `CHIEF_CFG_PLUGINS_CHECK_UPDATES` | Check the remote plugins repo on startup and ask before updating. A current clone stays quiet. |
 | `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
@@ -474,19 +475,27 @@ Chief is designed with teams in mind. Share your bash functions, aliases, and to
 
 > **Key Concept**: Chief automatically loads any file ending with `_chief-plugin.sh` from your configured plugin directory. The prefix before `_chief-plugin.sh` becomes the **plugin name** (e.g., `devops_chief-plugin.sh` → plugin name "devops"). This makes it perfect for both existing repositories and new team setups, with easy plugin management via `chief.plugin <name>`.
 
-#### Symlink mode: `chief.plugin <name> <existing-file>`
+#### A plugin that lives in its own repo
 
-You can point a plugin at an existing script instead of duplicating it:
+`chief.plugin link <dir-or-file>` loads a plugin that is not in the plugins checkout. Pass a package folder that holds `<name>_chief-plugin.sh`, or a bare `<name>_chief-plugin.sh` file. Chief records that path in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` on this host and reloads. `chief.plugin unlink <name>` removes that entry and leaves the files where they are. `chief.plugin delete` refuses a linked plugin and points at `unlink`. `chief.plugin status` shows `plugins dir` or the extra path for each user plugin.
+
+```bash
+chief.plugin link ~/code/chief-bb
+chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin unlink chiefbb
+```
+
+A missing path, or a path that is not a package and not a `<name>_chief-plugin.sh` file, is skipped. Chief prints one short warning per shell, and loading continues.
+
+#### Symlink mode: `chief.plugin <name> <existing-file>` (deprecated, removed in v3.5.0)
+
+A symlink in the plugins directory still loads. Chief prints one deprecation notice per shell and suggests `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file. Prefer `link` for a plugin that lives in another checkout. A link whose target is missing on this host is skipped, with no error. `chief.plugin status` marks a symlink deprecated and a dangling one skipped.
 
 ```bash
 chief.plugin mytools /path/to/your/shared_script.sh
 ```
 
-Chief creates `mytools_chief-plugin.sh` in the plugins directory as a symlink to that file.
-
-For **remote or shared repositories**, symlink targets must not be machine-specific. When the existing file lives under the **same directory tree** as the plugin symlink (both paths inside the same clone), Chief creates a **relative** symlink so `git clone` on another laptop or server still resolves the link. If the file is outside that tree (for example only under your home directory), Chief falls back to an **absolute** path and warns you—those links break for teammates unless they share the same layout. Prefer keeping linked scripts inside the repo, or add a real `*_chief-plugin.sh` file in the repo.
-
-**Links whose target is missing on a machine:** a plugin symlink can point into a checkout that only some machines have (for example a link into a sibling repo that exists on your laptop but not on servers). Chief skips such a plugin without failing the load. Interactive shells show a yellow warning naming the plugin and its link target, and `chief.reload` lists it as `missing:`. If the plugin is meant to be absent on that machine, disable it there (`chief.plugin disable <name>`, or `CHIEF_CFG_PLUGINS_DISABLED_USER` in that machine's config) and the warning goes away.
+Chief creates `mytools_chief-plugin.sh` in the plugins directory as a symlink to that file. When the script is under the same directory tree, the link target is relative. An absolute target is host-specific. Those links will be removed in v3.5.0.
 
 Use `chief.plugin -?` for full help, including enable/disable and editor options.
 

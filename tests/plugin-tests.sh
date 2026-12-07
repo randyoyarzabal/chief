@@ -371,7 +371,7 @@ test_missing_link_plugin() {
     local out
     TOTAL_TESTS=$((TOTAL_TESTS + 1))
     out="$(_load -ic "")"
-    if grep -q "ok-loaded" <<<"$out" && grep -q "plugin 'zzgone' is a link to a file that isn't here" <<<"$out" && grep -q "chief.plugin disable zzgone" <<<"$out"; then
+    if grep -q "ok-loaded" <<<"$out" && grep -q "skipped zzgone (link target missing)" <<<"$out"; then
         log_success "Missing-link plugin: interactive shell warns and Chief still loads"
     else
         log_error "Missing-link plugin: expected warning and a full load; got: $out"
@@ -379,7 +379,7 @@ test_missing_link_plugin() {
 
     TOTAL_TESTS=$((TOTAL_TESTS + 1))
     out="$(_load -c "")"
-    if grep -q "ok-loaded" <<<"$out" && ! grep -q "isn't here" <<<"$out"; then
+    if grep -q "ok-loaded" <<<"$out" && ! grep -q "link target missing" <<<"$out"; then
         log_success "Missing-link plugin: non-interactive shell loads quietly"
     else
         log_error "Missing-link plugin: expected a quiet full load; got: $out"
@@ -387,10 +387,273 @@ test_missing_link_plugin() {
 
     TOTAL_TESTS=$((TOTAL_TESTS + 1))
     out="$(_load -ic "zzgone")"
-    if grep -q "ok-loaded" <<<"$out" && ! grep -q "isn't here" <<<"$out"; then
+    if grep -q "ok-loaded" <<<"$out" && ! grep -q "link target missing" <<<"$out"; then
         log_success "Missing-link plugin: disabling it silences the warning"
     else
         log_error "Missing-link plugin: expected no warning once disabled; got: $out"
+    fi
+}
+
+# Extra plugin paths load like user plugins. An empty setting changes nothing.
+# A missing path and a dangling symlink are skipped. A symlink that resolves
+# still loads and is deprecated. link/unlink are idempotent.
+test_extra_plugin_paths() {
+    if (( BASH_VERSINFO[0] < 4 )); then
+        log_warning "Extra-path plugin tests skipped (Bash ${BASH_VERSION} < 4; Chief needs 4+)"
+        return 0
+    fi
+    local root="$TEMP_DIR/extra"
+    local plugins="$root/plugins"
+    local pkg="$root/zzextra"
+    local other="$root/zzother"
+    local clash="$root/clash"
+    local real="$root/real/zzlink"
+    rm -rf "$root"
+    mkdir -p "$plugins" "$pkg/files" "$other" "$clash" "$real/files"
+    printf 'marker\n' > "$pkg/files/marker"
+    cat > "$pkg/zzextra_chief-plugin.sh" <<'EOF'
+zzextra_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+function zzextra.ping() { echo pong; }
+function zzextra.where() { printf '%s\n' "$zzextra_here"; }
+function zzextra.fromextra() { echo extra; }
+EOF
+    printf 'function zzother.ping() { echo other; }\n' > "$other/zzother_chief-plugin.sh"
+    printf 'function zzok.hello() { echo hi; }\n' > "$plugins/zzok_chief-plugin.sh"
+    printf 'function zzlink.ping() { echo linked; }\n' > "$real/zzlink_chief-plugin.sh"
+    ln -s "$real" "$plugins/zzlink"
+    ln -sf ../not-here/zzgone_chief-plugin.sh "$plugins/zzgone_chief-plugin.sh"
+
+    _cfg() {
+        # $1 plugins dir, $2 extra paths, $3 disabled user list
+        local cfg="$root/config.sh"
+        printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_VERBOSE=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_EXTRA_PATHS="%s"\nCHIEF_CFG_PLUGINS_DISABLED_USER="%s"\n' "$1" "$2" "$3" > "$cfg"
+        printf '%s\n' "$cfg"
+    }
+
+    _run() {
+        # $1 shell flags, $2 config, $3 script
+        NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$2" \
+            "$BASH" --norc --noprofile $1 'source "$CHIEF_PATH/chief.sh"; '"$3" 2>&1 </dev/null || true
+    }
+
+    local cfg out n
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "" "")"
+    out="$(_run -c "$cfg" 'type -t zzok.hello || echo no-ok; type -t zzextra.ping || echo no-extra')"
+    if grep -q '^function$' <<<"$out" && grep -q "no-extra" <<<"$out" && ! grep -q "skipped extra plugin path" <<<"$out"; then
+        log_success "Empty extra paths: only the plugins directory loads"
+    else
+        log_error "Empty extra paths: expected zzok only; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$pkg" "")"
+    out="$(_run -c "$cfg" 'zzextra.ping; zzextra.where; test -f "$(zzextra.where)/files/marker" && echo marker-ok')"
+    local pkg_phys
+    pkg_phys="$(cd "$pkg" && pwd)"
+    if grep -q "pong" <<<"$out" && grep -q "marker-ok" <<<"$out" && grep -q "$pkg_phys" <<<"$out"; then
+        log_success "Extra path: plugin loads and BASH_SOURCE finds its files"
+    else
+        log_error "Extra path: expected the package dir and its files; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$pkg:$other" "")"
+    out="$(_run -c "$cfg" 'zzother.ping')"
+    if grep -q "other" <<<"$out"; then
+        log_success "Extra paths: colon-separated list loads each package"
+    else
+        log_error "Extra paths: colon-separated list did not load; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$root/missing/zzmiss" "")"
+    out="$(_run -ic "$cfg" 'echo loaded-ok; chief.reload >/dev/null; echo reloaded-ok')"
+    n="$(grep -c "skipped extra plugin path" <<<"$out" || true)"
+    if grep -q "loaded-ok" <<<"$out" && grep -q "reloaded-ok" <<<"$out" && [[ "$n" -eq 1 ]]; then
+        log_success "Missing extra path: one warning per shell, reload stays quiet, load continues"
+    else
+        log_error "Missing extra path: expected one warning and a full load; got (count=$n): $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" 'echo loaded-ok')"
+    if grep -q "loaded-ok" <<<"$out" && ! grep -q "skipped extra plugin path" <<<"$out"; then
+        log_success "Missing extra path: non-interactive shell does not warn and does not fail"
+    else
+        log_error "Missing extra path: expected a quiet load; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    local clash_plugins="$root/plugins-clash"
+    local clash_pkg="$root/vendor/zzextra"
+    mkdir -p "$clash_plugins" "$clash_pkg"
+    printf 'function zzok.hello() { echo hi; }\n' > "$clash_plugins/zzok_chief-plugin.sh"
+    printf 'function zzextra.fromdir() { echo dir; }\n' > "$clash_plugins/zzextra_chief-plugin.sh"
+    printf 'function zzextra.fromextra() { echo extra; }\n' > "$clash_pkg/zzextra_chief-plugin.sh"
+    cfg="$(_cfg "$clash_plugins" "$clash_pkg" "")"
+    out="$(_run -ic "$cfg" 'type -t zzextra.fromdir || echo no-dir; type -t zzextra.fromextra || echo no-extra; chief.reload >/dev/null')"
+    n="$(grep -c "not loading both" <<<"$out" || true)"
+    if grep -q "function" <<<"$out" && grep -q "no-extra" <<<"$out" && [[ "$n" -eq 1 ]] && grep -q "$clash_plugins/zzextra_chief-plugin.sh" <<<"$out" && grep -q "$clash_pkg" <<<"$out"; then
+        log_success "Name clash: plugins directory wins, one warning names both paths"
+    else
+        log_error "Name clash: expected the plugins dir copy only; got (count=$n): $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$other" "zzother")"
+    out="$(_run -c "$cfg" 'type -t zzother.ping || echo absent; chief.plugin enable zzother >/dev/null; type -t zzother.ping; unset -f zzother.ping; chief.plugin disable zzother >/dev/null; type -t zzother.ping || echo disabled-again')"
+    if grep -q "absent" <<<"$out" && grep -q "function" <<<"$out" && grep -q "disabled-again" <<<"$out"; then
+        log_success "Enable and disable apply to a plugin loaded from an extra path"
+    else
+        log_error "Enable/disable on an extra path failed; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "" "")"
+    out="$(_run -c "$cfg" "chief.plugin link --yes '$pkg'; chief.plugin link --yes '$pkg'; type -t zzextra.ping")"
+    n="$(grep -c "$pkg_phys" "$cfg" || true)"
+    if grep -q "function" <<<"$out" && grep -q "Already linked" <<<"$out" && [[ "$n" -eq 1 ]]; then
+        log_success "link adds the folder once and a second link changes nothing"
+    else
+        log_error "link was not idempotent (lines=$n); got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" "unset -f zzextra.ping zzextra.where zzextra.fromextra; chief.plugin unlink --yes zzextra; type -t zzextra.ping || echo unlinked")"
+    if grep -q "unlinked" <<<"$out" && ! grep -q 'CHIEF_CFG_PLUGINS_EXTRA_PATHS=.*zzextra' "$cfg"; then
+        log_success "unlink by name removes the extra path and stops loading it"
+    else
+        log_error "unlink by name failed; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" "chief.plugin link --yes '$pkg'; unset -f zzextra.ping zzextra.where zzextra.fromextra; chief.plugin unlink --yes '$pkg'; type -t zzextra.ping || echo unlinked-dir")"
+    if grep -q "unlinked-dir" <<<"$out" && [[ -f "$pkg/zzextra_chief-plugin.sh" ]]; then
+        log_success "unlink by folder leaves the package on disk"
+    else
+        log_error "unlink by folder failed; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" "chief.plugin link --yes '$pkg'; chief.plugin delete --yes zzextra; echo delete-done")"
+    if grep -q "chief.plugin unlink zzextra" <<<"$out" && [[ -f "$pkg/zzextra_chief-plugin.sh" ]] && grep -q "delete-done" <<<"$out"; then
+        log_success "delete refuses a linked plugin and points at unlink"
+    else
+        log_error "delete should refuse a linked plugin; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "" "")"
+    out="$(_run -ic "$cfg" 'zzlink.ping; chief.plugin status; chief.reload >/dev/null')"
+    n="$(grep -c "will be removed in v3.5.0" <<<"$out" || true)"
+    if grep -q "linked" <<<"$out" && grep -q "deprecated symlink" <<<"$out" && [[ "$n" -eq 1 ]]; then
+        log_success "Symlinked package loads, status marks it deprecated, and the notice is once per shell"
+    else
+        log_error "Symlinked package: expected one deprecation notice; got (count=$n): $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" 'chief.plugin status; type -t zzgone.ping || echo gone-absent')"
+    if grep -q "gone-absent" <<<"$out" && grep -q "skipped, link target missing" <<<"$out" && grep -q "zzgone" <<<"$out" && ! grep -q "Error:" <<<"$out"; then
+        log_success "Dangling symlink is skipped, marked in status, and is not an error"
+    else
+        log_error "Dangling symlink status failed; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    local flat_dir="$root/loose" flat="$root/loose/zzflat_chief-plugin.sh"
+    mkdir -p "$flat_dir"
+    cat > "$flat" <<'EOF'
+zzflat_here="${BASH_SOURCE[0]}"
+function zzflat.ping() { echo flat; }
+function zzflat.where() { printf '%s\n' "$zzflat_here"; }
+EOF
+    cfg="$(_cfg "$plugins" "" "")"
+    out="$(_run -c "$cfg" "chief.plugin link --yes '$flat'; chief.plugin link --yes '$flat'; zzflat.ping; zzflat.where")"
+    if grep -q "flat" <<<"$out" && grep -q "Already linked" <<<"$out" && grep -q "zzflat_chief-plugin.sh" <<<"$out" && [[ -f "$flat" ]]; then
+        log_success "link loads a bare plugin file and a second link changes nothing"
+    else
+        log_error "Bare plugin file link failed; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$(_run -c "$cfg" "unset -f zzflat.ping zzflat.where; chief.plugin unlink --yes zzflat; type -t zzflat.ping || echo unlinked-file")"
+    if grep -q "unlinked-file" <<<"$out" && [[ -f "$flat" ]] && ! grep -q 'CHIEF_CFG_PLUGINS_EXTRA_PATHS=.*zzflat' "$cfg"; then
+        log_success "unlink by name removes a linked bare plugin file and leaves it on disk"
+    else
+        log_error "unlink of a bare plugin file failed; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$root/loose/zzmissing_chief-plugin.sh" "")"
+    out="$(_run -c "$cfg" 'type -t zzok.hello || echo no-ok')"
+    if grep -q "function" <<<"$out" && ! grep -q "Error:" <<<"$out"; then
+        log_success "A missing bare plugin file is skipped and does not stop loading"
+    else
+        log_error "Missing bare plugin file stopped the load; got: $out"
+    fi
+
+    # A dangling link in the plugins directory does not block the same name on an extra path.
+    local dead_plugins="$root/plugins-dead" moved="$root/moved/zzmoved"
+    mkdir -p "$dead_plugins" "$moved"
+    ln -s "$root/gone/zzmoved" "$dead_plugins/zzmoved"
+    printf 'function zzmoved.ping() { echo moved; }\n' > "$moved/zzmoved_chief-plugin.sh"
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$dead_plugins" "$moved" "")"
+    out="$(_run -ic "$cfg" 'zzmoved.ping')"
+    if grep -q "^moved$" <<<"$out" && ! grep -q "not loading both" <<<"$out"; then
+        log_success "A dangling link does not block the same plugin on an extra path"
+    else
+        log_error "Dangling link blocked the extra path; got: $out"
+    fi
+
+    # The same name on two extra paths: the first loads, the second is reported once.
+    local dup1="$root/dup1/zzdup" dup2="$root/dup2/zzdup"
+    mkdir -p "$dup1" "$dup2"
+    printf 'function zzdup.which() { echo first; }\n' > "$dup1/zzdup_chief-plugin.sh"
+    printf 'function zzdup.which() { echo second; }\n' > "$dup2/zzdup_chief-plugin.sh"
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$dup1 $dup2" "")"
+    out="$(_run -ic "$cfg" 'zzdup.which; chief.reload >/dev/null; chief.plugin status')"
+    n="$(grep -c "is linked twice" <<<"$out" || true)"
+    if grep -q "^first$" <<<"$out" && [[ "$n" -eq 1 ]] && grep -q "same name as" <<<"$out"; then
+        log_success "Same name on two extra paths: first wins, one warning, status shows the second"
+    else
+        log_error "Duplicate extra name: expected first + one warning; got (count=$n): $out"
+    fi
+
+    # link refuses a path the space- and colon-separated setting can't hold.
+    local spaced="$root/with space/zzspace"
+    mkdir -p "$spaced"
+    printf 'function zzspace.ping() { echo s; }\n' > "$spaced/zzspace_chief-plugin.sh"
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "" "")"
+    out="$(_run -c "$cfg" "chief.plugin link --yes '$spaced'; echo rc=\$?")"
+    if grep -q "space or a colon" <<<"$out" && grep -q "rc=1" <<<"$out" && ! grep -q 'zzspace' "$cfg"; then
+        log_success "link refuses a path with a space"
+    else
+        log_error "link accepted a path with a space; got: $out"
+    fi
+
+    # Editing a linked plugin opens its own file; nothing is created in the plugins directory.
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "$plugins" "$pkg" "")"
+    out="$(_run -c "$cfg" '__chief_edit_file() { echo "EDIT $1"; }; chief.plugin zzextra')"
+    if grep -q "EDIT .*zzextra/zzextra_chief-plugin.sh" <<<"$out" && [[ ! -e "$plugins/zzextra" && ! -e "$plugins/zzextra_chief-plugin.sh" ]]; then
+        log_success "Editing a linked plugin opens the linked file"
+    else
+        log_error "Editing a linked plugin did not open its file; got: $out"
+    fi
+
+    # Extra paths load with no plugins directory set.
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    cfg="$(_cfg "" "$pkg" "")"
+    out="$(_run -c "$cfg" 'zzextra.ping')"
+    if grep -q "pong" <<<"$out"; then
+        log_success "Extra paths load when CHIEF_CFG_PLUGINS_PATH is empty"
+    else
+        log_error "Extra paths did not load without a plugins directory; got: $out"
     fi
 }
 
@@ -445,6 +708,9 @@ main() {
 
     # A plugin symlink with a missing target warns but never blocks loading
     test_missing_link_plugin
+
+    # Extra paths, link/unlink, and symlink deprecation
+    test_extra_plugin_paths
 
     echo ""
     echo -e "${CYAN}========================================${NC}"

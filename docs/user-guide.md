@@ -547,9 +547,16 @@ chief.plugin update           # Update remote plugins (if configured)
 chief.plugin root             # Navigate to plugins directory
 ```
 
-#### `chief.plugin` symlink mode
+#### `chief.plugin link` and symlink mode
 
-`chief.plugin <name> <path-to-script>` creates `<name>_chief-plugin.sh` as a symlink. When the script is under the same directory tree as the plugin directory, Chief uses a **relative** symlink so clones work on other machines (team plugins repo, dotfiles). If the script is outside that tree, Chief uses an absolute path and warns that it is not ideal to commit. See the reference manual for details.
+`chief.plugin link <dir-or-file>` loads a `<name>/` package, or a bare `<name>_chief-plugin.sh` file, that is not in the plugins directory. `chief.plugin unlink <name>` removes it from this host. The files stay where they are.
+
+```bash
+chief.plugin link ~/code/weather
+chief.plugin link ~/code/lab/lab_chief-plugin.sh
+```
+
+`chief.plugin <name> <path-to-script>` still creates a symlink. That is deprecated and will be removed in v3.5.0. Chief loads the symlink, warns once per shell, and suggests `chief.plugin link`. A link whose target is missing is skipped, with no error. `chief.plugin status` marks a symlink deprecated and a dangling one skipped.
 
 ---
 

@@ -185,21 +185,26 @@ chief.plugin myproject
 chief.plugin init weather
 ```
 
-### Symlink mode: reuse a script as a plugin
+### A plugin outside the plugins directory
 
-If you already have a shell script in a repository (for example under `scripts/`) and want Chief to load it without renaming it, install a plugin symlink:
+`chief.plugin link <dir-or-file>` loads a plugin that is not in the plugins checkout. Pass a `<name>/` package, or a bare `<name>_chief-plugin.sh` file, the same flat file the plugins directory still loads. The file stays where it is, so `BASH_SOURCE` still points at it. The path is recorded in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` on this host only. `chief.plugin unlink <name>` removes the entry. `chief.plugin delete` does not remove a linked plugin.
+
+```bash
+chief.plugin link ~/code/weather
+chief.plugin link ~/code/lab/lab_chief-plugin.sh
+```
+
+A path that is missing, or that is not a package and not a `<name>_chief-plugin.sh` file, is skipped with one warning per shell. Chief still loads.
+
+### Symlink mode (deprecated, removed in v3.5.0)
+
+`chief.plugin <name> <existing-script>` still writes a symlink named `<name>_chief-plugin.sh` in the plugins directory. Chief loads it and prints one deprecation notice per shell, suggesting `chief.plugin link` on the package folder or the bare plugin file. A link whose target is missing is skipped, with no error.
 
 ```bash
 chief.plugin teamtools ./scripts/team_tools.sh
 ```
 
-Chief writes `teamtools_chief-plugin.sh` in your configured plugins directory pointing at that script.
-
-**Feature — portable links for teams:** When the script path is under the **same directory tree** as the plugin file (typical when both live in one git checkout, including a cloned remote-plugins directory), the symlink target is **relative** (for example `../scripts/team_tools.sh`). That survives `git push` / `git clone` on other machines. If the script is only reachable by an absolute path outside that tree, Chief uses an absolute symlink target and warns you—it is fine for a personal machine but should not be committed for a shared remote-plugins repo.
-
-After changing or recreating links, commit the `*_chief-plugin.sh` symlink as usual. On Windows, ensure your Git client can create/checkout symlinks if you rely on this workflow.
-
-**Links whose target is missing on a machine:** a plugin symlink can point into a checkout that only some machines have (for example a link into a sibling repo that exists on your laptop but not on servers). Chief skips such a plugin without failing the load. Interactive shells show a yellow warning naming the plugin and its link target, and `chief.reload` lists it as `missing:`. If the plugin is meant to be absent on that machine, disable it there (`chief.plugin disable <name>`, or `CHIEF_CFG_PLUGINS_DISABLED_USER` in that machine's config) and the warning goes away.
+Prefer `chief.plugin link` when the plugin is a package or a bare `<name>_chief-plugin.sh` in its own repo. A relative symlink inside one checkout still works until v3.5.0. An absolute symlink does not survive a machine that does not have that path.
 
 ### Plugin Template
 

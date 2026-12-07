@@ -23,7 +23,7 @@ Chief has four tiers. Do not invent another.
 |------|------|----------------|-------------------|----------------|
 | core | `libs/core/plugins/` | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_CORE` | `chief.plugin disable <name>` | `chief.<name>_<verb>` |
 | contrib | `libs/contrib/plugins/` | Off, until listed in `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | `chief.plugin enable contrib.<name>` | `<name>.<verb>` |
-| user | The plugins folder in the user's config (`CHIEF_CFG_PLUGINS_PATH`, plus `CHIEF_CFG_PLUGINS_GIT_PATH` when plugins come from git) | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_USER` | `chief.plugin disable <name>` | `<name>.<verb>` |
+| user | The plugins folder in the user's config (`CHIEF_CFG_PLUGINS_PATH`, plus `CHIEF_CFG_PLUGINS_GIT_PATH` when plugins come from git), and any package folder or bare plugin file in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_USER` | `chief.plugin disable <name>` | `<name>.<verb>` |
 | dev | `libs/dev/plugins/` | Only when Chief's own checkout is on `dev` and `CHIEF_CFG_DEV_TOOLS=true` | Not a user setting to grow | `chief.release_<verb>` |
 
 `tests/plugin-tests.sh` accepts a shipped function or alias whose name starts with `chief.`, `<name>.`, or `__` (internal). Those are the only prefixes.
@@ -126,7 +126,7 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 - A setting this file sets is a real assignment, including one inside `if chief.host_is`.
 - A setting it does not set is a commented line (`#CHIEF_CFG_...=`). Each host's own config still applies for that name.
 - Keep that list in parity with the template, in the template's order. When the template adds, renames, drops, or moves a setting, change these lines in the same work. `chief.config-update` writes a host config in that same order.
-- Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
+- Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_EXTRA_PATHS`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
 - Do not copy the list into `.chief_shared-profile.sh`. The profile is start-up code. It points at the settings file.
 
 ## Changelog

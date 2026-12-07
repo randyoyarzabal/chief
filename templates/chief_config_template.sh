@@ -74,6 +74,14 @@ CHIEF_CFG_PLUGINS_TYPE="local"
 # For remote plugins: This is where the remote repository will be cloned to.
 CHIEF_CFG_PLUGINS_PATH="${HOME}/chief_plugins"
 
+# Package folders, or bare <name>_chief-plugin.sh files, on this host that are not in
+# the plugins directory. Space- or colon-separated. A leading ~ expands. Empty means
+# no extra plugins. This host only: a shared config cannot set it.
+# chief.plugin link adds a folder or a file; chief.plugin unlink removes one.
+# Example:
+#   CHIEF_CFG_PLUGINS_EXTRA_PATHS="${HOME}/code/chief-bb ${HOME}/code/lab/lab_chief-plugin.sh"
+CHIEF_CFG_PLUGINS_EXTRA_PATHS=""
+
 # GIT REPOSITORY CONFIGURATION if CHIEF_CFG_PLUGINS_TYPE="remote"
 # Only used if CHIEF_CFG_PLUGINS_TYPE="remote", this is the URL of the remote repository to clone.
 # If using ssh, make sure you have the correct SSH keys set up.
@@ -123,17 +131,18 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 # $> chief.plugin sample
 
 # If you have existing bash functions or scripts that you want to use as plugins,
-# you can rename the file file in this directory as "<plugin name>_chief-plugin.sh"
-# or make a symlink to it in this directory with the name "<plugin name>_chief-plugin.sh"
+# leave them where they are and run chief.plugin link on the package folder or the
+# bare <name>_chief-plugin.sh file. A symlink in this directory still loads, and
+# Chief warns once per shell. Symlinks are deprecated and will be removed in v3.5.0.
+# A link whose target is missing on this host is skipped, with no error.
 #
-# For example, if you have a script named "lab.sh" in the directory,
-# you can create a symlink to it in the directory as "lab_chief-plugin.sh"
-# Or rename it to "lab_chief-plugin.sh" and it will be loaded as a plug-in.
+# A package at ~/code/weather (weather/weather_chief-plugin.sh):
+# $> chief.plugin link ~/code/weather
+# A bare file, the same flat file this directory still loads:
+# $> chief.plugin link ~/code/lab/lab_chief-plugin.sh
 #
 # Command: chief.plugin <plugin name> <path-to-existing-script>
-# creates that symlink for you. When the script is under the same directory tree as this
-# plugins directory, Chief uses a relative symlink target so git clones work on other machines
-# (team / remote plugin repos). Otherwise the target is absolute; see chief.plugin -?
+# still creates a symlink. Prefer chief.plugin link for a plugin outside this directory.
 
 # You can define your own starting template for plugins, otherwise 
 # the default template will be used: "${CHIEF_PATH}/templates/chief_plugin_template.sh"

@@ -114,15 +114,17 @@ chief.plugin install ./weather-chief-plugin.tgz
 chief.plugin install https://github.com/example/tools --path plugins/weather
 ```
 
-#### `chief.plugin` symlink mode (portable plugin links)
+#### `chief.plugin link`
 
-When you pass a second argument, Chief creates `<name>_chief-plugin.sh` in your plugins directory as a **symlink** to that file so the script loads like any other plugin (`chief.plugin myalias ~/scripts/foo.sh`).
+`chief.plugin link <dir-or-file>` adds a package folder, or a bare `<name>_chief-plugin.sh` file, outside the plugins directory to `CHIEF_CFG_PLUGINS_EXTRA_PATHS` and reloads. `chief.plugin unlink <name>` removes that entry. `chief.plugin delete` refuses a linked plugin. `chief.plugin status` shows `plugins dir` or the extra path.
 
-**Portable links (git / remote plugin repos):** If the existing script lives under the **same directory tree** as the plugin symlink (for example both inside your team repo or cloned plugins checkout), Chief writes a **relative** symlink target (for example `../scripts/team_helpers.sh`). That path is the same on every machine after `git clone`, so remote plugins and shared dotfiles work across hosts.
+#### `chief.plugin` symlink mode (deprecated, removed in v3.5.0)
 
-**Not portable:** If the script is outside that tree (or on another volume), Chief uses an **absolute** target and prints a warning. For shared setups, keep the real script inside the repo or use a real `*_chief-plugin.sh` file instead of linking to `~/…`.
+When you pass a second argument, Chief creates `<name>_chief-plugin.sh` in your plugins directory as a **symlink** to that file so the script loads like any other plugin (`chief.plugin myalias ~/scripts/foo.sh`). Chief prints one deprecation notice per shell and suggests `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file. Prefer `link` for a plugin that lives in its own repo.
 
-Ensure Git records symlinks as symlinks (`core.symlinks` is typically true on Unix). On Windows, symlink support depends on Git/settings.
+A link whose target is missing is skipped, with no error. `chief.plugin status` marks it skipped. Symlinked plugins will be removed in v3.5.0.
+
+A relative symlink inside one checkout still resolves until then. An absolute target is specific to the machine that created it.
 
 ### System Management
 

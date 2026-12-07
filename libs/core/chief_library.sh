@@ -733,7 +733,7 @@ function __chief_user_dir() {
 
 # Settings that always come from this host's own config: where the repo is and who you are.
 # Shared or personal settings can't change them (the repo can't redirect itself).
-CHIEF_LOCAL_ONLY_SETTINGS="CHIEF_CFG_PLUGINS_TYPE CHIEF_CFG_PLUGINS_PATH CHIEF_CFG_PLUGINS_GIT_REPO CHIEF_CFG_PLUGINS_GIT_BRANCH CHIEF_CFG_PLUGINS_GIT_PATH CHIEF_CFG_USER"
+CHIEF_LOCAL_ONLY_SETTINGS="CHIEF_CFG_PLUGINS_TYPE CHIEF_CFG_PLUGINS_PATH CHIEF_CFG_PLUGINS_EXTRA_PATHS CHIEF_CFG_PLUGINS_GIT_REPO CHIEF_CFG_PLUGINS_GIT_BRANCH CHIEF_CFG_PLUGINS_GIT_PATH CHIEF_CFG_USER"
 
 # A renamed setting keeps its value until chief.config-update rewrites the file.
 # A later layer that already sets the new name wins.
@@ -1948,16 +1948,8 @@ function __chief_load_plugins() {
     dir_path=${CHIEF_PLUGINS_CONTRIB}
     load_flag=true
   elif [[ $1 == 'user' ]]; then
-    # For local plugins, use CHIEF_CFG_PLUGINS_PATH directly
-    # For remote plugins, use CHIEF_CFG_PLUGINS_PATH + CHIEF_CFG_PLUGINS_GIT_PATH (if set)
-    if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" && -n ${CHIEF_CFG_PLUGINS_GIT_PATH} ]]; then
-      dir_path="${CHIEF_CFG_PLUGINS_PATH}/${CHIEF_CFG_PLUGINS_GIT_PATH}"
-    else
-      dir_path=${CHIEF_CFG_PLUGINS_PATH}
-    fi
-    if [[ -n ${CHIEF_CFG_PLUGINS_PATH} ]]; then
-      load_flag=true
-    fi
+    __chief_load_user_plugins "$2"
+    return $?
   else
     __chief_framework_print "plugins: ${1} is not a valid plug-in module." "$2"
     return 1
@@ -2032,46 +2024,16 @@ function __chief_load_plugins() {
   fi
 }
 
-# Returns user plugins only (from CHIEF_CFG_PLUGINS_PATH). See __chief_get_core_plugins for built-in.
+# Returns user plugins that load (plugins dir and extra paths). '|' separated.
+# Disabled plugins and skipped links are left out. See __chief_get_core_plugins for built-in.
 __chief_get_plugins() {
-  # Usage: __chief_get_plugins
-  #
-  # Returns: A string of user plugin names separated by '|'
-  local plugin_file
-  local plugin_name
-  local dir_path
-  local plugin_list_str
-
-  # Use same logic as __chief_load_plugins for consistency
-  if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" && -n ${CHIEF_CFG_PLUGINS_GIT_PATH} ]]; then
-    dir_path="${CHIEF_CFG_PLUGINS_PATH}/${CHIEF_CFG_PLUGINS_GIT_PATH}"
-  else
-    dir_path=${CHIEF_CFG_PLUGINS_PATH}
-  fi
-
-  local plugins=() # Array to hold plugin names
-  local sorted_plugins=() # Array to hold sorted plugin names
-
-  if [[ -d ${dir_path} ]]; then
-    while IFS= read -r plugin; do
-      [[ -n "$plugin" ]] && plugins+=("${plugin}")
-    done < <(__chief_plugin_files "${dir_path}")
-
-    # Sort the plugins alphabetically
-    if (( ${#plugins[@]} > 0 )); then
-      sorted_plugins=($(printf '%s\n' "${plugins[@]}"|sort))
-    fi
-
-    # Loop through sorted plugins and print them (only enabled)
-    for plugin in "${sorted_plugins[@]}"; do
-      plugin_file=${plugin##*/}
-      plugin_name=${plugin_file%%_*}
-      __chief_plugin_disabled 'user' "$plugin_name" && continue
-      plugin_list_str="$plugin_list_str|$plugin_name" # Append plugin name
-    done
-    plugin_list_str=$(echo ${plugin_list_str#?}) # Trim first character
-  fi
-  echo "${plugin_list_str}" # Return the plugin list string
+  local name state plugin_list_str=""
+  while IFS=$'\037' read -r name state _origin _where _note _file _clash; do
+    [[ -n "$name" ]] || continue
+    [[ "$state" == "enabled" || "$state" == "deprecated" ]] || continue
+    plugin_list_str="${plugin_list_str}|${name}"
+  done < <(__chief_user_plugin_inventory)
+  printf '%s\n' "${plugin_list_str#|}"
 }
 
 # Returns core (built-in) plugin names from Chief's libs/core/plugins. Only enabled (not disabled) plugins.
@@ -2231,14 +2193,24 @@ function __chief_edit_plugin() {
   fi
   # Symlink mode keeps a flat file. Editing an existing plugin follows a package
   # when one is present, then a flat file.
+  # A plugin linked with chief.plugin link is edited where it lives, not recreated here.
+  local linked_file=""
+  if ! __chief_plugin_resolve "$plugins_dir" "$plugin_name" >/dev/null; then
+    linked_file="$(__chief_plugin_linked_file "$plugin_name" || true)"
+  fi
   if [[ -n "$existing_file" ]]; then
     plugin_file="${plugins_dir}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}"
     if [[ -e "${plugins_dir}/${plugin_name}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}" || -L "${plugins_dir}/${plugin_name}/${plugin_name}${CHIEF_PLUGIN_SUFFIX}" ]]; then
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${plugin_name} is already a package at ${plugins_dir}/${plugin_name}/."
       return 1
     fi
+    if [[ -n "$linked_file" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${plugin_name} is already linked from ${linked_file}." >&2
+      return 1
+    fi
   else
     plugin_file="$(__chief_plugin_resolve "$plugins_dir" "$plugin_name" || true)"
+    [[ -n "$plugin_file" ]] || plugin_file="$linked_file"
   fi
 
   # Symlink mode: third parameter is path to existing file → symlink at plugin path (relative target when portable)
@@ -4504,6 +4476,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   PLUGINS_GIT_REPO          Git repository URL for remote plugins
   PLUGINS_GIT_BRANCH        Git branch to use (default: main)
   PLUGINS_PATH              Local plugin directory (also remote repo clone location)
+  PLUGINS_EXTRA_PATHS       Package folders or bare plugin files outside the plugins directory (this host only)
   PLUGINS_GIT_PATH          [Remote only] Relative path within repo (empty = repo root)
   PLUGINS_CHECK_UPDATES    Check remote plugins at start-up and ask before updating (true/false)
   PLUGINS_DISABLED_CORE     Space-separated list of core plugins to skip (e.g. \"ssl secrets vault\");
@@ -5361,6 +5334,404 @@ function __chief_user_plugins_dir() {
   fi
 }
 
+# Symlinked plugins in the plugins directory still load. This is the release that drops them.
+__CHIEF_PLUGIN_SYMLINK_REMOVED_IN="v3.5.0"
+
+# True once per shell for this key. Not reset when the library is re-sourced, so chief.reload
+# does not print the same notice again. Non-interactive shells stay quiet.
+function __chief_plugin_notice_once() {
+  local key="$1"
+  [[ $- == *i* ]] || return 1
+  [[ " ${__CHIEF_PLUGIN_NOTICES:-} " == *" |${key}| "* ]] && return 1
+  __CHIEF_PLUGIN_NOTICES="${__CHIEF_PLUGIN_NOTICES:-} |${key}|"
+  return 0
+}
+
+# One extra-path entry per line. Splits CHIEF_CFG_PLUGINS_EXTRA_PATHS on spaces and colons.
+# A leading ~ expands to $HOME. An empty setting prints nothing.
+function __chief_plugin_extra_paths() {
+  local raw="${CHIEF_CFG_PLUGINS_EXTRA_PATHS:-}" entry
+  raw="${raw//:/ }"
+  for entry in $raw; do
+    [[ -n "$entry" ]] || continue
+    if [[ "$entry" == "~" ]]; then
+      entry="$HOME"
+    elif [[ "$entry" == "~/"* ]]; then
+      entry="${HOME}/${entry:2}"
+    fi
+    printf '%s\n' "$entry"
+  done
+}
+
+# Physical directory of $1, or nothing when it is not a directory.
+function __chief_plugin_path_phys() {
+  local p="${1%/}"
+  [[ -d "$p" ]] || return 1
+  (cd "$p" && pwd -P)
+}
+
+# Absolute path Chief stores for an extra entry. A directory is the package folder.
+# A file keeps its own name, so a bare <name>_chief-plugin.sh stays that file.
+function __chief_plugin_entry_abs() {
+  local p="${1%/}" parent base
+  if [[ -d "$p" ]]; then
+    (cd "$p" && pwd -P)
+    return 0
+  fi
+  if [[ -e "$p" || -L "$p" ]]; then
+    parent="$(dirname "$p")"
+    base="$(basename "$p")"
+    if [[ -d "$parent" ]]; then
+      printf '%s/%s\n' "$(cd "$parent" && pwd -P)" "$base"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$p"
+}
+
+# True when two paths name the same file or directory. A missing path compares as text.
+function __chief_plugin_same_path() {
+  local a="$1" b="$2"
+  [[ "$(__chief_plugin_entry_abs "$a")" == "$(__chief_plugin_entry_abs "$b")" ]]
+}
+
+# Plugin id of a bare <name>_chief-plugin.sh file. The id is the text before the first _.
+function __chief_plugin_file_id() {
+  local base
+  base="$(basename "$1")"
+  [[ "$base" == *"${CHIEF_PLUGIN_SUFFIX}" ]] || return 1
+  base="${base%%_*}"
+  __chief_plugin_valid_name "$base" || return 1
+  printf '%s\n' "$base"
+}
+
+# Plugin id of an extra-path entry: a package folder's name, or a bare file's id.
+function __chief_plugin_entry_id() {
+  local p="${1%/}"
+  if [[ -d "$p" ]]; then
+    __chief_plugin_dir_name "$p"
+    return 0
+  fi
+  __chief_plugin_file_id "$p"
+}
+
+# Basename of a package directory.
+function __chief_plugin_dir_name() {
+  local d="${1%/}"
+  printf '%s' "${d##*/}"
+}
+
+# Print <dir>/<name>_chief-plugin.sh when <dir> is a plugin package. Returns 1 otherwise.
+function __chief_plugin_in_package() {
+  local dir="${1%/}" name f
+  [[ -n "$dir" && -d "$dir" ]] || return 1
+  name="$(__chief_plugin_dir_name "$dir")"
+  __chief_plugin_valid_name "$name" || return 1
+  f="${dir}/${name}${CHIEF_PLUGIN_SUFFIX}"
+  if [[ -e "$f" || -L "$f" ]]; then
+    printf '%s\n' "$f"
+    return 0
+  fi
+  return 1
+}
+
+# Directory to pass to chief.plugin link for a symlink in the plugins directory.
+function __chief_plugin_symlink_suggestion() {
+  local file="$1" parent target dest_dir
+  parent="$(dirname "$file")"
+  if [[ -L "$parent" ]]; then
+    __chief_plugin_path_phys "$parent" && return 0
+  fi
+  if [[ -L "$file" && -e "$file" ]]; then
+    target="$(readlink "$file")"
+    if [[ "$target" != /* ]]; then
+      dest_dir="$(cd "$(dirname "$file")" && cd "$(dirname "$target")" 2>/dev/null && pwd)" || return 1
+      target="${dest_dir}/$(basename "$target")"
+    fi
+    dest_dir="$(dirname "$target")"
+    if __chief_plugin_in_package "$dest_dir" >/dev/null; then
+      __chief_plugin_path_phys "$dest_dir"
+      return 0
+    fi
+    printf '%s\n' "$dest_dir"
+    return 0
+  fi
+  return 1
+}
+
+# User plugins, one per line, sorted by name. Seven fields separated by ASCII unit
+# separator (not a tab: empty fields must survive). name, state, origin, where, note, file, clash.
+# state: enabled, disabled, deprecated, skipped
+# origin: plugins or extra
+# A name in the plugins directory wins over the same name on an extra path.
+function __chief_user_plugin_inventory() {
+  local dir="${1:-}" plugin name file parent state note clash
+  local extra xname xfile i n s o w nt f c owner
+  local -a rows=()
+  local names=" "
+  [[ -n "$dir" ]] || dir="$(__chief_user_plugins_dir)"
+  if [[ -n "$dir" && -d "$dir" ]]; then
+    while IFS= read -r plugin; do
+      [[ -n "$plugin" ]] || continue
+      file="$plugin"
+      name="$(basename "$file")"
+      name="${name%%_*}"
+      parent="$(dirname "$file")"
+      note=""
+      clash=""
+      if __chief_plugin_disabled user "$name"; then
+        state="disabled"
+      elif [[ -L "$file" && ! -e "$file" ]]; then
+        state="skipped"
+        note="link target missing"
+      elif [[ -L "$file" || ( "$parent" != "$dir" && -L "$parent" ) ]]; then
+        state="deprecated"
+        note="$(__chief_plugin_symlink_suggestion "$file" 2>/dev/null || true)"
+      else
+        state="enabled"
+      fi
+      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$file" "$clash")")
+      names+="${name} "
+    done < <(__chief_plugin_files "$dir")
+    local ent base
+    for ent in "$dir"/*; do
+      [[ -e "$ent" || -L "$ent" ]] || continue
+      [[ -L "$ent" && ! -e "$ent" ]] || continue
+      base="$(basename "$ent")"
+      [[ "$base" == *"*"* ]] && continue
+      if [[ "$base" == *"${CHIEF_PLUGIN_SUFFIX}" ]]; then
+        name="${base%%_*}"
+      else
+        name="$base"
+      fi
+      __chief_plugin_valid_name "$name" || continue
+      [[ " ${names} " == *" ${name} "* ]] && continue
+      if __chief_plugin_disabled user "$name"; then
+        state="disabled"
+        note=""
+      else
+        state="skipped"
+        note="link target missing"
+      fi
+      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$ent" "")")
+      names+="${name} "
+    done
+  fi
+  while IFS= read -r extra; do
+    [[ -n "$extra" ]] || continue
+    xname="$(__chief_plugin_entry_id "$extra" 2>/dev/null || __chief_plugin_dir_name "$extra")"
+    xfile=""
+    if [[ -L "$extra" && ! -e "$extra" ]]; then
+      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "link target missing" "" "")")
+      continue
+    fi
+    if [[ -d "$extra" ]]; then
+      if ! xfile="$(__chief_plugin_in_package "$extra")"; then
+        rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "no plugin file" "" "")")
+        continue
+      fi
+    elif [[ -f "$extra" ]]; then
+      if ! xname="$(__chief_plugin_file_id "$extra")"; then
+        rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(basename "$extra")" "skipped" "extra" "$extra" "no plugin file" "" "")")
+        continue
+      fi
+      xfile="$(__chief_plugin_entry_abs "$extra")"
+    else
+      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "not on this host" "" "")")
+      continue
+    fi
+    if [[ " ${names} " == *" ${xname} "* ]]; then
+      # The name is taken. A plugins-directory entry wins, unless it is a link whose target is
+      # missing: then nothing would load, so this extra path loads instead. An earlier extra
+      # path with the same name wins over a later one, and the later one is reported.
+      owner=""
+      for i in "${!rows[@]}"; do
+        IFS=$'\037' read -r n s o w nt f c <<<"${rows[$i]}"
+        [[ "$n" == "$xname" ]] || continue
+        if [[ "$o" == "plugins" && "$s" == "skipped" ]]; then
+          owner="dead-link"
+          continue
+        fi
+        if [[ "$o" == "plugins" ]]; then
+          rows[$i]="$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$n" "$s" "$o" "$w" "$nt" "$f" "$extra")"
+          owner="plugins"
+        else
+          owner="extra:${w}"
+        fi
+        break
+      done
+      case "$owner" in
+        plugins) continue ;;
+        extra:*)
+          rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "skipped" "extra" "$(__chief_plugin_entry_abs "$extra")" "same name as ${owner#extra:}" "" "")")
+          continue
+          ;;
+      esac
+    fi
+    if __chief_plugin_disabled user "$xname"; then
+      state="disabled"
+      note=""
+    elif [[ -L "$xfile" && ! -e "$xfile" ]]; then
+      state="skipped"
+      note="link target missing"
+    else
+      state="enabled"
+      note=""
+    fi
+    w="$(__chief_plugin_entry_abs "$extra")"
+    rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "$state" "extra" "$w" "$note" "$xfile" "")")
+    names+="${xname} "
+  done < <(__chief_plugin_extra_paths)
+  if (( ${#rows[@]} > 0 )); then
+    printf '%s\n' "${rows[@]}" | sort
+  fi
+}
+
+# Plugin file of a user plugin loaded from an extra path (chief.plugin link). Returns 1 when
+# that name is not linked or its file is missing.
+function __chief_plugin_linked_file() {
+  local want="$1" name state origin where note file clash
+  while IFS=$'\037' read -r name state origin where note file clash; do
+    [[ "$name" == "$want" && "$origin" == "extra" && -n "$file" && -f "$file" ]] || continue
+    printf '%s\n' "$file"
+    return 0
+  done < <(__chief_user_plugin_inventory)
+  return 1
+}
+
+# Load user plugins from the plugins directory, then from CHIEF_CFG_PLUGINS_EXTRA_PATHS.
+# An empty extra-path setting leaves this the same as loading the plugins directory alone.
+function __chief_load_user_plugins() {
+  local verbose="$1" dir name state origin where note file clash
+  local loaded_list="" disabled_list="" skipped_list=""
+  local -a skip_names=() miss_paths=()
+  dir="$(__chief_user_plugins_dir)"
+  if [[ -z ${CHIEF_CFG_PLUGINS_PATH:-} && -z ${CHIEF_CFG_PLUGINS_EXTRA_PATHS:-} ]]; then
+    __chief_framework_print "plugins: user not enabled." "$verbose"
+    return 0
+  fi
+  if [[ ! -d ${dir} && -z ${CHIEF_CFG_PLUGINS_EXTRA_PATHS:-} ]]; then
+    __chief_framework_print "user plugins directory does not exist." "$verbose"
+    return 0
+  fi
+  while IFS=$'\037' read -r name state origin where note file clash; do
+    [[ -n "$name" ]] || continue
+    case "$state" in
+      disabled)
+        [[ -n ${disabled_list} ]] && disabled_list+=", "
+        disabled_list+="${CHIEF_COLOR_YELLOW}${name}${CHIEF_NO_COLOR}"
+        ;;
+      skipped)
+        [[ -n ${skipped_list} ]] && skipped_list+=", "
+        skipped_list+="${CHIEF_COLOR_YELLOW}${name}${CHIEF_NO_COLOR}"
+        if [[ "$origin" == "extra" && "$note" == "same name as "* ]]; then
+          if __chief_plugin_notice_once "dup:${name}:${where}"; then
+            echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is linked twice, from ${note#same name as } and ${where}. The first in CHIEF_CFG_PLUGINS_EXTRA_PATHS wins; not loading both." >&2
+          fi
+        elif [[ "$origin" == "extra" ]]; then
+          miss_paths+=("$where")
+        else
+          skip_names+=("$name")
+        fi
+        ;;
+      deprecated|enabled)
+        if [[ -n "$file" && -f "$file" ]]; then
+          [[ -n ${loaded_list} ]] && loaded_list+=", "
+          loaded_list+="${CHIEF_COLOR_GREEN}${name}${CHIEF_NO_COLOR}"
+          __chief_load_file "$file"
+        fi
+        if [[ "$state" == "deprecated" ]]; then
+          if __chief_plugin_notice_once "symlink:${name}"; then
+            echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is a symlink and will be removed in ${__CHIEF_PLUGIN_SYMLINK_REMOVED_IN}. Use: ${CHIEF_COLOR_CYAN}chief.plugin link ${note:-<package-dir>}${CHIEF_NO_COLOR}" >&2
+          fi
+        fi
+        if [[ -n "$clash" ]]; then
+          if __chief_plugin_notice_once "clash:${name}"; then
+            echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is in the plugins directory (${file}) and also at ${clash}. The plugins directory wins; not loading both." >&2
+          fi
+        fi
+        ;;
+    esac
+    if [[ -n "$clash" && "$state" != "enabled" && "$state" != "deprecated" ]]; then
+      if __chief_plugin_notice_once "clash:${name}"; then
+        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is in the plugins directory (${file}) and also at ${clash}. The plugins directory wins; not loading both." >&2
+      fi
+    fi
+  done < <(__chief_user_plugin_inventory "$dir")
+  if (( ${#skip_names[@]} > 0 )); then
+    local joined
+    joined="$(printf '%s, ' "${skip_names[@]}")"
+    joined="${joined%, }"
+    if __chief_plugin_notice_once "dangling:${joined}"; then
+      echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} skipped ${joined} (link target missing)." >&2
+    fi
+  fi
+  if (( ${#miss_paths[@]} > 0 )); then
+    local joinedm
+    joinedm="$(printf '%s, ' "${miss_paths[@]}")"
+    joinedm="${joinedm%, }"
+    if __chief_plugin_notice_once "extra-missing:${joinedm}"; then
+      echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} skipped extra plugin path ${joinedm} (not there, or no plugin file)." >&2
+    fi
+  fi
+  local summary_line=""
+  if [[ -n ${loaded_list} ]]; then
+    summary_line+="${loaded_list}"
+  fi
+  if [[ -n ${disabled_list} ]]; then
+    [[ -n ${summary_line} ]] && summary_line+=" · "
+    summary_line+="off: ${disabled_list}"
+  fi
+  if [[ -n ${skipped_list} ]]; then
+    [[ -n ${summary_line} ]] && summary_line+=" · "
+    summary_line+="skipped: ${skipped_list}"
+  fi
+  if [[ -z ${summary_line} ]]; then
+    summary_line="${CHIEF_COLOR_YELLOW}(no plugins)${CHIEF_NO_COLOR}"
+  fi
+  __chief_framework_print "user: ${summary_line}" "$verbose"
+}
+
+# Print where each user plugin came from. Used by chief.plugin status.
+function __chief_plugin_status_where() {
+  local name state origin where note file clash loc any=false
+  while IFS=$'\037' read -r name state origin where note file clash; do
+    [[ -n "$name" ]] || continue
+    any=true
+    case "$state" in
+      deprecated)
+        loc="deprecated symlink → ${note:-unknown}"
+        [[ -n "$note" ]] && loc+="  (chief.plugin link ${note})"
+        ;;
+      skipped)
+        if [[ "$note" == "link target missing" ]]; then
+          loc="skipped, link target missing"
+          [[ "$origin" == "extra" && -n "$where" ]] && loc+=" (${where})"
+        elif [[ "$origin" == "extra" && "$note" == "same name as "* ]]; then
+          loc="skipped, ${note} (${where})"
+        elif [[ "$origin" == "extra" && "$note" == "no plugin file" ]]; then
+          loc="skipped, no plugin file (${where})"
+        elif [[ "$origin" == "extra" ]]; then
+          loc="skipped, not on this host (${where})"
+        else
+          loc="skipped, link target missing"
+        fi
+        ;;
+      *)
+        if [[ "$origin" == "extra" ]]; then
+          loc="$where"
+        else
+          loc="plugins dir"
+        fi
+        [[ "$state" == "disabled" ]] && loc+=" (off)"
+        [[ -n "$clash" ]] && loc+=" (wins over ${clash})"
+        ;;
+    esac
+    echo -e "    ${CHIEF_COLOR_CYAN}${name}${CHIEF_NO_COLOR}  ${loc}"
+  done < <(__chief_user_plugin_inventory)
+  $any
+}
+
 # A shareable plugin name: lowercase letter, then lowercase letters and digits.
 function __chief_plugin_valid_name() {
   [[ "$1" =~ ^[a-z][a-z0-9]*$ ]]
@@ -5946,9 +6317,10 @@ function __chief_plugin_delete() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Delete a user plugin from the plugins directory. Removes the package directory
 <name>/ when it contains <name>_chief-plugin.sh, the flat file
-<name>_chief-plugin.sh, or both after one confirmation. Core and contrib
-plugins are refused. A symlink is removed as a symlink and is not followed.
-The default answer is no.
+<name>_chief-plugin.sh, or both after one confirmation. A plugin added with
+chief.plugin link is refused; remove that one with chief.plugin unlink.
+Core and contrib plugins are refused. A symlink is removed as a symlink and
+is not followed. The default answer is no.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   name    User plugin name (lowercase letter, then letters and digits)
@@ -6023,6 +6395,18 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     targets+=("$flat")
   fi
   if (( ${#targets[@]} == 0 )); then
+    local linked="" extra
+    while IFS= read -r extra; do
+      [[ -n "$extra" ]] || continue
+      if [[ "$(__chief_plugin_entry_id "$extra" 2>/dev/null || true)" == "$name" ]]; then
+        linked="$extra"
+        break
+      fi
+    done < <(__chief_plugin_extra_paths)
+    if [[ -n "$linked" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} is linked from ${linked}, not the plugins directory. Remove it with: ${CHIEF_COLOR_CYAN}chief.plugin unlink ${name}${CHIEF_NO_COLOR}" >&2
+      return 1
+    fi
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${name} is not in ${dir}." >&2
     return 1
   fi
@@ -6118,6 +6502,179 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   __chief_plugin_write_skeleton "$name"
 }
 
+# Add one package directory, or one bare plugin file, to CHIEF_CFG_PLUGINS_EXTRA_PATHS and reload.
+function __chief_plugin_link() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin link <dir|file> [--yes]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Load a plugin that lives outside the plugins directory. Pass a package folder,
+<name>/ holding <name>_chief-plugin.sh, or a bare <name>_chief-plugin.sh file,
+the same flat file the plugins directory still loads. Chief adds that path to
+CHIEF_CFG_PLUGINS_EXTRA_PATHS on this host (the same write as chief.config-set)
+and reloads. Running it again with the same path changes nothing.
+Pack, install, and delete still use the plugins directory only.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  dir|file   Package folder, or a bare <name>_chief-plugin.sh file. ~ is expanded.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --yes           Don't ask before writing the config
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin link ~/code/chief-bb
+  chief.plugin link ~/code/lab/lab_chief-plugin.sh
+  chief.plugin link ~/code/chief-bb --yes"
+  local dir="" yes=false phys name root root_phys entry current="" seen=false
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      --yes) yes=true; shift ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        echo -e "${USAGE}"
+        return 1
+        ;;
+      *)
+        [[ -z $dir ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2; return 1; }
+        dir="$1"
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $dir ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} link requires a package folder or a plugin file." >&2
+    echo -e "${USAGE}"
+    return 1
+  fi
+  if [[ "$dir" == "~" ]]; then
+    dir="$HOME"
+  elif [[ "$dir" == "~/"* ]]; then
+    dir="${HOME}/${dir:2}"
+  fi
+  if [[ -d "$dir" ]]; then
+    name="$(__chief_plugin_dir_name "$dir")"
+    if ! __chief_plugin_valid_name "$name" || ! __chief_plugin_in_package "$dir" >/dev/null; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${dir} is not a plugin package. It needs ${name}/${name}_chief-plugin.sh, and the folder name has to be a lowercase plugin name." >&2
+      return 1
+    fi
+  elif [[ -f "$dir" ]]; then
+    if ! name="$(__chief_plugin_file_id "$dir")"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${dir} is not a plugin file. A bare file is named <name>_chief-plugin.sh, and <name> is a lowercase plugin name." >&2
+      return 1
+    fi
+  else
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${dir} is not a package folder or a plugin file." >&2
+    return 1
+  fi
+  phys="$(__chief_plugin_entry_abs "$dir")"
+  # CHIEF_CFG_PLUGINS_EXTRA_PATHS is split on spaces and colons, so such a path can't be stored.
+  if [[ "$phys" == *[[:space:]:]* ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${phys} has a space or a colon, and CHIEF_CFG_PLUGINS_EXTRA_PATHS separates paths with those. Move the plugin, or link it from a path without them (a symlinked folder works)." >&2
+    return 1
+  fi
+  root="$(__chief_user_plugins_dir)"
+  if [[ -n "$root" && -d "$root" ]]; then
+    root_phys="$(cd "$root" && pwd -P)" || root_phys=""
+    if [[ -n "$root_phys" && ( "$phys" == "$root_phys" || "$phys" == "$root_phys"/* ) ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${phys} is already inside the plugins directory. chief.plugin link is for a plugin that lives outside it." >&2
+      return 1
+    fi
+  fi
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] || continue
+    if __chief_plugin_same_path "$entry" "$phys"; then
+      seen=true
+    fi
+    [[ -n "$current" ]] && current+=" "
+    current+="$(__chief_plugin_entry_abs "$entry")"
+  done < <(__chief_plugin_extra_paths)
+  if $seen; then
+    echo -e "${CHIEF_COLOR_YELLOW}Already linked:${CHIEF_NO_COLOR} ${phys}"
+    return 0
+  fi
+  [[ -n "$current" ]] && current+=" "
+  current+="$phys"
+  if $yes; then
+    chief.config-set --yes plugins_extra_paths "$current"
+  else
+    chief.config-set plugins_extra_paths "$current"
+  fi
+}
+
+# Remove one extra path, by plugin name or by folder.
+function __chief_plugin_unlink() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.plugin unlink <name|dir|file> [--yes]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Remove a path from CHIEF_CFG_PLUGINS_EXTRA_PATHS and reload. Pass the plugin
+name, the package folder, or the bare plugin file chief.plugin link used.
+The file on disk is left alone. This does not delete a plugin in the plugins directory.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  name|dir|file   Plugin name, package folder, or bare plugin file
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --yes           Don't ask before writing the config
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.plugin unlink chiefbb
+  chief.plugin unlink ~/code/lab/lab_chief-plugin.sh --yes"
+  local arg="" yes=false entry match="" current="" removed=false
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      --yes) yes=true; shift ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        echo -e "${USAGE}"
+        return 1
+        ;;
+      *)
+        [[ -z $arg ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2; return 1; }
+        arg="$1"
+        shift
+        ;;
+    esac
+  done
+  if [[ -z $arg ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unlink requires a plugin name or a folder." >&2
+    echo -e "${USAGE}"
+    return 1
+  fi
+  if [[ "$arg" == "~" ]]; then
+    arg="$HOME"
+  elif [[ "$arg" == "~/"* ]]; then
+    arg="${HOME}/${arg:2}"
+  fi
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] || continue
+    match=false
+    # A plugin name has no slash, so only something with a slash is treated as a path.
+    if [[ "$arg" == */* ]]; then
+      __chief_plugin_same_path "$entry" "$arg" && match=true
+    elif [[ "$(__chief_plugin_entry_id "$entry" 2>/dev/null || true)" == "$arg" ]]; then
+      match=true
+    fi
+    if $match; then
+      removed=true
+      continue
+    fi
+    [[ -n "$current" ]] && current+=" "
+    current+="$(__chief_plugin_entry_abs "$entry")"
+  done < <(__chief_plugin_extra_paths)
+  if ! $removed; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${arg} is not a linked plugin. Add one with: ${CHIEF_COLOR_CYAN}chief.plugin link <dir|file>${CHIEF_NO_COLOR}" >&2
+    return 1
+  fi
+  if $yes; then
+    chief.config-set --yes plugins_extra_paths "$current"
+  else
+    chief.config-set plugins_extra_paths "$current"
+  fi
+}
+
 function chief.plugin() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [OPTIONS] [plugin_name] [existing_file_path]
        $FUNCNAME enable <name>         Enable a user plugin (e.g. bc, lab)
@@ -6129,6 +6686,8 @@ function chief.plugin() {
        $FUNCNAME status                Show enabled/disabled for core and user plugins
        $FUNCNAME init <name>           Create a <name>/ package (plugin, README, files, scripts, templates)
        $FUNCNAME delete <name>         Delete a user plugin (asks first; --yes skips the prompt)
+       $FUNCNAME link <dir|file>       Load a package folder or a bare plugin file outside the plugins directory
+       $FUNCNAME unlink <name|path>    Stop loading a linked package or bare plugin file
        $FUNCNAME pack <name>           Pack a user plugin into <name>-chief-plugin.tgz
        $FUNCNAME install <file.tgz>    Install a packed plugin as <plugins-dir>/<name>/
        $FUNCNAME install <github-url> --path <dir>   Install one plugin from a public GitHub repo
@@ -6148,11 +6707,9 @@ repo adopts a shared plugins repo. update refreshes a remote one. root opens its
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   plugin_name         Name of plugin to edit (without _chief-plugin.sh suffix)
   existing_file_path  Optional: path to an existing script; Chief creates <name>_chief-plugin.sh
-                      as a symlink to that file (same as manual ln -s into the plugins dir).
-                      Symlink targets are relative when the script lives under the same directory
-                      tree as the plugin file (portable for git / remote plugin repos). If no
-                      relative path exists (e.g. target outside the tree or another volume),
-                      Chief uses an absolute target and warns that committing it is not portable.
+                      as a symlink to that file. Symlinks in the plugins directory are
+                      deprecated and will be removed in ${__CHIEF_PLUGIN_SYMLINK_REMOVED_IN}.
+                      A plugin that lives in its own repo uses chief.plugin link <dir|file> instead.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --code, --vscode  Use GUI editor (Cursor if available, else VSCode; set CHIEF_CFG_EDITOR_GUI_CMD to override)
@@ -6178,6 +6735,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
   $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
   $FUNCNAME delete weather     # Ask, then delete the weather package or flat file
+  $FUNCNAME link ~/code/chief-bb              # Load that package without copying it
+  $FUNCNAME link ~/code/lab/lab_chief-plugin.sh   # Load a bare plugin file the same way
+  $FUNCNAME unlink chiefbb                    # Stop loading the linked plugin
   $FUNCNAME pack weather       # Pack the weather package
   $FUNCNAME install ./weather-chief-plugin.tgz
   $FUNCNAME install https://github.com/example/tools --path plugins/weather
@@ -6192,10 +6752,9 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
 - Cursor/VSCode support with --code/--vscode flag (Cursor preferred if in PATH)
 - Automatically reloads plugin on save
 - Creates new plugin from template if the plugin file does not exist yet
-- Symlink mode (two arguments): installs a plugin symlink so Chief loads your existing script.
-  For team or dotfiles repos, keep the script inside the same checkout as the plugins path so the
-  symlink target is stored as a relative path (works after clone on another machine). Targets
-  outside that tree use an absolute path; Chief warns that those links are host-specific.
+- Symlink mode (two arguments) still installs a plugin symlink. It is deprecated and
+  will be removed in ${__CHIEF_PLUGIN_SYMLINK_REMOVED_IN}. Prefer chief.plugin link on the
+  package folder or the bare <name>_chief-plugin.sh file. A link whose target is missing is skipped.
 "
 
   # --- Enable/disable/status subcommands (no options before the subcommand) ---
@@ -6248,6 +6807,16 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         __chief_plugin_delete "$@"
         return
         ;;
+      link)
+        shift
+        __chief_plugin_link "$@"
+        return
+        ;;
+      unlink)
+        shift
+        __chief_plugin_unlink "$@"
+        return
+        ;;
       pack)
         shift
         __chief_plugin_pack "$@"
@@ -6298,6 +6867,13 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         echo -e "${CHIEF_COLOR_GREEN}User plugins:${CHIEF_NO_COLOR}"
         echo -e "  Enabled:  ${CHIEF_COLOR_CYAN}${u_fmt:-<none>}${CHIEF_NO_COLOR}"
         echo -e "  Disabled: ${CHIEF_COLOR_YELLOW}${udis_fmt:-<none>}${CHIEF_NO_COLOR}"
+        local where_out
+        where_out="$(__chief_plugin_status_where 2>/dev/null)" || true
+        if [[ -n "$where_out" ]]; then
+          echo
+          echo -e "  ${CHIEF_COLOR_GREEN}Where:${CHIEF_NO_COLOR}"
+          printf '%s\n' "$where_out"
+        fi
         echo
         echo -e "${CHIEF_COLOR_BLUE}Use ${CHIEF_NO_COLOR}chief.plugin enable|disable <name>${CHIEF_COLOR_BLUE} or ${CHIEF_NO_COLOR}core.<name>${CHIEF_COLOR_BLUE}."
         echo -e "${CHIEF_COLOR_BLUE}For example, notes, core.ssl, or contrib.ddc. Config updated; Chief reloads.${CHIEF_NO_COLOR}"
@@ -6710,7 +7286,7 @@ function __chief_show_plugin_help() {
   echo -e "${CHIEF_COLOR_MAGENTA}Core vs User plugins:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}Core (built-in)${CHIEF_NO_COLOR}  — Part of Chief; loaded from \$CHIEF_PATH/libs/core/plugins. Not editable via ${cmd_prefix}plugin."
   echo -e "  ${CHIEF_COLOR_GREEN}Contrib${CHIEF_NO_COLOR}          — Shipped with Chief in \$CHIEF_PATH/libs/contrib/plugins; off until ${cmd_prefix}plugin enable contrib.<name>."
-  echo -e "  ${CHIEF_COLOR_GREEN}User plugins${CHIEF_NO_COLOR}     — Your plugins from CHIEF_CFG_PLUGINS_PATH; editable via ${cmd_prefix}plugin."
+  echo -e "  ${CHIEF_COLOR_GREEN}User plugins${CHIEF_NO_COLOR}     — Your plugins from CHIEF_CFG_PLUGINS_PATH, plus package folders and bare plugin files in CHIEF_CFG_PLUGINS_EXTRA_PATHS (chief.plugin link)."
   echo
   echo -e "${CHIEF_COLOR_CYAN}Plugin Commands:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin${CHIEF_NO_COLOR}               Edit default plugin"
@@ -6718,7 +7294,9 @@ function __chief_show_plugin_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}plugin enable [core.|contrib.]<name>${CHIEF_NO_COLOR}   Enable a plugin (load on reload)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin disable [core.|contrib.]<name>${CHIEF_NO_COLOR}  Disable a plugin (skip loading)"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin status${CHIEF_NO_COLOR}         Show enabled/disabled plugins"
-  echo -e "  ${CHIEF_COLOR_GREEN}plugin delete <name>${CHIEF_NO_COLOR}  Delete a user plugin (asks first)"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin delete <name>${CHIEF_NO_COLOR}  Delete a user plugin in the plugins directory (asks first)"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin link <dir|file>${CHIEF_NO_COLOR}  Load a package folder or a bare plugin file outside the plugins directory"
+  echo -e "  ${CHIEF_COLOR_GREEN}plugin unlink <name>${CHIEF_NO_COLOR}  Stop loading a linked package or bare plugin file"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin pack <name>${CHIEF_NO_COLOR}    Pack a user plugin into a tarball"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin install <file>${CHIEF_NO_COLOR} Install a packed plugin"
   echo -e "  ${CHIEF_COLOR_GREEN}plugin repo <git-url>${CHIEF_NO_COLOR} Adopt a shared plugins repo on this host"
