@@ -9040,7 +9040,8 @@ function __chief_whereis_is_envvar() {
 # text in strings and comments doesn't count. Inside a function body (from "name() {" or
 # "function name" at the start of a line to the "}" at the start of a line), a variable counts
 # only when it's exported (export, declare -g/-x): plain and local assignments there are the
-# function's working code, not definitions. Lines inside a multi-line "..." string are skipped.
+# function's working code, not definitions. Quotes are read the way Bash reads them, so text in
+# "..." or '...' strings (one line or many) and heredoc bodies is skipped.
 # A variable that isn't CHIEF_* or exported in this shell counts only where a line exports it.
 function __chief_whereis_defs() {
   local kind="$1" name="$2" file="$3" esc start var func al re
@@ -9057,21 +9058,48 @@ function __chief_whereis_defs() {
   WD_VAR="$var" WD_FUNC="$func" WD_ALIAS="$al" WD_KIND="$kind" WD_EVAL="${start}eval[[:space:]]" \
   WD_GLOBAL="(export|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*[gx][a-zA-Z]*)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+${esc}\\+?=" \
   awk '
-    BEGIN { k = ENVIRON["WD_KIND"] }
+    BEGIN { k = ENVIRON["WD_KIND"]; q = "\047" }
     {
-      # Lines that start inside a multi-line "..." string (help text) are not code.
-      instr_at_start = instr
-      t = $0; gsub(/\\\\/, "", t); gsub(/\\"/, "", t)
-      if (!(t ~ /^[[:space:]]*#/)) { n = gsub(/"/, "", t); if (n % 2) instr = !instr }
+      # Heredoc bodies are text, not code.
+      if (hd != "") { if ($0 ~ ("^[[:space:]]*" hd "[[:space:]]*$")) hd = ""; next }
+      # Lines that start inside a multi-line "..." or '...' string (help text, awk or sed
+      # programs) are not code. Quotes are tracked the way Bash reads them: a " inside
+      # '...' is a plain character, and so is a quote in a # comment.
+      instr_at_start = instr || sq
+      # code: the line with quoted text blanked, so a definition shown inside a string
+      # (an example in help text) is not taken for one.
+      s = $0; L = length(s); prev = " "; code = ""
+      for (i = 1; i <= L; i++) {
+        c = substr(s, i, 1)
+        if (sq) {
+          if (ansi && c == "\\") { i++; code = code "  "; continue }
+          if (c == q) { sq = 0; code = code c } else code = code " "
+          prev = c; continue
+        }
+        if (c == "\\") { code = code substr(s, i, 2); i++; prev = "x"; continue }
+        code = code ((instr && c != "\"") ? " " : c)
+        if (instr) { if (c == "\"") instr = 0 }
+        else if (c == "\"") instr = 1
+        else if (c == q) { sq = 1; ansi = (prev == "$") }
+        else if (c == "#" && prev ~ /[[:space:];&|(]/) break
+        else if (c == "<" && substr(s, i, 2) == "<<" && substr(s, i + 2, 1) != "<") {
+          w = substr(s, i + 2); sub(/^-?[[:space:]]*/, "", w)
+          if (match(w, /^["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+            hd = substr(w, 1, RLENGTH); gsub(/["\047]/, "", hd)
+          }
+          i++; c = "<"
+        }
+        prev = c
+      }
       if (instr_at_start || $0 ~ /^[[:space:]]*#/) next
       if ($0 ~ /^(function[[:space:]]+[^[:space:](){}]+|[A-Za-z_][A-Za-z0-9_.:-]*[[:space:]]*\(\))/) infunc = 1
       hit = 0
-      if ((k == "any" || k == "alias") && $0 ~ ENVIRON["WD_ALIAS"]) hit = 1
-      if (k == "any" && $0 ~ ENVIRON["WD_FUNC"]) hit = 1
-      if (k == "eval" && !infunc && $0 ~ ENVIRON["WD_EVAL"]) hit = 1
-      if (!hit && (k == "any" || k == "var") && $0 ~ ENVIRON["WD_VAR"]) {
-        if (ENVIRON["WD_ENVONLY"] == 1) { if ($0 ~ ENVIRON["WD_EXPORT"]) hit = 1 }
-        else if (!infunc || $0 ~ ENVIRON["WD_GLOBAL"]) hit = 1
+      if ((k == "any" || k == "alias") && code ~ ENVIRON["WD_ALIAS"]) hit = 1
+      if (k == "any" && code ~ ENVIRON["WD_FUNC"]) hit = 1
+      if (k == "eval" && !infunc && code ~ ENVIRON["WD_EVAL"]) hit = 1
+      if (!hit && (k == "any" || k == "var") && code ~ ENVIRON["WD_VAR"]) {
+        if (ENVIRON["WD_ENVONLY"] == 1) { if (code ~ ENVIRON["WD_EXPORT"]) hit = 1 }
+        else if (!infunc || code ~ ENVIRON["WD_GLOBAL"]) hit = 1
       }
       if (hit) print NR ":" $0
       if ($0 ~ /^}/) infunc = 0
@@ -9297,6 +9325,19 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
       done < <(__chief_plugin_files "$plugin_dir")
     fi
   done
+
+  # Spelled with a different case than one loaded name (git_editor for GIT_EDITOR)? Search for
+  # that name in full, so every definition is listed and duplicates are flagged.
+  if ! declare -F "$name" >/dev/null 2>&1 && ! alias "$name" >/dev/null 2>&1 \
+     && ! { [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && [[ -n "${!name}" ]] && __chief_whereis_is_envvar "$name"; }; then
+    local -a same_case=()
+    mapfile -t same_case < <({ compgen -A function; compgen -a; compgen -e; compgen -v | grep '^CHIEF_'; } \
+      | grep -ixF -- "$name" | sort -u)
+    if (( ${#same_case[@]} == 1 )); then
+      echo -e "${CHIEF_COLOR_CYAN}No loaded name is spelled '${name}'; using ${CHIEF_COLOR_YELLOW}${same_case[0]}${CHIEF_NO_COLOR}"
+      name="${same_case[0]}"
+    fi
+  fi
 
   echo -e "${CHIEF_COLOR_CYAN}Searching for: ${CHIEF_COLOR_YELLOW}${name}${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_CYAN}Checking ${#search_files[@]} files...${CHIEF_NO_COLOR}"
