@@ -9027,18 +9027,48 @@ function __chief_search_help() {
 # The first file:line in the given files that defines an alias or variable (Bash doesn't
 # record where those came from, only functions). Same rule as chief.whereis: the definition
 # starts a statement. Prints nothing when none is found (set at the prompt, or elsewhere).
-function __chief_whereis_first_def() {
-  local kind="$1" name="$2" esc re f hit
-  shift 2
+# Definitions of <name> in <file>, as "line:text". kind: var, alias or any (var, alias, function).
+# A definition starts a shell statement: at the start of a line, or after ; & | ( or then/do/else;
+# text in strings and comments doesn't count. Inside a function body (from "name() {" or
+# "function name" at the start of a line to the "}" at the start of a line), a variable counts
+# only when it's exported (export, declare -g/-x): plain and local assignments there are the
+# function's working code, not definitions. Lines inside a multi-line "..." string are skipped.
+function __chief_whereis_defs() {
+  local kind="$1" name="$2" file="$3" esc start var func al re
   esc="$(printf '%s' "$name" | sed 's/[][\\.*^$+?(){}|/]/\\&/g')"
-  if [[ "$kind" == alias ]]; then
-    re="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)alias[[:space:]]+${esc}="
-  else
-    re="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)((export|local|readonly|declare([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+)?${esc}\\+?="
-  fi
+  start="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)"
+  var="${start}((export|local|readonly|declare([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+)?${esc}\\+?="
+  func="${start}(function[[:space:]]+${esc}([[:space:]]|\\(|$)|${esc}[[:space:]]*\\(\\))"
+  al="${start}alias[[:space:]]+${esc}="
+  [[ -f "$file" && -r "$file" ]] || return 0
+  WD_VAR="$var" WD_FUNC="$func" WD_ALIAS="$al" WD_KIND="$kind" \
+  WD_GLOBAL="(export|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*[gx][a-zA-Z]*)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+${esc}\\+?=" \
+  awk '
+    BEGIN { k = ENVIRON["WD_KIND"] }
+    {
+      # Lines that start inside a multi-line "..." string (help text) are not code.
+      instr_at_start = instr
+      t = $0; gsub(/\\\\/, "", t); gsub(/\\"/, "", t)
+      if (!(t ~ /^[[:space:]]*#/)) { n = gsub(/"/, "", t); if (n % 2) instr = !instr }
+      if (instr_at_start || $0 ~ /^[[:space:]]*#/) next
+      if ($0 ~ /^(function[[:space:]]+[^[:space:](){}]+|[A-Za-z_][A-Za-z0-9_.:-]*[[:space:]]*\(\))/) infunc = 1
+      hit = 0
+      if ((k == "any" || k == "alias") && $0 ~ ENVIRON["WD_ALIAS"]) hit = 1
+      if (k == "any" && $0 ~ ENVIRON["WD_FUNC"]) hit = 1
+      if (!hit && (k == "any" || k == "var") && $0 ~ ENVIRON["WD_VAR"]) {
+        if (!infunc || $0 ~ ENVIRON["WD_GLOBAL"]) hit = 1
+      }
+      if (hit) print NR ":" $0
+      if ($0 ~ /^}/) infunc = 0
+    }' "$file" 2>/dev/null
+}
+
+# Where <name> is first defined in the files: "~/file:line". kind: alias or var.
+function __chief_whereis_first_def() {
+  local kind="$1" name="$2" f hit
+  shift 2
   for f in "$@"; do
-    [[ -f "$f" && -r "$f" ]] || continue
-    hit="$(grep -n -E "$re" "$f" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#' | head -1 | cut -d: -f1)"
+    hit="$(__chief_whereis_defs "$kind" "$name" "$f" | head -1 | cut -d: -f1)"
     if [[ -n "$hit" ]]; then echo "${f/#$HOME/\~}:${hit}"; return 0; fi
   done
 }
@@ -9218,19 +9248,11 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_CYAN}Checking ${#search_files[@]} files...${CHIEF_NO_COLOR}"
   echo
 
-  # A definition starts a shell statement: at the start of a line, or after ; & | ( or
-  # then/do/else. Text inside strings (help, echo) and comments doesn't count.
-  local esc def_re
-  esc="$(printf '%s' "$name" | sed 's/[][\\.*^$+?(){}|/]/\\&/g')"
-  def_re="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)"
-  def_re+="((export|local|readonly|declare([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+)?(${esc}\\+?=|function[[:space:]]+${esc}([[:space:]]|\\(|$)|${esc}[[:space:]]*\\(\\)|alias[[:space:]]+${esc}=)"
-
-  # Search all files for definitions
+  # Search all files for definitions (see __chief_whereis_defs for what counts)
   for file in "${search_files[@]}"; do
     if [[ -f "$file" && -r "$file" ]]; then
       local matches
-      # Search for: export VAR=, VAR=, function VAR(), VAR(), alias VAR=
-      matches=$(grep -n -E "${def_re}" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
+      matches=$(__chief_whereis_defs any "$name" "$file")
 
       if [[ -n "$matches" ]]; then
         found_files+=("$file")
