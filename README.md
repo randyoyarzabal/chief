@@ -291,7 +291,7 @@ This helps us quickly identify and fix issues!
 
 **[Quick Start Guide](https://chief.randyo.dev/getting-started)** - Get productive in 5 minutes
 
-**[Plugin Development](https://chief.randyo.dev/plugin-development)** - Create and share your own plugins
+**[Plugin Development](https://chief.randyo.dev/plugin-development)** - Create and share your own plugins (in short at the prompt: `chief.help plugin-dev`)
 
 **[AGENTS.md](AGENTS.md)** - Conventions for agents and contributors: user, contrib, core, and dev plugins. Attach this file when the workspace is not the Chief repo.
 

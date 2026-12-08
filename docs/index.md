@@ -427,7 +427,7 @@ chief.oc_clean-olm -n</code></pre>
 <li><a href="user-guide.html">User Guide</a> — commands and daily workflows</li>
 <li><a href="configuration.html">Configuration</a> — settings and shared repos</li>
 <li><a href="reference.html">Reference</a> — command reference and troubleshooting</li>
-<li><a href="plugin-development.html">Plugin Development</a> — create and share a plugin</li>
+<li><a href="plugin-development.html">Plugin Development</a> — create and share a plugin (in short at the prompt: <code>chief.help plugin-dev</code>)</li>
 <li><a href="conventions.html">Conventions</a> — name, command prefix, and package layout</li>
 </ul>
 <h3>Coming</h3>

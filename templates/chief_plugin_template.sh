@@ -3,7 +3,7 @@
 ###################################################################################################
 # A starting point: keep, change or delete anything here, this header too.
 # Edit: chief.plugin $CHIEF_PLUGIN_NAME    Reload: chief.reload    Try: $CHIEF_PLUGIN_NAME.<Tab>
-# How to write a plugin (conventions, help, completion, helpers): chief.plugin help
+# How to write a plugin (conventions, help, completion, helpers): chief.help plugin-dev
 ###################################################################################################
 
 # Sourced, never run.

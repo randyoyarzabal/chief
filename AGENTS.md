@@ -60,7 +60,7 @@ Rules:
 11. The plugin's own help is its documentation while it is a user plugin. Do not add it to Chief's README, website, or changelog until it is actually in this repo.
 12. If the plugin runs another program, follow [Backend tools](#backend-tools). The file still sources when that program is missing.
 
-`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. The template already follows the rules above: color-coded help, `<name>.help`, a `chief.complete` line, and no output while it loads. `chief.plugin help` is the short version of these rules for plugin authors; keep it in step with this section.
+`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. The template already follows the rules above: color-coded help, `<name>.help`, a `chief.complete` line, and no output while it loads. `chief.help plugin-dev` and the "In short" list in `docs/plugin-development.md` are the short version of these rules for plugin authors; keep both in step with this section.
 
 ## Share a user plugin
 

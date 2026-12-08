@@ -2755,7 +2755,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Display Chief help information, commands, and usage examples.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  category    Help category: commands, plugins, config, search (optional)
+  category    Help category: commands, plugins, plugin-dev, config, search (optional)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --compact, -c   Show compact command reference
@@ -2764,7 +2764,8 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_GREEN}Categories:${CHIEF_NO_COLOR}
   commands    Core Chief commands and usage
-  plugins     Plugin management and available plugins  
+  plugins     Plugin management and available plugins
+  plugin-dev  Writing a plugin: conventions, help, Tab completion, helpers
   config      Configuration options and setup
   search      Search through available functions
 
@@ -2772,6 +2773,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME                    # Show full help with banner
   $FUNCNAME commands          # Show only core commands
   $FUNCNAME plugins           # Show plugin information
+  $FUNCNAME plugin-dev        # How to write a plugin
   $FUNCNAME config            # Show configuration help
   $FUNCNAME --compact         # Compact command reference
   $FUNCNAME --search git      # Search for git-related commands
@@ -2788,6 +2790,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       ;;
     plugins|plug)
       __chief_show_plugin_help
+      ;;
+    plugin-dev|dev)
+      __chief_plugin_dev_help
       ;;
     config|cfg)
       __chief_show_configuration_help
@@ -7848,7 +7853,6 @@ function chief.plugin() {
        $FUNCNAME repo <git-url>        Adopt a shared plugins repo on this host
        $FUNCNAME update [--force]      Update and reload remote plugins
        $FUNCNAME root                  Change to the plugins directory
-       $FUNCNAME help                  How to write a plugin: conventions, help, completion, helpers
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit a Chief plugin file with automatic reload on changes.
@@ -7946,10 +7950,6 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
           name="${name#contrib.}"
         fi
         __chief_plugin_enable_disable "$module" "$name" "disable"
-        return
-        ;;
-      help)
-        __chief_plugin_dev_help
         return
         ;;
       init)
@@ -8466,7 +8466,7 @@ function __chief_complete() {
         (( ${#args[@]} == 0 )) && words="status prepare publish pages" ;;
       chief.plugin)
         case ${#args[@]} in
-          0) words="enable disable status list init delete link unlink pack install repo update root help $(__chief_complete_user_plugins)" ;;
+          0) words="enable disable status list init delete link unlink pack install repo update root $(__chief_complete_user_plugins)" ;;
           1)
             case "${args[0]}" in
               enable|disable)
@@ -8695,7 +8695,8 @@ function __chief_show_core_commands() {
   echo -e "${CHIEF_COLOR_BLUE}Usage tip:${CHIEF_NO_COLOR} All commands support ${CHIEF_COLOR_GREEN}-?${CHIEF_NO_COLOR} or ${CHIEF_COLOR_GREEN}--help${CHIEF_NO_COLOR} for detailed help"
 }
 
-# chief.plugin help: how to write a plugin, short. AGENTS.md in Chief has the full rules.
+# chief.help plugin-dev: how to write a plugin, short. The same rules head docs/plugin-development.md;
+# AGENTS.md in Chief has the full ones. Keep the three in step.
 function __chief_plugin_dev_help() {
   local cmd_prefix
   cmd_prefix=$(__chief_get_command_prefix)
@@ -8707,6 +8708,8 @@ function __chief_plugin_dev_help() {
   echo -e "• Tab completion: ${CHIEF_COLOR_GREEN}chief.complete <command> <word>...${CHIEF_NO_COLOR} right after the function (Chief's setting turns it on: ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR})"
   echo -e "• In a plugin file: ${CHIEF_COLOR_GREEN}chief.on_startup <command>${CHIEF_NO_COLOR} runs it once after all plugins load; ${CHIEF_COLOR_GREEN}chief.host_is <pattern>${CHIEF_NO_COLOR} for per-host blocks"
   echo -e "• Share it: ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin pack <name>${CHIEF_NO_COLOR} (needs a README.md); each command above has ${CHIEF_COLOR_CYAN}-?${CHIEF_NO_COLOR} for details"
+  echo
+  echo -e "The full guide: ${CHIEF_COLOR_CYAN}https://chief.randyo.dev/plugin-development${CHIEF_NO_COLOR}"
 }
 
 # Show plugin-related help
@@ -8848,7 +8851,7 @@ function __chief_show_plugin_help() {
   echo -e "• User plugin location: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_PATH:-~/.chief_plugins}${CHIEF_NO_COLOR}"
   echo -e "• Template: ${CHIEF_COLOR_CYAN}${CHIEF_DEFAULT_PLUGIN_TEMPLATE}${CHIEF_NO_COLOR}"
   echo -e "• Edit config: ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR} to set CHIEF_CFG_PLUGINS_PATH"
-  echo -e "• Writing one: ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin help${CHIEF_NO_COLOR} (conventions, help, completion, helpers)"
+  echo -e "• Writing one: ${CHIEF_COLOR_GREEN}${cmd_prefix}help plugin-dev${CHIEF_NO_COLOR} (conventions, help, completion, helpers)"
 }
 
 # Show configuration help

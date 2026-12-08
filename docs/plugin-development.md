@@ -11,6 +11,18 @@ Complete guide to creating custom plugins, best practices, and advanced plugin f
 
 The short rules are [Conventions](conventions.html): the name and command prefix, the package skeleton, and where secrets live (outside the plugin).
 
+## In short
+
+The same list prints at the prompt with `chief.help plugin-dev`.
+
+- **Start one:** `chief.plugin <name>` creates it from the template; `chief.reload` after a change.
+- **Names:** commands are `<name>.<verb>`, helpers are `__<name>_*` (not commands), and `<name>.help` lists the commands.
+- **Quiet and safe:** nothing prints while the file loads, no `set -e` or `shopt` at the top, and no secrets or personal paths (secrets go in `chief.secrets`).
+- **Help:** a `local USAGE` in each command, printed on `-?` and `--help` with `__chief_help_print`. Errors: a red `Error:` on stderr, then `return 1`.
+- **Tab completion:** `chief.complete <command> <word>...` on its own line right after the function. Chief's setting turns it on (`chief.config set completion true`), so the plugin needs no switch of its own. See [Tab completion for your commands](#tab-completion-for-your-commands).
+- **Helpers for a plugin file:** `chief.on_startup <command>` runs it once after all plugins load; `chief.host_is <pattern>` for per-host blocks.
+- **Share it:** `chief.plugin pack <name>` (needs a `README.md`).
+
 ## Table of contents
 {: .no_toc .text-delta }
 
@@ -348,7 +360,7 @@ function mytools.vm() { ... }
 chief.complete mytools.vm start stop status
 ```
 
-For a `chief.*` command, the `--options` in its help text (or in its `case` patterns) complete too. It only takes effect when the user has turned completion on (`CHIEF_CFG_COMPLETION=true`, Bash 4+), and it still applies after `chief.reload`.
+The `--options` in its help text (or in its `case` patterns) complete too when you type `-`, and so do the words you give that start with `-` (use that for short options, or ones a helper function handles). The same words are offered at every position after the command. It only takes effect when completion is on (`chief.config set completion true`, Bash 4+); that's Chief's setting, so your plugin needs no switch of its own. It still applies after `chief.reload`.
 
 ### Interactive Features
 
