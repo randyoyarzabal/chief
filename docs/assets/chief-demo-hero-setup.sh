@@ -43,14 +43,10 @@ printf '%s\n' 'function ship.promote() { echo "Promoting ${1:-api} from staging 
 # shellcheck disable=SC1091
 source "$HOME/plugins/ship_chief-plugin.sh"
 __chief_get_plugins() { echo "ship|tf|helm|logs"; }
-# The hints then say what Tab completes, and use the alias.
+# The hints then say what Tab completes. No alias: the clip shows chief.* (the alias
+# is only a closing tip), so the banner has no alias item and the hints say chief.*.
 export CHIEF_CFG_COMPLETION=true CHIEF_CFG_HINTS=true
-# The c.* alias (CHIEF_CFG_ALIAS=c): Chief makes these when it loads; the demo shell
-# loaded the library once, so make them here.
-for __f in $(compgen -A function chief.); do
-  eval "c.${__f#chief.}() { ${__f} \"\$@\"; }"
-done
-unset __f
+unset CHIEF_CFG_ALIAS
 # The hints' Tracking line would name this machine's checkout; show the stable branch.
 __chief_update_branch() { echo main; }
 __chief_update_branch_auto() { return 1; }

@@ -1,6 +1,6 @@
 # README clip: what Chief is for. Start-up with the banner, the shared secrets loaded and the hints,
 # the secrets file encrypted on disk, then edited (decrypted copy, encrypted again on save), a plugin's commands under its
-# own namespace, c.whereis and c.git_commit (the c.* alias), and c.hints.
+# own namespace, chief.whereis, chief.git_commit and chief.hints; a closing tip on the alias.
 # Everything is throwaway (/tmp/riley): made-up secrets, plugin and remote.
 # Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here). Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-hero.tape
@@ -30,7 +30,7 @@ Sleep 1s
 Show
 
 Sleep 2s
-Type@30ms "# start-up: the banner; shared secrets loaded; c.* is your alias for chief.*"
+Type@30ms "# start-up: the banner, plugins and shared secrets loaded"
 Enter
 Sleep 2.5s
 Type "head -4 ~/plugins/.chief_shared-secrets   # encrypted at rest"
@@ -70,21 +70,24 @@ Tab
 Type@30ms "   # run one"
 Enter
 Sleep 2.5s
-Type "c.whereis ship.deploy"
+Type "chief.whereis ship.deploy"
 Type@30ms "   # where is it defined?"
 Enter
 Sleep 3.5s
 Type "clear"
 Enter
 Sleep 500ms
-Type "cd ~/plugins && c.git_commit 'Add ship.promote'"
+Type "cd ~/plugins && chief.git_commit 'Add ship.promote'"
 Type@30ms "   # pull, commit, push"
 Enter
 Sleep 4s
 Type "clear"
 Enter
 Sleep 500ms
-Type "c.hints --no-banner"
+Type "chief.hints --no-banner"
 Type@30ms "   # and much more"
 Enter
-Sleep 7s
+Sleep 6s
+Type@30ms "# tip: chief.config-set alias cf makes every chief.* command cf.* too"
+Enter
+Sleep 4s
