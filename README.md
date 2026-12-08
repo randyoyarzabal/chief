@@ -1,6 +1,9 @@
-# Chief
+# Chief (Development Version)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
+
+
+> ⚠️ **Warning**: This is the development branch. Features may be unstable. For stable releases, use the [main branch](https://github.com/randyoyarzabal/chief/tree/main).
 
 
 
@@ -130,7 +133,7 @@ chief.plugin link ~/code/weather
 chief.plugin link ~/code/lab/lab_chief-plugin.sh
 ```
 
-A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error.
+A symlink in the plugins directory is not loaded (since v3.3.2-dev). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error.
 
 ## Available Plugins
 
