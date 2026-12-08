@@ -84,13 +84,14 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <div class="chief-panel chief-panel-prompt">
 <h2>Prompt</h2>
 <p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in four styles: legacy (the default), blocks, classic and lean. The new styles need Bash 4.4+, and blocks and classic need a Nerd Font, which Chief offers to install.</p>
-<p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=1" alt="The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right"></p>
 <p>Pick a style, put the command on its own line, and add the right side: the last command's status, how long it took and the clock. With Tab completion on, <code>chief.config set</code> completes the setting and its values.</p>
 <pre><code>chief.config set prompt_style blocks
 chief.config set multiline_prompt true
 chief.config set prompt_right true
 chief.config set completion true</code></pre>
 <p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=5" alt="Tab completion offers blocks, classic, lean and legacy; the prompt switches from blocks to classic, then lean"></p>
+<p>All four styles side by side, in a git checkout. This one is a still picture, not a clip.</p>
+<p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=1" alt="The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right"></p>
 <p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them.</p>
 <p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=10" alt="chief.git_legend explaining git prompt colors and symbols"></p>
 <div class="chief-note">
