@@ -28,7 +28,7 @@ Sleep 2s
 Show
 
 Sleep 1s
-Type `bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"`
+Type@30ms `bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"`
 Enter
 Wait+Screen@180s /Installation script finished/
 Sleep 8s
