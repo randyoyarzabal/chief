@@ -9027,6 +9027,13 @@ function __chief_search_help() {
 # The first file:line in the given files that defines an alias or variable (Bash doesn't
 # record where those came from, only functions). Same rule as chief.whereis: the definition
 # starts a statement. Prints nothing when none is found (set at the prompt, or elsewhere).
+# Variables chief.whereis reports: environment variables (exported) and Chief's own CHIEF_*
+# settings, which are shell variables. Other shell variables are a script's internals.
+function __chief_whereis_is_envvar() {
+  [[ "$1" == CHIEF_* ]] && return 0
+  [[ "$(declare -p "$1" 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*x ]]
+}
+
 # Definitions of <name> in <file>, as "line:text". kind: var, alias or any (var, alias, function);
 # eval lists the eval statements that run when the file loads (outside functions; name unused).
 # A definition starts a shell statement: at the start of a line, or after ; & | ( or then/do/else;
@@ -9034,6 +9041,7 @@ function __chief_search_help() {
 # "function name" at the start of a line to the "}" at the start of a line), a variable counts
 # only when it's exported (export, declare -g/-x): plain and local assignments there are the
 # function's working code, not definitions. Lines inside a multi-line "..." string are skipped.
+# A variable that isn't CHIEF_* or exported in this shell counts only where a line exports it.
 function __chief_whereis_defs() {
   local kind="$1" name="$2" file="$3" esc start var func al re
   esc="$(printf '%s' "$name" | sed 's/[][\\.*^$+?(){}|/]/\\&/g')"
@@ -9042,6 +9050,10 @@ function __chief_whereis_defs() {
   func="${start}(function[[:space:]]+${esc}([[:space:]]|\\(|$)|${esc}[[:space:]]*\\(\\))"
   al="${start}alias[[:space:]]+${esc}="
   [[ -f "$file" && -r "$file" ]] || return 0
+  local envonly=1
+  [[ -n "$name" ]] && __chief_whereis_is_envvar "$name" && envonly=0
+  WD_ENVONLY="$envonly" \
+  WD_EXPORT="(export([[:space:]]+-[a-zA-Z]+)*|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*x[a-zA-Z]*([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+${esc}\\+?=" \
   WD_VAR="$var" WD_FUNC="$func" WD_ALIAS="$al" WD_KIND="$kind" WD_EVAL="${start}eval[[:space:]]" \
   WD_GLOBAL="(export|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*[gx][a-zA-Z]*)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+${esc}\\+?=" \
   awk '
@@ -9058,7 +9070,8 @@ function __chief_whereis_defs() {
       if (k == "any" && $0 ~ ENVIRON["WD_FUNC"]) hit = 1
       if (k == "eval" && !infunc && $0 ~ ENVIRON["WD_EVAL"]) hit = 1
       if (!hit && (k == "any" || k == "var") && $0 ~ ENVIRON["WD_VAR"]) {
-        if (!infunc || $0 ~ ENVIRON["WD_GLOBAL"]) hit = 1
+        if (ENVIRON["WD_ENVONLY"] == 1) { if ($0 ~ ENVIRON["WD_EXPORT"]) hit = 1 }
+        else if (!infunc || $0 ~ ENVIRON["WD_GLOBAL"]) hit = 1
       }
       if (hit) print NR ":" $0
       if ($0 ~ /^}/) infunc = 0
@@ -9117,7 +9130,7 @@ function __chief_whereis_partial() {
   local -a funcs=() aliases=() vars=()
   mapfile -t funcs < <(compgen -A function | grep -iF -- "$part" | grep -v '^_' | sort)
   mapfile -t aliases < <(compgen -a | grep -iF -- "$part" | sort)
-  mapfile -t vars < <(compgen -v | grep -iF -- "$part" | grep -v '^_' | sort)
+  mapfile -t vars < <({ compgen -e; compgen -v | grep '^CHIEF_'; } | grep -iF -- "$part" | grep -v '^_' | sort -u)
   (( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} )) || return 1
   echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}' (any case):${CHIEF_NO_COLOR}"
   if (( ${#funcs[@]} )); then
@@ -9175,7 +9188,9 @@ function chief.whereis() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name or part of one>
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Find where variables, functions, and aliases are defined across your system and Chief configuration.
+Find where environment variables, functions, and aliases are defined across your system and Chief
+configuration. Chief's own CHIEF_* settings count too, exported or not; other shell variables (a
+script's internals) don't.
 An exact name is case-sensitive, as in Bash. Know only part of a name? When nothing by that exact
 name is loaded, it lists the loaded functions, aliases and variables whose names contain it, in any
 case, and where each one is defined.
@@ -9204,7 +9219,7 @@ ${CHIEF_COLOR_GREEN}Search Locations:${CHIEF_NO_COLOR}
     • ~/.local/share/chief/plugins/*.sh (XDG standard)
 
 ${CHIEF_COLOR_BLUE}Search Patterns:${CHIEF_NO_COLOR} (where a statement starts; not in comments or strings)
-  Variables:  VAR=, export VAR=, local VAR=, declare/readonly VAR=
+  Variables:  export VAR=, declare -x VAR=; VAR= when VAR is exported here or is CHIEF_*
   Functions:  function name, name()
   Aliases:    alias name=
 
@@ -9310,8 +9325,8 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   # Check current runtime status
   local is_var=false is_func=false is_alias=false
   
-  # Environment variable (only check if valid bash variable name)
-  if [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && [[ -n "${!name}" ]]; then
+  # Environment variable or Chief setting (only check if valid bash variable name)
+  if [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && [[ -n "${!name}" ]] && __chief_whereis_is_envvar "$name"; then
     is_var=true
   fi
   
