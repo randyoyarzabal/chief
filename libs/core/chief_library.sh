@@ -7584,7 +7584,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete asks before it removes anything. Re-run in a terminal, or pass --yes." >&2
       return 1
     fi
-    echo -ne "${CHIEF_COLOR_YELLOW}Delete ${name}?${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
+    local shown=""
+    for target in "${targets[@]}"; do shown+="${shown:+, }${target/#$HOME/\~}"; done
+    echo -ne "${CHIEF_COLOR_YELLOW}Delete the user plugin ${CHIEF_COLOR_CYAN}${name}${CHIEF_COLOR_YELLOW} (${shown})?${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
     read -r reply
     case "$(printf '%s' "$reply" | tr '[:upper:]' '[:lower:]')" in
       y|yes) ;;
