@@ -7,7 +7,7 @@
 
 
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.3.2-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.3.1/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev/test?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.3.2-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.3.1/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 

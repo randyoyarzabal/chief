@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev/test?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
@@ -60,7 +60,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <h2>Install</h2>
 <p>One command installs Chief. It downloads the installer and runs it.</p>
 <pre><code>bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"</code></pre>
-<p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=7" alt="Quick install from the plain shell, before Chief is loaded"></p>
+<p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=8" alt="Quick install from the plain shell, before Chief is loaded"></p>
 <div class="chief-note">
 <p class="chief-note-label">Note. Optional, not part of this demo.</p>
 <p>Add <code>--repo</code> and <code>--user</code> on that same install when you already have a plugins repo. Use <code>refs/heads/dev</code> for the development branch. Without git, copy Chief over and run <code>./tools/install.sh --local</code>. Destructive commands take <code>-n</code> to preview. <code>chief.uninstall</code> removes Chief and leaves the rest of the shell.</p>
