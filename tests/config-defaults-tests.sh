@@ -325,7 +325,7 @@ done
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
 pass_fail "Prompt: the right side shows the failed status, the time taken and the clock, on two lines" \
     "$( [[ "$out" == *"PS=[✘ 3]"* && "$out" == *"PS=[5s]"* && "$out" == *'\A'*'\n'* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; GIT_PS1_SHOWCOLORHINTS=true; __git_ps1() { [[ -n "${GIT_PS1_SHOWCOLORHINTS-}" ]] && printf "\\[\\e[32m\\]main\\[\\e[0m\\]" || printf main; }')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_GIT_PROMPT=true; GIT_PS1_SHOWCOLORHINTS=true; __git_ps1() { [[ -n "${GIT_PS1_SHOWCOLORHINTS-}" ]] && printf "\\[\\e[32m\\]main\\[\\e[0m\\]" || printf main; }')"
 pass_fail "Prompt: the git segment is plain text even with git's color hints on" "$( [[ "$out" == *"PS=[main]"* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h')"
 pass_fail "Prompt: home shows as ~/ (like / for the root)" "$( [[ "$out" == *"PS=[~/]"* ]]; echo $?)" "$out"
