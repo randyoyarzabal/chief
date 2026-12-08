@@ -881,11 +881,15 @@ function __chief_run_shared_profile() {
 
 function chief.host_is() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <pattern> [pattern...]
+       if $FUNCNAME <pattern>; then ...; fi      (in a file)
+
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a config/profile helper. Use it in .chief_shared-profile.sh,
+.chief_shared-config.sh or users/<you>/profile.sh and config.sh. At the prompt it
+prints nothing: it only sets the exit status.
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-True (exit 0) when this host or login matches any pattern. For host- or login-specific
-blocks in shared files (.chief_shared-profile.sh, .chief_shared-config.sh, users/<you>/...).
-A config/profile helper: use it in those files, not at the prompt. Put ! in front for \"not this host\".
+True (exit 0) when this host or login matches any pattern, so one shared file can hold
+host- or login-specific blocks. Put ! in front for \"not this host\".
 
 ${CHIEF_COLOR_BLUE}Patterns:${CHIEF_NO_COLOR} (no @ = a host; with @ = login@host)
   build-01          the host build-01, any login
@@ -950,12 +954,14 @@ fi
 function chief.on_startup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> [args...]
 
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a config/profile helper. Use it in .chief_shared-profile.sh,
+users/<you>/profile.sh or a plugin file. At the prompt, start-up is over, so it just
+runs the command: the same as typing the command itself.
+
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Run a command once, at the end of Chief's start-up (after plugins load), not on chief.reload.
 Use it in .chief_shared-profile.sh or users/<you>/profile.sh for actions that need plugin
 commands: those profiles run before plugins load, so the commands don't exist yet there.
-A config/profile helper: it belongs in those files or a plugin file, not at the prompt.
-Called after start-up, it runs the command right away.
 (For secrets, use the CHIEF_CFG_SECRETS_LOAD setting instead: chief.secrets load -?)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
@@ -8450,11 +8456,13 @@ function __chief_complete_register() {
 function chief.complete() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> <word>...
 
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a config/profile helper for plugin files. Call it in your plugin
+file, after the function. At the prompt it works only until this shell closes.
+
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
 command offers these words. Options (--name) the command shows in its help, or matches
 in a case statement, complete too. Needs Bash 4 or later.
-A config/profile helper for plugin files: call it after the function, not at the prompt.
 It still applies after chief.reload.
 Completion is off until you turn it on: chief.config set completion true
 
