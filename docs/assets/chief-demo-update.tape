@@ -1,4 +1,4 @@
-# Updates. Throwaway checkout and throwaway plugins repo. Never the real checkout.
+# Updates: the start-up check in a new terminal. Throwaway checkout and throwaway plugins repo. Never the real checkout.
 # Setup is hidden. It prints demo-update-ready when the local remotes are one commit ahead.
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-update.tape
@@ -31,14 +31,30 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "chief.update"
+Type "# Turn on the start-up update checks"
+Enter
+Sleep 800ms
+Type "chief.config-set check_updates true"
+Enter
+Sleep 1.5s
+Type "chief.config-set plugins_check_updates true"
+Enter
+Sleep 1.5s
+Type "# Open a new terminal: Chief checks and asks before it pulls"
+Enter
+Sleep 1.5s
+Hide
+Type "clear; __chief.banner; __chief_plugins_startup_check; chief.update --startup; cd /tmp/cu/work"
+Enter
+Sleep 300ms
+Show
+Wait+Screen@60s /Update plugins now/
+Sleep 1.5s
+Type "y"
 Enter
 Wait+Screen@60s /Update Chief now/
+Sleep 1.5s
 Type "y"
 Enter
 Wait+Screen@60s /Updated Chief to/
-Sleep 600ms
-Type "chief.plugin update"
-Enter
-Wait+Screen@60s /Updated all plugins to the latest version/
 Sleep 8s

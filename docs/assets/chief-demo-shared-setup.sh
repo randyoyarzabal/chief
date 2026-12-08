@@ -11,17 +11,33 @@ mkdir -p "$root"
 
 # Already on disk, so chief.shared does not print Created or write the starter comments.
 cat > "$root/.chief_shared-profile.sh" <<'EOF'
+# Start-up code for every host that uses this repo.
 export EDITOR=vim
-export PATH="$HOME/bin:$PATH"
 
-alias k=kubectl
+# Only on build machines.
+if chief.host_is 'build-*'; then
+  alias k=kubectl
+fi
+
+# Only for the login riley, on any host.
+if chief.host_is 'riley@*'; then
+  export GIT_AUTHOR_NAME="Riley"
+fi
+
+# Once, after the banner.
+chief.on_startup "chief.plugin status"
 EOF
 
 cat > "$root/.chief_shared-config.sh" <<'EOF'
+# Chief settings for every host that uses this repo.
 CHIEF_CFG_BANNER_STYLE="compact"
-CHIEF_CFG_MULTILINE_PROMPT=true
-CHIEF_CFG_GIT_PROMPT=true
+CHIEF_CFG_PROMPT_STYLE="blocks"
+CHIEF_CFG_CHECK_UPDATES=true
 EOF
+
+# chief.shared config would list every setting in the template's order. The clip
+# keeps the short file above.
+__chief_shared_settings_refresh() { return 1; }
 
 export CHIEF_CFG_PLUGINS_TYPE=local
 export CHIEF_CFG_PLUGINS_PATH="$root"

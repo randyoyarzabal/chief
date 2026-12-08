@@ -1,4 +1,5 @@
-# Command help. --help is the public form of -? and does not change config.
+# Command help: search for a command, Tab for its subcommands, -? for its help.
+# Setup loads the core plugins (search finds their commands) and turns on completion.
 # Setup is hidden. See chief-demo-shell.sh for the shell note.
 # Re-render from the repo root:
 #   PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-help.tape
@@ -9,7 +10,7 @@ Set Shell bash
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 16
 Set Columns 80
-Set Rows 42
+Set Rows 36
 Set Padding 16
 Set TypingSpeed 100ms
 Set Framerate 24
@@ -22,12 +23,37 @@ Hide
 Type@10ms "source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-shell.sh --setup"
 Enter
 Sleep 2s
+Type@10ms "for p in etc git secrets ssh ssl; do source $CHIEF_PATH/libs/core/plugins/${p}_chief-plugin.sh; done; export CHIEF_CFG_COMPLETION=true; __chief_complete_register"
+Enter
+Sleep 2s
 Type "clear"
 Enter
 Sleep 600ms
 Show
 
-Sleep 1.5s
-Type "chief.plugin repo --help"
+Sleep 1s
+Type "# Can't remember a name? Search for it"
+Enter
+Sleep 800ms
+Type "chief.help --search secret"
+Enter
+Sleep 3s
+Type "# Tab lists a command's subcommands"
+Enter
+Sleep 800ms
+Type "chief.plugin "
+Tab
+Sleep 300ms
+Tab
+Sleep 3.5s
+Ctrl+C
+Sleep 500ms
+Type "clear"
+Enter
+Sleep 500ms
+Type "# Every command explains itself with -? or --help"
+Enter
+Sleep 800ms
+Type "chief.shared -?"
 Enter
 Sleep 8s

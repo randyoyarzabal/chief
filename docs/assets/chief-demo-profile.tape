@@ -10,7 +10,7 @@ Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 16
 Set Columns 80
 # 14 rows holds both files and the prompts. Menlo 16 cannot resolve 15 or 16.
-Set Rows 14
+Set Rows 44
 Set Padding 16
 Set TypingSpeed 100ms
 Set Framerate 24
@@ -31,9 +31,27 @@ Sleep 600ms
 Show
 
 Sleep 1s
+Type "# Shared profile: start-up code for every host that uses the repo"
+Enter
+Sleep 800ms
 Type "chief.shared profile"
 Enter
-Sleep 4s
+Sleep 5s
+Type "# Directives pick the hosts. This is riley on devbox:"
+Enter
+Sleep 800ms
+Type `chief.host_is 'build-*' && echo build host || echo not a build host`
+Enter
+Sleep 2s
+Type `chief.host_is 'riley@*' && echo riley, any host`
+Enter
+Sleep 2.5s
+Type "clear"
+Enter
+Sleep 500ms
+Type "# Shared config: Chief settings for every host"
+Enter
+Sleep 800ms
 Type "chief.shared config"
 Enter
-Sleep 6s
+Sleep 7s

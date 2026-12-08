@@ -1,4 +1,5 @@
-# Shared secrets file. Status, then load, of .chief_shared-secrets.
+# Shared secrets: the first load asks for the password, save it once, check status,
+# and the next load does not ask. The typed password (demo-pass) is hidden by the prompt.
 # Setup is hidden. Nothing here reads this machine's secrets or keychain.
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-secrets.tape
@@ -9,7 +10,7 @@ Set Shell bash
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 16
 Set Columns 80
-Set Rows 14
+Set Rows 34
 Set Padding 16
 Set TypingSpeed 100ms
 Set Framerate 24
@@ -30,9 +31,30 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "chief.secrets_password-status --shared"
+Type "# Load the secrets: Chief asks for the password"
 Enter
-Sleep 2s
-Type "chief.secrets_file-load --shared"
+Sleep 800ms
+Type "chief.secrets_file-load"
+Enter
+Sleep 1.5s
+Type@80ms "demo-pass"
+Enter
+Sleep 2.5s
+Type "# Save the password once, in the macOS Keychain or Linux keyring"
+Enter
+Sleep 800ms
+Type "chief.secrets_password-save"
+Enter
+Sleep 1.5s
+Type@80ms "demo-pass"
+Enter
+Sleep 2.5s
+Type "chief.secrets_password-status"
+Enter
+Sleep 3s
+Type "# Load again: no password prompt"
+Enter
+Sleep 800ms
+Type "chief.secrets_file-load"
 Enter
 Sleep 8s

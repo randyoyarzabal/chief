@@ -34,10 +34,12 @@ if [[ "${1:-}" == "--setup" ]]; then
   # The recording must not list this machine's plugins.
   export CHIEF_CFG_PLUGINS_DISABLED_USER=scan
   __chief_get_plugins() { echo "tf|helm|ship|logs"; }
+  # Tab completion lists plugin names from the plugins folder; same made-up list.
+  __chief_complete_user_plugins() { printf '%s\n' tf helm ship logs; }
   # Nor where this machine's plugins live (chief.plugin status "Where:").
   __chief_plugin_status_where() { return 0; }
-  # Demo prefix. The host config's alias is not part of the clip.
-  export CHIEF_CFG_ALIAS=c
+  # No alias: clips show chief.*, not the host config's alias (the banner clips set their own).
+  unset CHIEF_CFG_ALIAS
   prompt_tag='\w'
 
   export GIT_PS1_SHOWDIRTYSTATE=true
