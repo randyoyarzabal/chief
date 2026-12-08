@@ -32,7 +32,9 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Install all packages from requirements.txt in the current directory.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  --ignore_version, -i    Install latest versions (ignore pinned versions)
+  --ignore_version, -i    Install latest versions (ignore pinned versions). Comments, blank
+                          lines and option lines (-r, -e, --index-url) are skipped, and so is
+                          anything that isn't a plain package name (a URL, a local path)
   -?, --help              Show this help
 
 ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
@@ -42,7 +44,7 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
 - requirements.txt file in current directory
-- Python and pip installed
+- Python and pip installed (run as python -m pip, so it's the pip of the active Python)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME           # Install exact versions from requirements.txt
@@ -59,12 +61,37 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  python -m pip install --upgrade pip setuptools wheel
+  # python -m pip: the pip that belongs to the Python in use (the venv's, when one is active).
+  local py=python
+  command -v python >/dev/null 2>&1 || py=python3
+  "$py" -m pip install --upgrade pip setuptools wheel
 
   if [[ $1 == '--ignore_version' ]] || [[ $1 == '-i' ]]; then
-    cat requirements.txt | cut -d'=' -f 1 | xargs pip install --upgrade
+    # Package names only: drop comments, environment markers (;) and version specifiers
+    # (==, >=, <=, ~=, !=, >, <, ===). Extras stay: requests[socks]>=2 becomes requests[socks].
+    local line name pkgs=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      line="$(sed -E 's/(^|[[:space:]])#.*$//; s/[[:space:]]*;.*$//; s/[[:space:]]*(===|==|>=|<=|~=|!=|>|<).*$//; s/^[[:space:]]+//; s/[[:space:]]+$//' <<<"$line")"
+      [[ -z "$line" ]] && continue
+      if [[ "$line" == -* ]]; then
+        echo -e "${CHIEF_COLOR_YELLOW}Skipped:${CHIEF_NO_COLOR} $line (an option line; not followed with -i)" >&2
+        continue
+      fi
+      name="$line"
+      if [[ ! "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?(\[[A-Za-z0-9._,-]+\])?$ ]]; then
+        echo -e "${CHIEF_COLOR_YELLOW}Skipped:${CHIEF_NO_COLOR} $line (not a plain package name)" >&2
+        continue
+      fi
+      pkgs+=("$name")
+    done < requirements.txt
+    if ((${#pkgs[@]} == 0)); then
+      echo -e "${CHIEF_COLOR_YELLOW}No package names found in requirements.txt.${CHIEF_NO_COLOR}" >&2
+      return 0
+    fi
+    "$py" -m pip install --upgrade "${pkgs[@]}"
   else
-    pip install -r requirements.txt
+    "$py" -m pip install -r requirements.txt
   fi
 }
 
@@ -184,6 +211,12 @@ After creation, start with: chief.python_start-ve [venv_name]
   fi
 
   # Check if venv already exists
+  if [[ -e "$venv_path" && ! -f "$venv_path/pyvenv.cfg" ]]; then
+    # Only ever remove a real virtual environment: this path could be a project or any folder.
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} '$venv_path' already exists and is not a virtual environment (no pyvenv.cfg). Nothing was changed."
+    echo -e "${CHIEF_COLOR_BLUE}Pick another path, for example:${CHIEF_NO_COLOR} ${venv_path%/}/.venv"
+    return 1
+  fi
   if [[ -d "$venv_path" ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Virtual environment '$venv_path' already exists"
     if ! chief.etc_ask-yes-or-no "Do you want to recreate it?"; then
@@ -244,19 +277,20 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Starts Python virtual environment
 - Updates shell prompt to show active environment
 - Sets up isolated Python and pip commands
-- Works with environments created by venv, virtualenv, or conda
+- Works with environments created by venv or virtualenv (not conda: use conda activate)
 
 ${CHIEF_COLOR_MAGENTA}Detection:${CHIEF_NO_COLOR}
-Automatically detects virtual environment type and location:
-- ./venv_name/ (local directory)
-- ~/.venvs/venv_name/ (global venvs directory)
-- Conda environments by name
+Looks for the environment in this order; the first match wins:
+- ./venv_name/ (a path, or a folder in the current directory)
+- ~/.venv_name/ (dot folder in your home directory; where create-ve puts them by default)
+- ./.venv_name/ (dot folder in the current directory)
+- ~/.venvs/venv_name/ (a shared venvs folder)
+- With no name, the name is venv: ./venv, then ~/.venv, then ./.venv, then ~/.venvs/venv
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Start './venv'
-  $FUNCNAME myproject          # Start './myproject' or '~/.venvs/myproject'
+  $FUNCNAME                    # Start ./venv, ~/.venv, ./.venv or ~/.venvs/venv (first found)
+  $FUNCNAME myproject          # Start './myproject', '~/.myproject', './.myproject' or '~/.venvs/myproject'
   $FUNCNAME /path/to/venv      # Start specific path
-  $FUNCNAME                    # Auto-detect venv in current directory
 
 ${CHIEF_COLOR_BLUE}Note:${CHIEF_NO_COLOR}
 Use 'chief.python_stop-ve' or 'deactivate' to exit the virtual environment.
@@ -265,15 +299,6 @@ Use 'chief.python_stop-ve' or 'deactivate' to exit the virtual environment.
   if [[ $1 == "-?" || $1 == "--help" ]]; then
     echo -e "${USAGE}"
     return 0
-  fi
-
-  # Check if already in a virtual environment
-  if [[ -n "$VIRTUAL_ENV" ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}Already in virtual environment:${CHIEF_NO_COLOR} $(basename "$VIRTUAL_ENV")"
-    if ! chief.etc_ask-yes-or-no "Stop current environment and start new one?"; then
-      return 1
-    fi
-    deactivate
   fi
 
   local venv_name="${1:-venv}"
@@ -289,6 +314,9 @@ Use 'chief.python_stop-ve' or 'deactivate' to exit the virtual environment.
   elif [[ -d ".${venv_name}" ]]; then
     # Local dot-prefixed environment
     venv_path=".${venv_name}"
+  elif [[ -d "${HOME}/.venvs/${venv_name}" ]]; then
+    # Shared venvs folder
+    venv_path="${HOME}/.venvs/${venv_name}"
   elif [[ -d "${HOME}/.venv" && -z "$1" ]]; then
     # Default ~/.venv in home directory
     venv_path="${HOME}/.venv"
@@ -304,6 +332,7 @@ Use 'chief.python_stop-ve' or 'deactivate' to exit the virtual environment.
     echo "  - ./$venv_name"
     echo "  - ~/.${venv_name}"
     echo "  - ./.${venv_name}"
+    echo "  - ~/.venvs/${venv_name}"
     [[ -z "$1" ]] && echo "  - ~/.venv (default)"
     [[ -z "$1" ]] && echo "  - ./.venv (fallback)"
     [[ -z "$1" ]] && echo "  - ./venv (fallback)"
@@ -358,6 +387,16 @@ Use 'chief.python_stop-ve' or 'deactivate' to exit the virtual environment.
     return 1
   fi
 
+  # Switch only now that the new environment is known to exist: a typo must not leave you
+  # with no environment at all.
+  if [[ -n "$VIRTUAL_ENV" ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Already in virtual environment:${CHIEF_NO_COLOR} $(basename "$VIRTUAL_ENV")"
+    if ! chief.etc_ask-yes-or-no "Stop current environment and start new one?"; then
+      return 1
+    fi
+    deactivate
+  fi
+
   # Start the virtual environment
   echo -e "${CHIEF_COLOR_BLUE}Starting virtual environment:${CHIEF_NO_COLOR} $(basename "$venv_path")"
   source "$activate_script"
@@ -387,7 +426,7 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Stops current virtual environment
 - Restores system Python and PATH
 - Clears virtual environment prompt indicators
-- Works with venv, virtualenv, and conda environments
+- Works with venv and virtualenv environments (for conda, use conda deactivate)
 
 ${CHIEF_COLOR_BLUE}Behavior:${CHIEF_NO_COLOR}
 - If no virtual environment is active, shows a friendly message

@@ -43,10 +43,13 @@ git -C /tmp/cu/psrc -c user.email=riley@example.com -c user.name=Riley commit -q
 git -C /tmp/cu/psrc push --quiet /tmp/cu/plug.git main || return 1
 
 export CHIEF_PATH=/tmp/cu/work
+# A copy of the template, never this machine's config: chief.config set writes here.
 export CHIEF_CONFIG=/tmp/cu/config.sh
-if [[ -f "${HOME}/.chief_config.sh" ]]; then
-  cp "${HOME}/.chief_config.sh" /tmp/cu/config.sh || return 1
-fi
+cp /tmp/cu/work/templates/chief_config_template.sh /tmp/cu/config.sh || return 1
+export CHIEF_CFG_CONFIG_SET_INTERACTIVE=false
+export CHIEF_CFG_HINTS=false
+export CHIEF_CFG_CHECK_UPDATES=false
+export CHIEF_CFG_PLUGINS_CHECK_UPDATES=false
 export CHIEF_CFG_UPDATE_BRANCH=auto
 export CHIEF_CFG_PLUGINS_TYPE=remote
 export CHIEF_CFG_PLUGINS_GIT_REPO=/tmp/cu/plug.git
@@ -56,6 +59,14 @@ export CHIEF_CFG_PLUGINS_GIT_PATH=
 
 # shellcheck disable=SC1091
 source /tmp/cu/work/libs/core/plugins/etc_chief-plugin.sh || return 1
+
+# chief.config set reloads; re-read only the two update settings from the copy.
+__chief_config_layer_note() { return 0; }
+__chief_load_library() {
+  eval "$(grep -E '^CHIEF_CFG_(PLUGINS_)?CHECK_UPDATES=' "$CHIEF_CONFIG")"
+  export CHIEF_CFG_CHECK_UPDATES CHIEF_CFG_PLUGINS_CHECK_UPDATES
+  return 0
+}
 
 # A real reload would source this machine's config and reset CHIEF_PATH.
 chief.reload() {

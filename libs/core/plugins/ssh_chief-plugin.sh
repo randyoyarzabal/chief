@@ -25,11 +25,36 @@ if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
   exit 1
 fi
 
+# Remove a temp folder if the shell gets INT (Ctrl+C), HUP or TERM while it exists.
+# __chief_ssh_tmp_release removes it and puts the user's own traps back as they were.
+function __chief_ssh_tmp_guard() {
+  __chief_ssh_tmp_dir="$1"
+  __chief_ssh_tmp_traps="$(trap -p HUP INT TERM)"
+  trap '__chief_ssh_tmp_signal HUP' HUP
+  trap '__chief_ssh_tmp_signal INT' INT
+  trap '__chief_ssh_tmp_signal TERM' TERM
+}
+
+function __chief_ssh_tmp_release() {
+  [[ -n "${__chief_ssh_tmp_dir:-}" ]] && rm -rf -- "$__chief_ssh_tmp_dir"
+  trap - HUP INT TERM
+  [[ -n "${__chief_ssh_tmp_traps:-}" ]] && eval "$__chief_ssh_tmp_traps"
+  unset __chief_ssh_tmp_dir __chief_ssh_tmp_traps
+}
+
+# The signal arrived mid-way: clean up, restore the traps, then deliver it again.
+function __chief_ssh_tmp_signal() {
+  __chief_ssh_tmp_release
+  kill -s "$1" $$
+}
+
 function chief.ssh_rm-host() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <line_number>
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Remove a host entry from ~/.ssh/known_hosts by line number.
+The file is rewritten in place, so a known_hosts that is a symlink stays a symlink.
+To remove every entry for a host name instead: ssh-keygen -R <host>
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   line_number  Line number from SSH host error message
@@ -52,14 +77,37 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return
   fi
   
-  if [[ ! "$1" =~ ^[0-9]+$ ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Line number must be a positive integer"
+  if [[ ! "$1" =~ ^[1-9][0-9]*$ ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Line number must be a positive integer (1 or more)" >&2
     return 1
   fi
-  
-  echo -e "${CHIEF_COLOR_BLUE}Removing line $1 from ~/.ssh/known_hosts...${CHIEF_NO_COLOR}"
-  perl -pi -e "s/\Q\$_// if (\$. == \"$1\");" ~/.ssh/known_hosts
-  echo -e "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Host entry removed"
+
+  local kh="$HOME/.ssh/known_hosts" lines host tmp
+  if [[ ! -f "$kh" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $kh not found. Nothing removed." >&2
+    return 1
+  fi
+  lines="$(awk 'END { print NR }' "$kh")"
+  if (( $1 > lines )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $kh has only $lines line(s). Nothing removed." >&2
+    return 1
+  fi
+  host="$(awk -v n="$1" 'NR == n { print $1; exit }' "$kh")"
+  echo -e "${CHIEF_COLOR_BLUE}Removing line $1 (${host:-blank line}) from ~/.ssh/known_hosts...${CHIEF_NO_COLOR}"
+  # Filter into a temp file, then write it back over the original: the same file (and a symlink
+  # to it) keeps its place and permissions, unlike perl -pi or sed -i, which replace it.
+  tmp="$(mktemp "${TMPDIR:-/tmp}/chief-known_hosts.XXXXXX")" || {
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create a temporary file. Nothing removed." >&2
+    return 1
+  }
+  if awk -v n="$1" 'NR != n' "$kh" >"$tmp" && cat "$tmp" >|"$kh"; then
+    rm -f "$tmp"
+    echo -e "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Host entry removed"
+  else
+    rm -f "$tmp"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not rewrite $kh." >&2
+    return 1
+  fi
 }
 
 function chief.ssh_get-publickey() {
@@ -104,7 +152,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Create an OpenSSH private/public key pair in ~/.ssh with proper permissions.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  key_name     Name for key files (default: id_ed25519 or id_rsa)
+  key_name     Name for key files (default: id_ed25519 or id_rsa). Letters, digits, . _ and - only
   key_type     Key type: ed25519 or rsa (default: ed25519)
   user_email   Email address for the key comment (optional)
 
@@ -148,6 +196,12 @@ ${CHIEF_COLOR_BLUE}Next Steps:${CHIEF_NO_COLOR}
   local key_type="${2:-ed25519}"
   local user_email="${3}"
   
+  # The name becomes a file name in ~/.ssh: no slashes, spaces or shell characters.
+  if [[ -n "$key_name" && ! "$key_name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Key name may only use letters, digits, '.', '_' and '-': $key_name" >&2
+    return 1
+  fi
+
   # Validate key type
   if [[ "$key_type" != "ed25519" && "$key_type" != "rsa" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unsupported key type: $key_type"
@@ -201,26 +255,28 @@ ${CHIEF_COLOR_BLUE}Next Steps:${CHIEF_NO_COLOR}
     fi
   fi
   
-  # Prepare ssh-keygen command
-  local ssh_keygen_cmd="ssh-keygen -t $key_type"
-  
-  # Add key-specific options
+  # ssh-keygen arguments as an array: a comment like "Pat O'Neil" or "$(...)" is passed as is,
+  # never parsed by the shell.
+  local keygen_args=(-t "$key_type")
   if [[ "$key_type" == "rsa" ]]; then
-    ssh_keygen_cmd="$ssh_keygen_cmd -b 4096"
+    keygen_args+=(-b 4096)
     echo -e "${CHIEF_COLOR_BLUE}Generating RSA 4096-bit key pair...${CHIEF_NO_COLOR}"
   else
     echo -e "${CHIEF_COLOR_BLUE}Generating Ed25519 key pair...${CHIEF_NO_COLOR}"
   fi
-  
-  # Add comment if provided
-  if [[ -n "$user_email" ]]; then
-    ssh_keygen_cmd="$ssh_keygen_cmd -C '$user_email'"
-  fi
-  
-  # Add filename (always generate with standard naming first)
-  local temp_key_path="$HOME/.ssh/temp_${key_name}_${key_type}"
-  ssh_keygen_cmd="$ssh_keygen_cmd -f '$temp_key_path'"
-  
+  [[ -n "$user_email" ]] && keygen_args+=(-C "$user_email")
+
+  # Generate in a private temp folder inside ~/.ssh (same disk, so the files are moved, not
+  # copied). It is removed on failure and on Ctrl+C, HUP or TERM.
+  local temp_dir
+  temp_dir="$(mktemp -d "$HOME/.ssh/.chief-keygen.XXXXXX")" || {
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create a temporary folder in ~/.ssh" >&2
+    return 1
+  }
+  local temp_key_path="$temp_dir/key"
+  keygen_args+=(-f "$temp_key_path")
+  __chief_ssh_tmp_guard "$temp_dir"
+
   echo -e "${CHIEF_COLOR_BLUE}Location:${CHIEF_NO_COLOR} ~/.ssh/"
   if [[ "$is_standard_name" == true ]]; then
     echo -e "${CHIEF_COLOR_BLUE}Files:${CHIEF_NO_COLOR} $private_key_name, $public_key_name"
@@ -229,10 +285,9 @@ ${CHIEF_COLOR_BLUE}Next Steps:${CHIEF_NO_COLOR}
   fi
   
   # Generate the key pair
-  if eval "$ssh_keygen_cmd"; then
-    # Move and rename files to final names
-    mv "$temp_key_path" "$private_key_path"
-    mv "$temp_key_path.pub" "$public_key_path"
+  if ssh-keygen "${keygen_args[@]}" && [[ -f "$temp_key_path" && -f "$temp_key_path.pub" ]] \
+    && mv -f "$temp_key_path" "$private_key_path" && mv -f "$temp_key_path.pub" "$public_key_path"; then
+    __chief_ssh_tmp_release
     
     # Set proper permissions
     chmod 600 "$private_key_path"  # Private key: owner read/write only
@@ -260,9 +315,7 @@ ${CHIEF_COLOR_BLUE}Next Steps:${CHIEF_NO_COLOR}
     fi
   else
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Failed to generate SSH key pair"
-    # Clean up any partial files
-    [[ -f "$temp_key_path" ]] && rm -f "$temp_key_path"
-    [[ -f "$temp_key_path.pub" ]] && rm -f "$temp_key_path.pub"
+    __chief_ssh_tmp_release  # removes the partial files
     return 1
   fi
 }

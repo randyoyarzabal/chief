@@ -1,6 +1,6 @@
 # Chief agent conventions
 
-**For AI assistants.** This is the convention for Chief plugins and for a repo's shared settings file. Read it before creating, editing, or moving a plugin, and before editing `.chief_shared-config.sh`. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, `AGENTS.md`.
+**For AI assistants.** This is the convention for Chief plugins, for a repo's shared settings file, and for Chief's changelog. Read it before creating, editing, or moving a plugin, before editing `.chief_shared-config.sh`, and before any change to Chief itself. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, changelog, `AGENTS.md`.
 
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
@@ -23,8 +23,8 @@ Chief has four tiers. Do not invent another.
 |------|------|----------------|-------------------|----------------|
 | core | `libs/core/plugins/` | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_CORE` | `chief.plugin disable <name>` | `chief.<name>_<verb>` |
 | contrib | `libs/contrib/plugins/` | Off, until listed in `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | `chief.plugin enable contrib.<name>` | `<name>.<verb>` |
-| user | The plugins folder in the user's config (`CHIEF_CFG_PLUGINS_PATH`, plus `CHIEF_CFG_PLUGINS_GIT_PATH` when plugins come from git) | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_USER` | `chief.plugin disable <name>` | `<name>.<verb>` |
-| dev | `libs/dev/plugins/` | Only when Chief's own checkout is on `dev` and `CHIEF_CFG_DEV_TOOLS=true` | Not a user setting to grow | `chief.release_<verb>` |
+| user | The plugins folder in the user's config (`CHIEF_CFG_PLUGINS_PATH`, plus `CHIEF_CFG_PLUGINS_GIT_PATH` when plugins come from git), and any package folder or bare plugin file in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_USER` | `chief.plugin disable <name>` | `<name>.<verb>` |
+| dev | `libs/dev/plugins/` | Only when Chief's own checkout is on `dev` and `CHIEF_CFG_DEV_TOOLS=true` | Not a user setting to grow | `chief.release <verb>` |
 
 `tests/plugin-tests.sh` accepts a shipped function or alias whose name starts with `chief.`, `<name>.`, or `__` (internal). Those are the only prefixes.
 
@@ -47,7 +47,7 @@ Rules:
 
 1. The file sources cleanly when its tool is missing. The command prints one error and returns 1. Sourcing the file must not return an error. `tests/plugin-tests.sh` fails a shipped plugin whose source fails.
 2. No output while the file is being sourced. The template's "plugin loaded" line is for a brand-new personal plugin. Remove it before the plugin is shared or shipped. Every new shell would print it.
-3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config-set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
+3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
 4. `<name>.setup` does onboarding in one command and is safe to run twice. It installs what it can and says the one next step when it cannot (for example `xcode-select --install`, then run `<name>.setup` again).
 5. Help uses the color-coded block below. `<name>.help` lists the commands. `<name>.<command> -?` and `--help` print that command's usage.
 6. Helpers are functions named `__<name>_*`. They are not commands.
@@ -125,9 +125,21 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 
 - A setting this file sets is a real assignment, including one inside `if chief.host_is`.
 - A setting it does not set is a commented line (`#CHIEF_CFG_...=`). Each host's own config still applies for that name.
-- Keep that list in parity with the template, in the template's order. When the template adds, renames, drops, or moves a setting, change these lines in the same work. `chief.config-update` writes a host config in that same order.
-- Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
+- Keep that list in parity with the template, in the template's order. When the template adds, renames, drops, or moves a setting, change these lines in the same work. `chief.config update` writes a host config in that same order.
+- Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_EXTRA_PATHS`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
 - Do not copy the list into `.chief_shared-profile.sh`. The profile is start-up code. It points at the settings file.
+
+## Changelog
+
+Every improvement, change, or fix to Chief is logged in the changelog **in the same commit** as the change. No change lands without its entry.
+
+- The changelog for work in progress is `release-notes/vX.Y.Z-dev.md`, the file for the current `VERSION` on `dev`. `chief.release publish` creates it when a dev cycle starts and turns it into `vX.Y.Z.md` at release.
+- Use the [Keep a Changelog](https://keepachangelog.com) sections, in this order: **Added** (new features), **Changed** (changes to existing behavior), **Deprecated** (still works, removed later), **Removed**, **Fixed** (bug fixes), **Security**, then **Upgrade notes** (anything users must do). The dev file starts with all of them; leave a section empty when nothing applies. At release, empty sections and the template's `<!-- ... -->` guidance comments are removed.
+- One entry per change, starting with `- `. Lead with what the user notices, in bold when it helps scanning, then what changed and why. Name commands, settings and files in backticks.
+- Log changes users never run but maintainers rely on (release tooling, tests, CI) too, and say so (for example "(Maintainers.)").
+- A behavior change someone might trip over (a new default, a different exit code, a renamed setting) also gets an **Upgrade notes** entry saying what to do.
+- Docs-only changes go under **Changed**.
+- Exception: a private user plugin is not in Chief's changelog (see rule 11 above).
 
 ## Do / don't
 
@@ -139,3 +151,4 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 - **Don't** document a private plugin in Chief's public docs.
 - **Don't** enable a new contrib plugin by default.
 - **Don't** add a dev plugin unless the task is releasing Chief.
+- **Do** add a changelog entry (Added, Changed, Fixed, ...) in `release-notes/vX.Y.Z-dev.md` in the same commit as every change to Chief.

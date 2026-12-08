@@ -96,7 +96,30 @@ jobs:
     - name: Make test scripts executable
       run: |
         chmod +x tests/*.sh
-    
+
+    # macOS's own /bin/bash is 3.2. Scripts and tools that run `bash -c` there still source Chief,
+    # so loading the library must work and print nothing to stderr (a Bash-4-only line such as
+    # `declare -g` at source time shows up here). Commands that need Bash 4 must refuse cleanly.
+    - name: Load the library under macOS /bin/bash 3.2
+      run: |
+        /bin/bash --version | head -1
+        err="$(mktemp)"; cfg="$(mktemp)"
+        cp templates/chief_config_template.sh "$cfg"; cp "$cfg" "$cfg.orig"
+        rc=0
+        CHIEF_PATH="$PWD" CHIEF_CONFIG="$cfg" /bin/bash -c 'source "$CHIEF_PATH/chief.sh" --lib-only' >/dev/null 2>"$err" || rc=$?
+        if [ "$rc" -ne 0 ] || [ -s "$err" ]; then
+          echo "::error::source chief.sh --lib-only under /bin/bash $(/bin/bash -c 'echo $BASH_VERSION') exited $rc and/or wrote to stderr:"
+          cat "$err"; exit 1
+        fi
+        echo "chief.sh --lib-only: loaded cleanly"
+        rc=0
+        CHIEF_PATH="$PWD" CHIEF_CONFIG="$cfg" /bin/bash -c 'source "$CHIEF_PATH/chief.sh" --lib-only && chief.config update --force --no-backup' </dev/null >/dev/null 2>"$err" || rc=$?
+        if [ "$rc" -eq 0 ] || ! cmp -s "$cfg" "$cfg.orig"; then
+          echo "::error::chief.config update under /bin/bash 3.2 should refuse and leave the config unchanged (exit $rc):"
+          cat "$err"; diff "$cfg.orig" "$cfg" | head -20; exit 1
+        fi
+        echo "chief.config update: refused under Bash 3.2, config unchanged"
+
     # Run core tests only on cross-platform to save time.
     # bump-tests is included because it exercises BSD sed, which differs from GNU sed.
     - name: Run syntax, source, and bump tests (cross-platform)

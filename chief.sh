@@ -43,8 +43,9 @@ fi
 # Check for prerequisite environment variable
 if [[ -z ${CHIEF_PATH} ]] || [[ -z ${CHIEF_CONFIG} ]]; then
   echo 'Error: $CHIEF_PATH and/or $CHIEF_CONFIG environment var must be set before using Chief.'
-  
-  exit 1
+  # Sourced: "exit" would close your shell, so return (stop loading Chief). Run as a script
+  # (return is not allowed there): exit.
+  return 1 2>/dev/null || exit 1
 fi
 
 # Load the Chief configuration file and core library.
@@ -52,7 +53,17 @@ CHIEF_GIT_TOOLS="${CHIEF_PATH}/libs/extras/git"
 CHIEF_LIBRARY="${CHIEF_PATH}/libs/core/chief_library.sh"
 # Clear optional config keys before sourcing so commented/removed lines take effect (no stale env).
 unset CHIEF_CFG_ALIAS
-source ${CHIEF_CONFIG}
+# No config file yet (a new user on a host with a shared Chief install, say): in an
+# interactive shell, create it from the template (mode 600); otherwise use the defaults.
+if [[ ! -f ${CHIEF_CONFIG} ]]; then
+  if [[ $- == *i* ]] && [[ -f ${CHIEF_PATH}/templates/chief_config_template.sh ]] \
+    && (umask 077; cp "${CHIEF_PATH}/templates/chief_config_template.sh" "${CHIEF_CONFIG}") 2>/dev/null; then
+    echo "Chief: created ${CHIEF_CONFIG} from the template. Edit it with chief.config."
+  elif [[ $- == *i* ]]; then
+    echo "Chief: no config file at ${CHIEF_CONFIG}; using the defaults."
+  fi
+fi
+[[ -f ${CHIEF_CONFIG} ]] && source "${CHIEF_CONFIG}"
 source ${CHIEF_LIBRARY}
 
 ########################################################################
@@ -92,7 +103,7 @@ fi
 
 # Load banner and hints. __chief_starting tells banner indicators this is start-up (e.g. the
 # secrets indicator says "found", since ~/.bash_profile only loads secrets after this).
-if ${CHIEF_CFG_BANNER}; then
+if __chief_true "${CHIEF_CFG_BANNER}"; then
   __chief_starting=1
   __chief.banner
   unset __chief_starting
@@ -102,18 +113,21 @@ fi
 # SSH keys and both update checks run after the banner, so the spinners read as Chief.
 # Quiet when that checkout is already current.
 if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+  # Start the agent (Linux) in this shell first: the spinner runs the loader in a subshell.
+  __chief_ssh_ensure_agent >/dev/null
   __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out
   [[ -n "${tmp_out}" ]] && echo -e "${tmp_out}"
+  unset tmp_out
 fi
-if ${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}; then
+if __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES:-false}"; then
   __chief_plugins_startup_check
 fi
-if ${CHIEF_CFG_CHECK_UPDATES:-false}; then
+if __chief_true "${CHIEF_CFG_CHECK_UPDATES:-false}"; then
   chief.update --startup
 fi
 
 # Apply colored LS
-if ${CHIEF_CFG_COLORED_LS}; then
+if __chief_true "${CHIEF_CFG_COLORED_LS}"; then
   __chief_print "Applying ls colors..."
   if [[ ${PLATFORM} == "MacOS" ]]; then
     export CLICOLOR=1
@@ -129,31 +143,31 @@ else
 fi
 
 # Apply prompt configuration
-if ${CHIEF_CFG_PROMPT}; then
+if __chief_true "${CHIEF_CFG_PROMPT}"; then
   # Apply either a short (current dir) prompt or full (full path) one
-  if ${CHIEF_CFG_SHORT_PATH}; then
-    prompt_tag='\W'
+  if __chief_true "${CHIEF_CFG_SHORT_PATH}"; then
+    __CHIEF_PROMPT_TAG='\W'
   else
-    prompt_tag='\w'
+    __CHIEF_PROMPT_TAG='\w'
   fi
 
   __chief_print "Applying default prompt..."
   
   # If CHIEF_HOST is set, use it in the prompt
   if [[ -n ${CHIEF_HOST} ]]; then
-    host="${CHIEF_HOST}"
+    __CHIEF_PS1_HOST="${CHIEF_HOST}"
   else
-    host=$(hostname -s)  # Short hostname
+    __CHIEF_PS1_HOST=$(hostname -s)  # Short hostname
   fi
 
-  export PS1="\u@${host}:${prompt_tag}$ "
+  export PS1="\u@${__CHIEF_PS1_HOST}:${__CHIEF_PROMPT_TAG}$ "
 
-  if ${CHIEF_CFG_COLORED_PROMPT}; then
-    export PS1="${CHIEF_COLOR_CYAN}\u${CHIEF_NO_COLOR}@${CHIEF_COLOR_GREEN}${host}${NC}:${CHIEF_COLOR_YELLOW}${prompt_tag}${CHIEF_NO_COLOR}\$ "
+  if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
+    export PS1="${CHIEF_COLOR_CYAN}\u${CHIEF_NO_COLOR}@${CHIEF_COLOR_GREEN}${__CHIEF_PS1_HOST}${NC}:${CHIEF_COLOR_YELLOW}${__CHIEF_PROMPT_TAG}${CHIEF_NO_COLOR}\$ "
   fi
 
   # Apply Git Tools (completion/prompt)
-  if ${CHIEF_CFG_GIT_PROMPT}; then
+  if __chief_true "${CHIEF_CFG_GIT_PROMPT}"; then
     __chief_print "Applying git prompt/completion..."
 
     # Variables and their respective output: https://blog.backslasher.net/git-prompt-variables.html
@@ -166,15 +180,35 @@ if ${CHIEF_CFG_PROMPT}; then
     source ${CHIEF_GIT_TOOLS}/git-prompt.sh
     source ${CHIEF_GIT_TOOLS}/git-completion.bash
 
-    if ${CHIEF_CFG_COLORED_PROMPT}; then
+    if __chief_true "${CHIEF_CFG_COLORED_PROMPT}"; then
       export GIT_PS1_SHOWCOLORHINTS=true
       __chief_print "Applying colored git prompt..."
     else
       __chief_print "Applying default non-colored git prompt..."
     fi
-    PROMPT_COMMAND='__chief_build_git_prompt'
+  fi
+
+  # Build the prompt before each one (every style, with or without the git prompt). Added to
+  # PROMPT_COMMAND instead of replacing it (direnv, iTerm2, history sync, ... use it too), and
+  # only once, so chief.reload doesn't add it again.
+  if [[ "${PROMPT_COMMAND}" != *__chief_build_git_prompt* ]]; then
+    PROMPT_COMMAND="__chief_build_git_prompt${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
+  fi
+  # A style this Bash can't draw, or a name Chief doesn't know: say so once, use legacy.
+  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
+    legacy) ;;
+    blocks|classic|lean)
+      __chief_prompt_styles_ok || echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2 ;;
+    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); using the legacy prompt." >&2 ;;
+  esac
+  # When each command starts, for the right side's timer: PS0 (Bash 4.4+) is expanded just
+  # before a command runs; this part of it prints nothing and records SECONDS.
+  if __chief_prompt_styles_ok && [[ "${PS0:-}" != *__CHIEF_CMD_T0* ]]; then
+    PS0="${PS0:-}"'${__CHIEF_PS0[__CHIEF_CMD_T0=SECONDS,0]}'
   fi
 fi
+
+unset __CHIEF_PS1_HOST
 
 # Last: run what the shared/personal profile queued with chief.on_startup (once per shell).
 __chief_run_on_startup

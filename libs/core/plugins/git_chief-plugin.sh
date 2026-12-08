@@ -33,19 +33,19 @@ function chief.git_init() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Initially commit the current directory to a repository. Initializes a new Git repo,
 adds the remote, creates an initial commit on main, and pushes (with rebase to sync
-with existing remote content if present).
+with existing remote content if present). Refuses a directory that is already inside
+a Git repository (including a worktree or submodule), and stops at the first step that fails.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   repo_url     Git repository URL to use as origin (e.g. https://... or git@...)
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
-1. git init (initialize repository)
+1. git init (initialize repository, on branch main)
 2. git remote add origin <repo_url> (add remote origin)
 3. git add . (stage all files)
 4. git commit -m \"Initial commit\" (create initial commit)
-5. git branch -M main (rename branch to main)
-6. git pull origin main --rebase (pull and rebase on origin main)
-7. git push -u origin main (push and set upstream)
+5. git pull origin main --rebase (only when origin already has a main branch)
+6. git push -u origin main (push and set upstream)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME https://github.com/user/repo.git
@@ -63,23 +63,60 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  if [[ -d .git ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Current directory is already a Git repository"
+  # -d .git misses a worktree or submodule (.git is a file there) and any subdirectory of a repo,
+  # where git init would create a nested repository.
+  if git rev-parse --git-dir >/dev/null 2>&1; then
+    local top
+    top="$(git rev-parse --show-toplevel 2>/dev/null)"
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Current directory is already inside a Git repository${top:+: $top}"
     return 1
   fi
 
   local repo_url="$1"
+  local stop_msg="${CHIEF_COLOR_YELLOW}The new repository in $PWD was left as it is; finish by hand, or remove its .git directory and run $FUNCNAME again.${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_BLUE}Initializing repository and linking to origin...${CHIEF_NO_COLOR}"
-  git init
-  git remote add origin "$repo_url"
+  if ! git init; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git init failed."
+    return 1
+  fi
+  # Name the branch before the first commit (works on any Git version, unlike init -b).
+  if ! git symbolic-ref HEAD refs/heads/main || ! git remote add origin "$repo_url"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not set up branch main and remote origin."
+    echo -e "$stop_msg"
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_BLUE}Staging all files...${CHIEF_NO_COLOR}"
-  git add .
+  if ! git add .; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git add failed."
+    echo -e "$stop_msg"
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_BLUE}Creating initial commit...${CHIEF_NO_COLOR}"
-  git commit -m "Initial commit"
-  git branch -M main
-  echo -e "${CHIEF_COLOR_BLUE}Pulling origin main (rebase) and pushing...${CHIEF_NO_COLOR}"
-  git pull origin main --rebase 2>/dev/null || true
-  git push -u origin main
+  if ! git commit -m "Initial commit"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git commit failed (nothing to commit, no user.name/user.email, or a hook refused it)."
+    echo -e "$stop_msg"
+    return 1
+  fi
+
+  local rc=0
+  git ls-remote --exit-code --heads origin main >/dev/null 2>&1 || rc=$?
+  if (( rc == 0 )); then
+    echo -e "${CHIEF_COLOR_BLUE}Pulling origin main (rebase)...${CHIEF_NO_COLOR}"
+    if ! git pull origin main --rebase; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git pull --rebase from origin main failed; nothing was pushed."
+      echo -e "${CHIEF_COLOR_BLUE}Resolve it (git status), or undo it:${CHIEF_NO_COLOR} git rebase --abort"
+      return 1
+    fi
+  elif (( rc != 2 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not reach origin ($repo_url); nothing was pushed."
+    echo -e "${CHIEF_COLOR_BLUE}When it is reachable, push with:${CHIEF_NO_COLOR} git push -u origin main"
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_BLUE}Pushing...${CHIEF_NO_COLOR}"
+  if ! git push -u origin main; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git push failed. The commit exists locally; fix remote access and run ${CHIEF_COLOR_CYAN}git push -u origin main${CHIEF_NO_COLOR}."
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Repository initialized and pushed to origin${CHIEF_NO_COLOR}"
 }
 
@@ -113,7 +150,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
 
   echo -e "${CHIEF_COLOR_BLUE}Cloning repository with submodules...${CHIEF_NO_COLOR}"
-  git clone --recurse-submodules --remote-submodules "$1"
+  if ! git clone --recurse-submodules --remote-submodules "$1"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git clone failed (see the message above)."
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Repository cloned${CHIEF_NO_COLOR}"
 }
 
 function chief.git_update() {
@@ -128,9 +169,10 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
 1. git config --get remote.origin.url (show current remote URL)
-2. git pull (pull changes into current branch)
+2. git pull (pull changes into current branch; stops here if it fails, so nothing is pushed)
 3. (Unless -p) git push (push local commits to remote)
 4. (Unless -p) git fetch origin --tags --force; git pull --prune --tags (fetch and update tags)
+Stops at the first step that fails and returns 1.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME        # Full update (pull + push + tags)
@@ -141,14 +183,38 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     echo -e "${USAGE}"
     return
   fi
+  if [[ -n "$1" && "$1" != "-p" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
+    echo -e "${USAGE}"
+    return 1
+  fi
 
   git config --get remote.origin.url
-  git pull
-  if [[ $1 != "-p" ]]; then
-    git push
-    git fetch origin --tags --force # Get any new tags from origin
-    git pull --prune --tags  # Get any renamed tags
+  if ! git pull; then
+    # Same check as chief.git_commit: a pull stopped by conflicts leaves a merge or rebase in progress.
+    local git_dir
+    git_dir="$(git rev-parse --git-dir 2>/dev/null)"
+    if [[ -n "$(git ls-files -u 2>/dev/null)" ]] || git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+      || [[ -n "$git_dir" && ( -d "$git_dir/rebase-merge" || -d "$git_dir/rebase-apply" ) ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git pull stopped on conflicts; nothing was pushed."
+      echo -e "${CHIEF_COLOR_BLUE}Resolve them (git status), or undo the pull:${CHIEF_NO_COLOR} git merge --abort (or git rebase --abort)"
+    else
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git pull failed; nothing was pushed."
+    fi
+    return 1
   fi
+  if [[ $1 != "-p" ]]; then
+    if ! git push; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git push failed; tags were not updated."
+      return 1
+    fi
+    # Get any new tags from origin, then any renamed tags
+    if ! git fetch origin --tags --force || ! git pull --prune --tags; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Updating tags failed; the pull and push worked."
+      return 1
+    fi
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Repository updated${CHIEF_NO_COLOR}"
 }
 
 # Internal: format a byte count as a human-readable string.
@@ -182,23 +248,25 @@ function __chief_git_check_large_files() {
   fi
   local threshold_bytes=$(( threshold_mb * 1024 * 1024 ))
 
-  # Only inspect newly added or modified staged files (ignore deletions/renames).
-  local staged
-  staged=$(git diff --cached --name-only --diff-filter=AM 2>/dev/null)
-  [[ -z "$staged" ]] && return 0
+  # git diff prints paths relative to the repository root, not the current directory, so test
+  # them under the root (from a subdirectory they would otherwise all be missed).
+  local top
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [[ -z "$top" ]] && return 0
 
+  # Only inspect newly added or modified staged files (ignore deletions/renames).
   local large_paths=() large_sizes=()
   local file size
-  while IFS= read -r file; do
+  while IFS= read -r -d '' file; do
     [[ -z "$file" ]] && continue
-    [[ ! -f "$file" ]] && continue
-    size=$(__chief_git_file_size "$file")
+    [[ ! -f "$top/$file" ]] && continue
+    size=$(__chief_git_file_size "$top/$file")
     [[ -z "$size" ]] && continue
     if (( size > threshold_bytes )); then
       large_paths+=("$file")
       large_sizes+=("$size")
     fi
-  done <<< "$staged"
+  done < <(git diff --cached --name-only -z --diff-filter=AM 2>/dev/null)
 
   (( ${#large_paths[@]} == 0 )) && return 0
 
@@ -234,7 +302,7 @@ function __chief_git_check_large_files() {
         return 0
         ;;
       i|ignore)
-        __chief_git_ignore_large_files "${large_paths[@]}" || return 1
+        __chief_git_ignore_large_files "$top" "${large_paths[@]}" || return 1
         return 0
         ;;
       a|abort|"")
@@ -248,11 +316,15 @@ function __chief_git_check_large_files() {
   done
 }
 
-# Internal: unstage the given files and append them to .gitignore. If a file was
-# previously tracked (present in HEAD), `git rm --cached` removes it from the
-# index so the ignore takes effect on future commits.
+# Internal: unstage the given files and append them to the repository's top-level
+# .gitignore. Usage: __chief_git_ignore_large_files <repo_root> <path>...; paths are
+# relative to <repo_root>, as git diff prints them. If a file was previously tracked
+# (present in HEAD), `git rm --cached` removes it from the index so the ignore takes
+# effect on future commits.
 function __chief_git_ignore_large_files() {
-  local gitignore=".gitignore"
+  local top="$1"
+  shift
+  local gitignore="$top/.gitignore"
   [[ ! -f "$gitignore" ]] && : > "$gitignore"
   # Ensure the file ends with a newline before appending.
   if [[ -s "$gitignore" ]]; then
@@ -269,24 +341,25 @@ function __chief_git_ignore_large_files() {
     # otherwise a simple unstage is enough.
     if git cat-file -e "HEAD:$file" 2>/dev/null; then
       echo -e "${CHIEF_COLOR_YELLOW}Untracking previously tracked file:${CHIEF_NO_COLOR} $file"
-      git rm --cached --quiet -- "$file" &>/dev/null || {
+      git -C "$top" rm --cached --quiet -- "$file" &>/dev/null || {
         echo -e "${CHIEF_COLOR_RED}Failed to untrack:${CHIEF_NO_COLOR} $file"
         return 1
       }
     else
-      git restore --staged -- "$file" &>/dev/null \
-        || git reset --quiet HEAD -- "$file" &>/dev/null \
+      git -C "$top" restore --staged -- "$file" &>/dev/null \
+        || git -C "$top" reset --quiet HEAD -- "$file" &>/dev/null \
         || {
           echo -e "${CHIEF_COLOR_RED}Failed to unstage:${CHIEF_NO_COLOR} $file"
           return 1
         }
     fi
-    printf '%s\n' "$file" >> "$gitignore"
+    # Leading / anchors the entry to this exact path (a bare name would match in every directory).
+    printf '/%s\n' "$file" >> "$gitignore"
     echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR} Ignored: $file"
   done
 
-  git add -- "$gitignore"
-  echo -e "${CHIEF_COLOR_GREEN}.gitignore updated and staged.${CHIEF_NO_COLOR}"
+  git -C "$top" add -- .gitignore
+  echo -e "${CHIEF_COLOR_GREEN}.gitignore updated and staged:${CHIEF_NO_COLOR} $gitignore"
   return 0
 }
 
@@ -310,14 +383,14 @@ ${CHIEF_COLOR_BLUE}Environment:${CHIEF_NO_COLOR}
   CHIEF_CFG_GIT_COMMIT_WARN_MB   Threshold in MB for large-file warning (default: 50)
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
-1. git pull (best-effort; on failure, skip and continue with commit/push)
+1. git pull (best-effort; stops if the pull leaves conflicts, otherwise continues with commit/push)
 2. git add . (stage all modified files)
 3. Large-file safety check (unless -f/--force)
 4. git commit -a -m \"<message>\" (skipped if there is nothing to commit after pull)
 5. git push (push to remote repository)
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
-- Tries to pull before committing; if pull fails (conflicts, unmerged files, etc.), continues anyway
+- Tries to pull before committing; stops if the pull leaves conflicts, continues past other pull failures
 - Shows current remote URL for verification
 - Uses timestamped default message if none provided
 - Warns on large files (> ${CHIEF_CFG_GIT_COMMIT_WARN_MB:-50} MB) with interactive
@@ -360,7 +433,18 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
   echo -e "${CHIEF_COLOR_BLUE}Pulling latest changes...${CHIEF_NO_COLOR}"
   if ! git pull; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} git pull failed (e.g. merge conflicts or unmerged files). Skipping pull; continuing with commit and push."
+    # A pull stopped by a conflict leaves the repo mid-merge or mid-rebase with conflict markers in
+    # the files; committing now would publish them. Any other failure (offline, no upstream) is
+    # safe to continue past: the push below will fail if the remote has moved on.
+    local git_dir
+    git_dir="$(git rev-parse --git-dir 2>/dev/null)"
+    if [[ -n "$(git ls-files -u 2>/dev/null)" ]] || git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 \
+      || [[ -d "$git_dir/rebase-merge" || -d "$git_dir/rebase-apply" ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git pull stopped on conflicts; nothing was committed or pushed."
+      echo -e "${CHIEF_COLOR_BLUE}Resolve them (git status), or undo the pull:${CHIEF_NO_COLOR} git merge --abort (or git rebase --abort)"
+      return 1
+    fi
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} git pull failed. Continuing with commit and push."
   fi
   echo -e "${CHIEF_COLOR_BLUE}Staging all changes...${CHIEF_NO_COLOR}"
   git add .
@@ -501,12 +585,14 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   new_name  New name for the branch
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
-1. git branch -m <old> <new> (rename branch locally)
-2. git push origin :<old> <new>; git push origin -u <new> (delete old branch from remote and push new branch)
+1. git branch -m <old> <new> (rename branch locally; stops here if that fails)
+2. git push -u origin <new> (push the new name and track it)
+3. git push origin --delete <old> (only after the new name is on origin, and only if <old> is there)
 
 ${CHIEF_COLOR_MAGENTA}Branch Detection:${CHIEF_NO_COLOR}
 - Automatically detects if you're on the branch being renamed
 - Handles both current and non-current branch renaming
+- Never deletes the old remote branch unless the rename and the push of the new name worked
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME feature-old feature/new-auth     # Rename to follow conventions
@@ -521,18 +607,31 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   local current_branch=$(git branch --show-current)
   echo -e "${CHIEF_COLOR_BLUE}Renaming branch:${CHIEF_NO_COLOR} $1 → $2"
-  
+
   if [[ "$current_branch" == "$1" ]]; then
     echo -e "${CHIEF_COLOR_BLUE}Renaming current branch...${CHIEF_NO_COLOR}"
-    git branch -m "$2"
   else
     echo -e "${CHIEF_COLOR_BLUE}Renaming non-current branch...${CHIEF_NO_COLOR}"
-    git branch -m "$1" "$2"
   fi
-  
-  echo -e "${CHIEF_COLOR_BLUE}Updating remote repository...${CHIEF_NO_COLOR}"
-  git push origin ":$1" "$2"
-  git push origin -u "$2"
+  if ! git branch -m "$1" "$2"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Local rename failed; nothing was changed on the remote."
+    return 1
+  fi
+
+  echo -e "${CHIEF_COLOR_BLUE}Pushing new branch to remote...${CHIEF_NO_COLOR}"
+  if ! git push -u origin "$2"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Pushing $2 failed. The branch is renamed locally; origin still has $1 (if it had it)."
+    echo -e "${CHIEF_COLOR_BLUE}Finish by hand:${CHIEF_NO_COLOR} git push -u origin $2 && git push origin --delete $1"
+    return 1
+  fi
+  if git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_BLUE}Deleting old branch from remote...${CHIEF_NO_COLOR}"
+    if ! git push origin --delete "$1"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $2 is on origin, but deleting the old $1 there failed."
+      echo -e "${CHIEF_COLOR_BLUE}Retry with:${CHIEF_NO_COLOR} git push origin --delete $1"
+      return 1
+    fi
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Branch renamed successfully${CHIEF_NO_COLOR}"
 }
 
@@ -550,8 +649,8 @@ This operation permanently removes the tag from both local and remote repositori
 Use with caution, especially for published releases.
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
-1. git tag -d <tag_name> (delete tag from local repository)
-2. git push origin :refs/tags/<tag_name> (delete tag from remote repository)
+1. git tag -d <tag_name> (delete tag from local repository; stops here if that fails)
+2. git push origin :refs/tags/<tag_name> (only after the local delete worked, and only if origin has the tag)
 
 ${CHIEF_COLOR_MAGENTA}Common Use Cases:${CHIEF_NO_COLOR}
 - Remove incorrectly created tags
@@ -569,16 +668,33 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return
   fi
 
+  if ! git rev-parse -q --verify "refs/tags/$1" >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No local tag named: $1; nothing was deleted."
+    echo -e "${CHIEF_COLOR_BLUE}To delete it on origin only:${CHIEF_NO_COLOR} git push origin :refs/tags/$1"
+    return 1
+  fi
+
   echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} This will permanently delete tag: $1"
   echo -e "${CHIEF_COLOR_BLUE}Deleting local tag...${CHIEF_NO_COLOR}"
-  git tag -d "$1"
-  echo -e "${CHIEF_COLOR_BLUE}Deleting remote tag...${CHIEF_NO_COLOR}"
-  git push origin ":refs/tags/$1"
+  if ! git tag -d "$1"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Local delete failed; the remote tag was left alone."
+    return 1
+  fi
+  if git ls-remote --exit-code --tags origin "refs/tags/$1" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_BLUE}Deleting remote tag...${CHIEF_NO_COLOR}"
+    if ! git push origin ":refs/tags/$1"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Remote delete failed; the local tag is already deleted."
+      echo -e "${CHIEF_COLOR_BLUE}Retry with:${CHIEF_NO_COLOR} git push origin :refs/tags/$1"
+      return 1
+    fi
+  else
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No tag $1 on origin; deleted locally only."
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Tag deleted successfully${CHIEF_NO_COLOR}"
 }
 
 function chief.git_amend() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [commit_message]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options] [commit_message]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Amend the last commit with staged changes and/or update the commit message.
@@ -587,15 +703,19 @@ Handles both local-only commits and commits that have been pushed to remote.
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   commit_message  Optional new commit message (if omitted, keeps current message)
 
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -y, --yes       Force-push without asking when the original commit was already pushed
+  -?, --help      Show this help
+
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
 1. git add . (stage any new changes)
-2. git commit --amend [-m \"<message>\"] (amend last commit with staged changes and/or new message)
-3. git push or git push --force-with-lease (push to remote; force-with-lease if commit was already pushed)
+2. git commit --amend [-m \"<message>\"] (amend last commit; stops here if that fails)
+3. git push, or git push --force-with-lease after asking (if the original commit was already pushed)
 
 ${CHIEF_COLOR_MAGENTA}Smart Push Logic:${CHIEF_NO_COLOR}
 - If commit was never pushed: performs regular push
-- If commit was already pushed: uses --force-with-lease for safety
-- Automatically detects push status to prevent errors
+- If commit was already pushed: asks, then uses --force-with-lease against the commit you amended
+- A regular push that is rejected is never turned into a force push
 
 ${CHIEF_COLOR_BLUE}Common Use Cases:${CHIEF_NO_COLOR}
 - Add forgotten files to last commit
@@ -607,33 +727,76 @@ ${CHIEF_COLOR_BLUE}Common Use Cases:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME                           # Amend with staged changes, keep message
   $FUNCNAME \"PROJ-123: Fix login bug\"  # Amend with new message
-  $FUNCNAME \"Add missing Jira ID\"       # Fix message for pre-commit hooks
+  $FUNCNAME -y \"Add missing Jira ID\"    # Amend a pushed commit, force-push without asking
 
 ${CHIEF_COLOR_RED}Safety Notes:${CHIEF_NO_COLOR}
 - Only amends the most recent commit
-- Uses --force-with-lease to prevent overwriting others' work
+- Rewriting a pushed commit asks first; the lease refuses if anyone pushed on top of it
 - Automatically stages changes before amending
 "
 
-  if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
-    return
-  fi
+  local yes=false message=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -\?|--help)
+        echo -e "${USAGE}"
+        return
+        ;;
+      -y|--yes)
+        yes=true
+        shift
+        ;;
+      --)
+        shift
+        message="${1:-$message}"
+        break
+        ;;
+      *)
+        message="$1"
+        shift
+        ;;
+    esac
+  done
 
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
-  
+
+  local current_branch orig_commit
+  current_branch=$(git branch --show-current)
+  if [[ -z "$current_branch" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not on a branch (detached HEAD); nothing to amend and push."
+    return 1
+  fi
+  if ! orig_commit=$(git rev-parse -q --verify HEAD); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No commit to amend yet."
+    return 1
+  fi
+
+  # Where this branch pushes: its upstream, else origin/<branch> (as before).
+  local remote merge_ref upstream_ref=""
+  remote=$(git config --get "branch.${current_branch}.remote")
+  merge_ref=$(git config --get "branch.${current_branch}.merge")
+  if [[ -n "$remote" && -n "$merge_ref" && "$remote" != "." ]]; then
+    upstream_ref="refs/remotes/${remote}/${merge_ref#refs/heads/}"
+  else
+    remote=origin
+    merge_ref="refs/heads/${current_branch}"
+    upstream_ref="refs/remotes/origin/${current_branch}"
+  fi
+  git rev-parse -q --verify "$upstream_ref" >/dev/null || upstream_ref=""
+
   # Stage any new changes
   echo -e "${CHIEF_COLOR_BLUE}Staging changes...${CHIEF_NO_COLOR}"
   git add .
-  
+
   # Check if there are any staged changes or if we're just changing the message
   local has_staged_changes
   has_staged_changes=$(git diff --cached --name-only | wc -l)
-  
+
   # Amend the commit
-  if [[ -n "$1" ]]; then
-    echo -e "${CHIEF_COLOR_BLUE}Amending commit with new message:${CHIEF_NO_COLOR} $1"
-    git commit --amend -m "$1"
+  local amend_ok=true
+  if [[ -n "$message" ]]; then
+    echo -e "${CHIEF_COLOR_BLUE}Amending commit with new message:${CHIEF_NO_COLOR} $message"
+    git commit --amend -m "$message" || amend_ok=false
   else
     if [[ $has_staged_changes -gt 0 ]]; then
       echo -e "${CHIEF_COLOR_BLUE}Amending commit with staged changes (keeping message)...${CHIEF_NO_COLOR}"
@@ -641,33 +804,35 @@ ${CHIEF_COLOR_RED}Safety Notes:${CHIEF_NO_COLOR}
       echo -e "${CHIEF_COLOR_YELLOW}No staged changes found. Use with a message to update commit message only.${CHIEF_NO_COLOR}"
       return 1
     fi
-    git commit --amend --no-edit
+    git commit --amend --no-edit || amend_ok=false
   fi
-  
-  # Check if the commit has been pushed to remote
-  local current_branch
-  local local_commit
-  local remote_commit
-  current_branch=$(git branch --show-current)
-  local_commit=$(git rev-parse HEAD)
-  remote_commit=$(git rev-parse "origin/${current_branch}" 2>/dev/null)
-  
-  if [[ -n "$remote_commit" ]] && git merge-base --is-ancestor "$local_commit" "origin/${current_branch}" 2>/dev/null; then
-    # Commit was already pushed, use force-with-lease
-    echo -e "${CHIEF_COLOR_BLUE}Commit was previously pushed, using force-with-lease...${CHIEF_NO_COLOR}"
-    if ! git push --force-with-lease; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git push --force-with-lease failed."
+  if ! $amend_ok; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git commit --amend failed (a hook rejected it, or another git error); nothing was pushed."
+    return 1
+  fi
+
+  # Was the commit we just replaced already on the remote? Test the original commit, not the
+  # new one: the amended commit is never an ancestor of the remote branch.
+  if [[ -n "$upstream_ref" ]] && git merge-base --is-ancestor "$orig_commit" "$upstream_ref" 2>/dev/null; then
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} The commit you amended is already on ${upstream_ref#refs/remotes/}; publishing the amend rewrites that branch's history."
+    if ! $yes && ! chief.etc_ask-yes-or-no "Force-push (--force-with-lease) the amended commit?"; then
+      echo -e "${CHIEF_COLOR_YELLOW}Amended locally only; nothing was pushed.${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_BLUE}Push later with:${CHIEF_NO_COLOR} git push --force-with-lease=${merge_ref}:${orig_commit} ${remote} HEAD:${merge_ref}"
+      return 1
+    fi
+    # Lease against the commit we amended, not the tracking ref (which a fetch may have moved),
+    # so the push refuses if anyone pushed on top of it.
+    echo -e "${CHIEF_COLOR_BLUE}Force-pushing with lease...${CHIEF_NO_COLOR}"
+    if ! git push --force-with-lease="${merge_ref}:${orig_commit}" "$remote" "HEAD:${merge_ref}"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git push --force-with-lease failed (the remote branch changed since the commit you amended?). The amend exists locally."
       return 1
     fi
   else
     # This is a new commit or remote doesn't exist, use regular push
     echo -e "${CHIEF_COLOR_BLUE}Pushing amended commit...${CHIEF_NO_COLOR}"
-    if ! git push 2>/dev/null; then
-      echo -e "${CHIEF_COLOR_YELLOW}Regular push failed, trying force-with-lease...${CHIEF_NO_COLOR}"
-      if ! git push --force-with-lease; then
-        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git push failed."
-        return 1
-      fi
+    if ! git push; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git push failed. The amend exists locally; it was not force-pushed."
+      return 1
     fi
   fi
 
@@ -692,7 +857,8 @@ ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
 2. git push origin --delete <branch_name> (delete branch from remote repository)
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
-- Git will prevent deletion of unmerged branches (use -D to force)
+- Refuses a branch that isn't merged into the current branch (nothing is deleted)
+- Deletes on the remote only after the local delete worked
 - Cannot delete currently checked out branch
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -713,11 +879,65 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
 
+  if ! git rev-parse -q --verify "refs/heads/$1" >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No local branch named: $1"
+    return 1
+  fi
+  # git branch -d also accepts a branch that is only merged into its own upstream, which this
+  # command deletes next, so check against the current branch here.
+  if ! git merge-base --is-ancestor "refs/heads/$1" HEAD; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $1 is not merged into ${current_branch:-HEAD}; nothing was deleted."
+    echo -e "${CHIEF_COLOR_BLUE}Merge it first, or delete it by hand:${CHIEF_NO_COLOR} git branch -D $1 && git push origin --delete $1"
+    return 1
+  fi
+
   echo -e "${CHIEF_COLOR_BLUE}Deleting local branch:${CHIEF_NO_COLOR} $1"
-  git branch -d "$1"
-  echo -e "${CHIEF_COLOR_BLUE}Deleting remote branch...${CHIEF_NO_COLOR}"
-  git push origin --delete "$1"
+  if ! git branch -d "$1"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Local delete failed; the remote branch was left alone."
+    return 1
+  fi
+  if git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_BLUE}Deleting remote branch...${CHIEF_NO_COLOR}"
+    if ! git push origin --delete "$1"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Remote delete failed; the local branch is already deleted."
+      return 1
+    fi
+  else
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No branch $1 on origin; deleted locally only."
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Branch deleted successfully${CHIEF_NO_COLOR}"
+}
+
+# Internal: set a global credential helper key without silently replacing someone else's.
+# Usage: __chief_git_set_global_helper <key> <value> <replace_ok_regex> <yes>
+# Same value: nothing to do. Another value matching <replace_ok_regex> (ours): replaced.
+# Any other value: asks first, unless <yes> is true. Returns 1 when nothing was set.
+function __chief_git_set_global_helper() {
+  local key="$1" value="$2" replace_ok="$3" yes="$4"
+  local existing count
+  existing="$(git config --global --get-all "$key" 2>/dev/null)"
+  count=$(printf '%s' "$existing" | grep -c '' || true)
+  if (( count > 1 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ~/.gitconfig has $count values for $key; nothing was changed."
+    echo -e "${CHIEF_COLOR_BLUE}See them with:${CHIEF_NO_COLOR} git config --global --get-all $key"
+    return 1
+  fi
+  if [[ "$existing" == "$value" ]]; then
+    echo -e "${CHIEF_COLOR_GREEN}Already configured:${CHIEF_NO_COLOR} $key"
+    return 0
+  fi
+  if [[ -n "$existing" ]] && ! [[ "$existing" =~ $replace_ok ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} $key is already set to: $existing"
+    if [[ "$yes" != true ]] && ! chief.etc_ask-yes-or-no "Replace it?"; then
+      echo -e "${CHIEF_COLOR_YELLOW}Left unchanged.${CHIEF_NO_COLOR}"
+      return 1
+    fi
+  fi
+  if ! git config --global "$key" "$value"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git config --global $key failed."
+    return 1
+  fi
+  return 0
 }
 
 function chief.git_cred-cache() {
@@ -726,17 +946,20 @@ function chief.git_cred-cache() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Configure Git credential handling to avoid repeated password prompts.
 Supports both cache-based and environment variable authentication.
+An existing global helper that isn't Chief's own is only replaced after you say yes.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  --env, -e     Use environment variables (GIT_USER, GIT_PASSWORD)
-  -?, --help      Show this help
+  --env, -e        Use environment variables (GIT_USER, GIT_PASSWORD), for one host only
+  --host <host>    Host the --env credentials are for (default: the host of origin's https URL)
+  -y, --yes        Replace an existing global helper without asking
+  -?, --help       Show this help
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   seconds       Cache timeout in seconds (cache mode only, default: 86400 = 1 day)
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
 1. git config --global credential.helper \"cache --timeout=<seconds>\" (cache mode: set credential cache with optional timeout)
-2. git config --global credential.helper '!f() { echo username=\$GIT_USER; echo password=\$GIT_PASSWORD; }; f' (environment mode --env: use GIT_USER and GIT_PASSWORD)
+2. git config --global credential.https://<host>.helper '<helper>' (environment mode --env: answer with GIT_USER and GIT_PASSWORD, for https://<host> only)
 
 ${CHIEF_COLOR_GREEN}Cache Mode (Default):${CHIEF_NO_COLOR}
 - Stores credentials in memory with timeout
@@ -745,26 +968,27 @@ ${CHIEF_COLOR_GREEN}Cache Mode (Default):${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_GREEN}Environment Mode (--env):${CHIEF_NO_COLOR}
 - Reads credentials from GIT_USER and GIT_PASSWORD environment variables
+- Only https://<host> gets them; any other server Git talks to does not
 - No caching or timeouts needed
 - Ideal for CI/CD pipelines and automated environments
 
 ${CHIEF_COLOR_MAGENTA}Common Cache Timeouts:${CHIEF_NO_COLOR}
 - 3600    = 1 hour
-- 14400   = 4 hours  
+- 14400   = 4 hours
 - 28800   = 8 hours
 - 86400   = 1 day (default)
 - 604800  = 1 week
 
 ${CHIEF_COLOR_BLUE}Security Considerations:${CHIEF_NO_COLOR}
 - Cache mode: credentials stored in memory only
-- Environment mode: ensure GIT_USER/GIT_PASSWORD are secure
+- Environment mode: ensure GIT_USER/GIT_PASSWORD are secure; they go to one https host only
 - Use shorter timeouts on shared machines
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                # Cache for 1 day (default)
-  $FUNCNAME 3600           # Cache for 1 hour
-  $FUNCNAME --env          # Use environment variables
-  $FUNCNAME -e             # Use environment variables (short form)
+  $FUNCNAME                          # Cache for 1 day (default)
+  $FUNCNAME 3600                     # Cache for 1 hour
+  $FUNCNAME --env                    # Env credentials for origin's host
+  $FUNCNAME -e --host github.com     # Env credentials for github.com only
 
 ${CHIEF_COLOR_BLUE}Environment Variable Setup:${CHIEF_NO_COLOR}
   export GIT_USER=your_username
@@ -775,12 +999,29 @@ ${CHIEF_COLOR_BLUE}Environment Variable Setup:${CHIEF_NO_COLOR}
   local re='^[0-9]+$'
   local use_env_mode=false
   local timeout_value=""
-  
+  local host="" yes=false
+
   # Parse options
   while [[ $# -gt 0 ]]; do
     case $1 in
       --env|-e)
         use_env_mode=true
+        shift
+        ;;
+      --host)
+        if [[ -z "$2" ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --host needs a host name"
+          return 1
+        fi
+        host="$2"
+        shift 2
+        ;;
+      --host=*)
+        host="${1#--host=}"
+        shift
+        ;;
+      -y|--yes)
+        yes=true
         shift
         ;;
       -\?|--help)
@@ -810,25 +1051,54 @@ ${CHIEF_COLOR_BLUE}Environment Variable Setup:${CHIEF_NO_COLOR}
     if [[ -n "$timeout_value" ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Timeout value ignored in environment mode"
     fi
-    
-    echo -e "${CHIEF_COLOR_BLUE}Configuring environment variable credential helper...${CHIEF_NO_COLOR}"
-    git config --global credential.helper '!f() { echo "username=$GIT_USER"; echo "password=$GIT_PASSWORD"; }; f'
-    echo -e "${CHIEF_COLOR_GREEN}Git credentials configured to use GIT_USER and GIT_PASSWORD environment variables${CHIEF_NO_COLOR}"
+
+    # A global, unscoped helper would hand these credentials to any server that asks (any https
+    # remote, submodule or redirect), so scope it to one host.
+    if [[ -z "$host" ]]; then
+      local origin_url
+      origin_url="$(git config --get remote.origin.url 2>/dev/null)"
+      if [[ "$origin_url" =~ ^https://([^/@]+@)?([^/]+) ]]; then
+        host="${BASH_REMATCH[2]}"
+      else
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No host given, and origin is not an https URL${origin_url:+ ($origin_url)}."
+        echo -e "${CHIEF_COLOR_BLUE}Name the host:${CHIEF_NO_COLOR} $FUNCNAME --env --host github.com"
+        return 1
+      fi
+    fi
+    host="${host#https://}"
+    host="${host%%/*}"
+    if ! [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$ ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not a host name: $host"
+      return 1
+    fi
+
+    local key="credential.https://${host}.helper"
+    local helper='!f() { test "$1" = get || return 0; test -n "$GIT_USER" && echo "username=$GIT_USER"; test -n "$GIT_PASSWORD" && echo "password=$GIT_PASSWORD"; }; f'
+    echo -e "${CHIEF_COLOR_BLUE}Configuring environment variable credential helper for:${CHIEF_NO_COLOR} https://${host}"
+    # Replace without asking only a helper from this command (an earlier version of it included).
+    __chief_git_set_global_helper "$key" "$helper" 'GIT_PASSWORD' "$yes" || return 1
+    echo -e "${CHIEF_COLOR_GREEN}Git will use GIT_USER and GIT_PASSWORD for https://${host} only${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_YELLOW}Ensure the following variables are set:${CHIEF_NO_COLOR}"
     echo -e "  export GIT_USER=your_username"
     echo -e "  export GIT_PASSWORD=your_password"
+
+    # Earlier versions of this command set the helper for every host.
+    if git config --global --get-all credential.helper 2>/dev/null | grep -q 'GIT_PASSWORD'; then
+      echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ~/.gitconfig still has an unscoped credential.helper that sends GIT_USER/GIT_PASSWORD to every host (set by an earlier version of this command)."
+      echo -e "${CHIEF_COLOR_BLUE}Remove it with:${CHIEF_NO_COLOR} git config --global --unset credential.helper GIT_PASSWORD"
+    fi
     return
   fi
 
   # Cache mode (default behavior)
   if [[ -z "$timeout_value" ]]; then
     echo -e "${CHIEF_COLOR_BLUE}Setting default credential cache:${CHIEF_NO_COLOR} 86400 seconds (1 day)"
-    git config --global credential.helper "cache --timeout=86400"
+    __chief_git_set_global_helper credential.helper "cache --timeout=86400" '^cache( |$)' "$yes" || return 1
     echo -e "${CHIEF_COLOR_GREEN}Git credentials will be cached for 1 day${CHIEF_NO_COLOR}"
   elif [[ $timeout_value =~ $re ]]; then
     local hours=$((${timeout_value}/3600))
     echo -e "${CHIEF_COLOR_BLUE}Setting credential cache:${CHIEF_NO_COLOR} $timeout_value seconds (~$hours hours)"
-    git config --global credential.helper "cache --timeout=$timeout_value"
+    __chief_git_set_global_helper credential.helper "cache --timeout=$timeout_value" '^cache( |$)' "$yes" || return 1
     echo -e "${CHIEF_COLOR_GREEN}Git credentials will be cached for $timeout_value seconds${CHIEF_NO_COLOR}"
   else
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Invalid timeout value. Must be a number."
@@ -877,7 +1147,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_BLUE}Current URL:${CHIEF_NO_COLOR}"
   git config --get remote.origin.url
   echo -e "${CHIEF_COLOR_BLUE}Changing to:${CHIEF_NO_COLOR} $1"
-  git remote set-url origin "$1"
+  if ! git remote set-url origin "$1"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git remote set-url failed (not in a repository, or no remote named origin)."
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Remote URL updated successfully${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_BLUE}New URL:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
 }
@@ -1089,12 +1362,18 @@ After configuration, verify with:
   echo -e "${CHIEF_COLOR_BLUE}Configuring Git user $scope_text...${CHIEF_NO_COLOR}"
   
   # Set username
-  git config $scope user.name "$username"
+  if ! git config $scope user.name "$username"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not set user.name."
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Username set:${CHIEF_NO_COLOR} $username"
-  
+
   # Set email if provided
   if [[ -n "$email" ]]; then
-    git config $scope user.email "$email"
+    if ! git config $scope user.email "$email"; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not set user.email (user.name was set)."
+      return 1
+    fi
     echo -e "${CHIEF_COLOR_GREEN}Email set:${CHIEF_NO_COLOR} $email"
   fi
   
@@ -1143,8 +1422,15 @@ ${CHIEF_COLOR_BLUE}After running this command:${CHIEF_NO_COLOR}
   fi
 
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
+  if ! git rev-parse -q --verify 'HEAD~1' >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No earlier commit to go back to (first commit, or not in a repository); nothing was changed."
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_BLUE}Undoing last commit (keeping changes staged)...${CHIEF_NO_COLOR}"
-  git reset --soft HEAD~1
+  if ! git reset --soft HEAD~1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git reset --soft failed; nothing was changed."
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_GREEN}Last commit undone - changes remain staged${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_YELLOW}Tip:${CHIEF_NO_COLOR} Use 'git status' to see staged files"
 }
@@ -1154,18 +1440,23 @@ function chief.git_reset-hard() {
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Reset local repository to match the latest remote version, discarding all local changes.
+The current branch is reset to its upstream (for example origin/main) after a fetch, so
+local commits that were never pushed are discarded too. Asks before doing it.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -n, --dry-run   Show what files would be affected without making changes
+  -y, --yes       Reset without asking
   -?, --help      Show this help
 
 ${CHIEF_COLOR_RED}Warning:${CHIEF_NO_COLOR}
-This operation permanently discards all uncommitted local changes!
+This operation permanently discards all uncommitted local changes and unpushed commits!
 Use with extreme caution.
 
 ${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
 1. git config --get remote.origin.url (display current remote URL for verification)
-2. git reset --hard (discard all local changes, reset to HEAD)
+2. git fetch (update the upstream branch; the current branch must have one)
+3. Show the unpushed commits and changed files, and ask (unless -y)
+4. git reset --hard @{u} (discard all local changes, match the upstream branch)
 
 ${CHIEF_COLOR_MAGENTA}When to Use:${CHIEF_NO_COLOR}
 - Local repository is in broken state
@@ -1177,22 +1468,29 @@ ${CHIEF_COLOR_BLUE}Safer Alternatives:${CHIEF_NO_COLOR}
 - git stash (save changes temporarily)
 - git checkout -- <file> (reset specific files)
 - git clean -fd (remove untracked files only)
+- git reset --hard (discard uncommitted changes only, keep local commits)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME              # Reset repository, discarding all local changes
+  $FUNCNAME              # Reset to the remote branch, after asking
   $FUNCNAME -n           # Dry-run: show what files would be affected (SAFE)
+  $FUNCNAME -y           # Reset without asking
 
 ${CHIEF_COLOR_YELLOW}Recovery Note:${CHIEF_NO_COLOR}
-Changes reset by this command cannot be recovered unless previously committed.
+Uncommitted changes reset by this command cannot be recovered. Discarded local
+commits stay reachable for a while through git reflog.
 "
 
-  local dry_run=false
-  
+  local dry_run=false yes=false
+
   # Parse options
   while [[ $# -gt 0 ]]; do
     case $1 in
       -n|--dry-run)
         dry_run=true
+        shift
+        ;;
+      -y|--yes)
+        yes=true
         shift
         ;;
       -\?|--help)
@@ -1213,15 +1511,51 @@ Changes reset by this command cannot be recovered unless previously committed.
   done
 
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
-  
+
+  local current_branch upstream
+  current_branch=$(git branch --show-current 2>/dev/null)
+  if [[ -z "$current_branch" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not on a branch (detached HEAD); nothing was changed."
+    return 1
+  fi
+  if ! upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || [[ -z "$upstream" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $current_branch has no upstream branch to match; nothing was changed."
+    echo -e "${CHIEF_COLOR_BLUE}Set one with:${CHIEF_NO_COLOR} git branch -u origin/$current_branch ${CHIEF_COLOR_BLUE}(or discard uncommitted changes only:${CHIEF_NO_COLOR} git reset --hard${CHIEF_COLOR_BLUE})${CHIEF_NO_COLOR}"
+    return 1
+  fi
+
+  echo -e "${CHIEF_COLOR_BLUE}Fetching latest from remote...${CHIEF_NO_COLOR}"
+  if ! git fetch; then
+    if [[ "$dry_run" == true ]]; then
+      echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} git fetch failed; showing what would change against the last fetched $upstream."
+    else
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git fetch failed; nothing was changed."
+      return 1
+    fi
+  fi
+
+  local modified_files staged_files untracked_files unpushed incoming file
+  modified_files=$(git diff --name-only HEAD 2>/dev/null)
+  staged_files=$(git diff --name-only --cached 2>/dev/null)
+  untracked_files=$(git ls-files --others --exclude-standard 2>/dev/null)
+  unpushed=$(git log --oneline '@{u}..HEAD' 2>/dev/null)
+  incoming=$(git rev-list --count 'HEAD..@{u}' 2>/dev/null)
+  [[ "$incoming" == 0 ]] && incoming=""
+
   # Dry-run mode
   if [[ "$dry_run" == true ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}DRY RUN: Analyzing what would be affected by git reset --hard${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_YELLOW}DRY RUN: Analyzing what would be affected by git reset --hard $upstream${CHIEF_NO_COLOR}"
     echo ""
-    
+
+    if [[ -n "$unpushed" ]]; then
+      echo -e "${CHIEF_COLOR_CYAN}Local commits not on $upstream that would be discarded:${CHIEF_NO_COLOR}"
+      while IFS= read -r file; do
+        [[ -n "$file" ]] && echo "  - $file"
+      done <<< "$unpushed"
+      echo ""
+    fi
+
     # Show modified files that would be reset
-    local modified_files
-    modified_files=$(git diff --name-only HEAD 2>/dev/null)
     if [[ -n "$modified_files" ]]; then
       echo -e "${CHIEF_COLOR_CYAN}Modified files that would be reset:${CHIEF_NO_COLOR}"
       while IFS= read -r file; do
@@ -1229,10 +1563,8 @@ Changes reset by this command cannot be recovered unless previously committed.
       done <<< "$modified_files"
       echo ""
     fi
-    
+
     # Show staged files that would be reset
-    local staged_files
-    staged_files=$(git diff --name-only --cached 2>/dev/null)
     if [[ -n "$staged_files" ]]; then
       echo -e "${CHIEF_COLOR_CYAN}Staged files that would be reset:${CHIEF_NO_COLOR}"
       while IFS= read -r file; do
@@ -1240,10 +1572,8 @@ Changes reset by this command cannot be recovered unless previously committed.
       done <<< "$staged_files"
       echo ""
     fi
-    
+
     # Show untracked files that would be removed (if git clean would run)
-    local untracked_files
-    untracked_files=$(git ls-files --others --exclude-standard 2>/dev/null)
     if [[ -n "$untracked_files" ]]; then
       echo -e "${CHIEF_COLOR_CYAN}Untracked files that would remain (git reset --hard doesn't remove these):${CHIEF_NO_COLOR}"
       while IFS= read -r file; do
@@ -1252,34 +1582,47 @@ Changes reset by this command cannot be recovered unless previously committed.
       echo ""
       echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} To remove untracked files, use: git clean -fd"
     fi
-    
-    # Show current branch and HEAD info
-    local current_branch
-    current_branch=$(git branch --show-current 2>/dev/null)
-    local head_commit
-    head_commit=$(git rev-parse --short HEAD 2>/dev/null)
-    
+
     echo -e "${CHIEF_COLOR_BLUE}Current branch:${CHIEF_NO_COLOR} $current_branch"
-    echo -e "${CHIEF_COLOR_BLUE}HEAD commit:${CHIEF_NO_COLOR} $head_commit"
-    echo -e "${CHIEF_COLOR_BLUE}Reset target:${CHIEF_NO_COLOR} HEAD (same commit)"
+    echo -e "${CHIEF_COLOR_BLUE}HEAD commit:${CHIEF_NO_COLOR} $(git rev-parse --short HEAD 2>/dev/null)"
+    echo -e "${CHIEF_COLOR_BLUE}Reset target:${CHIEF_NO_COLOR} $upstream ($(git rev-parse --short '@{u}' 2>/dev/null))${incoming:+, $incoming new commit(s) from remote}"
     echo ""
-    
-    if [[ -z "$modified_files" && -z "$staged_files" ]]; then
-      echo -e "${CHIEF_SYMBOL_CHECK} No changes to reset - working directory is clean"
+
+    if [[ -z "$modified_files" && -z "$staged_files" && -z "$unpushed" ]]; then
+      echo -e "${CHIEF_SYMBOL_CHECK} Nothing local would be lost - working directory is clean and nothing is unpushed"
     else
       echo -e "${CHIEF_COLOR_RED}${CHIEF_SYMBOL_WARNING}  WARNING: This would permanently discard the above changes!${CHIEF_NO_COLOR}"
     fi
-    
+
     echo ""
     echo -e "${CHIEF_COLOR_GREEN}DRY RUN COMPLETE${CHIEF_NO_COLOR} - No changes were made"
     echo -e "${CHIEF_COLOR_YELLOW}Remove -n/--dry-run flag to perform actual reset${CHIEF_NO_COLOR}"
     return 0
   fi
 
-  echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} This will discard ALL local changes!"
+  local n_files n_commits
+  n_files=$(printf '%s\n%s\n' "$modified_files" "$staged_files" | sed '/^$/d' | sort -u | wc -l | tr -d ' ')
+  n_commits=$(printf '%s' "$unpushed" | grep -c '' || true)
+  echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} This resets $current_branch to $upstream and discards ALL local changes:"
+  echo -e "  ${n_files} changed file(s), ${n_commits} unpushed commit(s). Untracked files are kept."
+  if [[ -n "$unpushed" ]]; then
+    while IFS= read -r file; do
+      [[ -n "$file" ]] && echo "  - $file"
+    done <<< "$unpushed"
+  fi
+  if ! $yes && ! chief.etc_ask-yes-or-no "Discard them and reset to $upstream?"; then
+    return 1
+  fi
+
   echo -e "${CHIEF_COLOR_BLUE}Performing hard reset...${CHIEF_NO_COLOR}"
-  git reset --hard
-  echo -e "${CHIEF_COLOR_GREEN}Local repository reset to match remote${CHIEF_NO_COLOR}"
+  if ! git reset --hard '@{u}'; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git reset --hard $upstream failed."
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Local repository reset to match remote${CHIEF_NO_COLOR} ($upstream)"
+  if (( n_commits > 0 )); then
+    echo -e "${CHIEF_COLOR_BLUE}Discarded commits are still in:${CHIEF_NO_COLOR} git reflog"
+  fi
 }
 
 function chief.git_untrack() {
@@ -1324,8 +1667,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
   echo -e "${CHIEF_COLOR_BLUE}Untracking:${CHIEF_NO_COLOR} $1"
-  git update-index --no-assume-unchanged "$1"
-  git rm -r --cached "$1"
+  # Best effort: clears the flag on a tracked file; it always fails on a directory.
+  git update-index --no-assume-unchanged "$1" 2>/dev/null
+  if ! git rm -r --cached "$1"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git rm --cached failed (is $1 tracked?); nothing was untracked."
+    return 1
+  fi
   echo -e "${CHIEF_COLOR_GREEN}File untracked successfully${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_YELLOW}Tip:${CHIEF_NO_COLOR} Add '$1' to .gitignore to prevent re-tracking"
 }
@@ -1355,7 +1702,7 @@ ${CHIEF_COLOR_BLUE}Symbol Meanings:${CHIEF_NO_COLOR}
   |SPARSE   Sparse checkout
 
 ${CHIEF_COLOR_MAGENTA}Configuration:${CHIEF_NO_COLOR}
-Enable Git prompt indicators with: chief.config-set git_prompt true
+Enable Git prompt indicators with: chief.config set git_prompt true
 
 ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
   user@host ~/project (main *+) \$  # On main branch with unstaged and staged changes
@@ -1379,6 +1726,6 @@ ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
   echo -e "  |MERGING  Also |REBASE, |AM, |BISECTING, |CHERRY-PICKING, |REVERTING"
   echo -e "  |SPARSE   Sparse checkout"
   echo ""
-  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config-set git_prompt true"
+  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config set git_prompt true"
 }
 

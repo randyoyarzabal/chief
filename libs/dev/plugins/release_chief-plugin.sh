@@ -27,29 +27,91 @@ fi
 # DEV plugin: release tooling for Chief maintainers. It is NOT a user feature.
 # Chief loads libs/dev/plugins only when BOTH are true (see __chief_dev_tools_state):
 #   1. Chief's own checkout ($CHIEF_PATH) is on the "dev" branch, and
-#   2. CHIEF_CFG_DEV_TOOLS=true in the config   (chief.config-set dev_tools true)
+#   2. CHIEF_CFG_DEV_TOOLS=true in the config   (chief.config set dev_tools true)
 # On main or any release checkout it never loads, and release archives leave libs/dev out
 # (.gitattributes export-ignore).
 #
 # Commands:
-#   chief.release_status                       Where the release stands and what to run next
-#   chief.release_prepare                      Optional: stage the release on dev (tests, bump, commit, push)
-#   chief.release_publish --next vX.Y.Z        The whole release, resuming wherever it stands
-#   chief.release_pages                        Preview docs/ the way GitHub Pages will build it
+#   chief.release status                       Where the release stands and what to run next
+#   chief.release prepare                      Optional: stage the release on dev (tests, bump, commit, push)
+#   chief.release publish --next vX.Y.Z        The whole release, resuming wherever it stands
+#   chief.release pages                        Preview docs/ the way GitHub Pages will build it
 #
 # Overridable for tests: CHIEF_RELEASE_REMOTE (default origin), CHIEF_RELEASE_REPO (owner/name),
 # CHIEF_RELEASE_CI_INTERVAL (seconds, default 10), CHIEF_RELEASE_CI_TIMEOUT (seconds, default 1800),
 # CHIEF_RELEASE_TEST_CMD (command for the test step, default tests/run-tests.sh).
 
 
+# Tidy release notes for publishing (stdin -> stdout): drop HTML comments (the starter
+# template's guidance: whole-line, inline, or spanning lines), drop any "## " section with no
+# entries left (a "### " heading alone is not an entry), and squeeze runs of blank lines.
+# Fenced code (``` or ~~~) is kept exactly as written: no comment stripping, no section
+# headings, no squeezing. Text before the first section and after a "---" line is kept.
+function __chief_release_tidy_notes() {
+  awk '
+    function flush() { if (insec && has) printf "%s", buf; insec = 0; buf = ""; has = 0 }
+    function out(s) {
+      if (insec) { buf = buf s "\n"; if (s ~ /[^[:space:]]/ && s !~ /^###/) has = 1 }
+      else print s
+    }
+    {
+      line = $0
+      if (infence) {
+        if (line ~ /^[[:space:]]*(```|~~~)/) infence = 0
+        if (insec) has = 1
+        out(line); next
+      }
+      # Strip comments; one can close and another open on the same line.
+      raw = line; text = ""
+      if (incomment) {
+        p = index(line, "-->"); if (!p) next
+        line = substr(line, p + 3); incomment = 0
+      }
+      while ((p = index(line, "<!--")) > 0) {
+        text = text substr(line, 1, p - 1); rest = substr(line, p + 4)
+        q = index(rest, "-->")
+        if (!q) { incomment = 1; line = ""; break }
+        line = substr(rest, q + 3)
+      }
+      line = text line
+      if (raw ~ /<!--|-->/ && line ~ /^[[:space:]]*$/) next
+      if (raw ~ /^[[:space:]]*<!--/) sub(/^[[:space:]]+/, "", line)
+      if (line ~ /^[[:space:]]*(```|~~~)/) { infence = 1; if (insec) has = 1; out(line); next }
+      if (line ~ /^---[[:space:]]*$/) { flush(); tail = 1; print line; next }
+      if (tail) { print line; next }
+      if (line ~ /^## /) { flush(); buf = line "\n"; insec = 1; has = 0; next }
+      out(line)
+    }
+    END { flush() }
+  ' | awk '
+    /^[[:space:]]*(```|~~~)/ { fence = !fence; blank = 0; print; next }
+    fence { print; next }
+    /^[[:space:]]*$/ { if (blank) next; blank = 1; print; next }
+    { blank = 0; print }
+  '
+}
+
 # VERSION BUMP (moved from the core library; was __chief.bump)
 ########################################################################
+
+# --backup: put every file __chief_release_bump changed back from its backup. Reads the
+# caller's backed_up/backups arrays (backups[i] is the copy of backed_up[i]).
+function __chief_release_restore_backups() {
+  local i
+  for ((i = 0; i < ${#backups[@]}; i++)); do
+    if [[ -f "${backups[i]}" ]] && mv -f "${backups[i]}" "${backed_up[i]}" 2>/dev/null; then
+      __chief_print_info "$(basename "${backed_up[i]}"): restored from backup"
+    else
+      __chief_print_error "$(basename "${backed_up[i]}"): could not restore ${backups[i]}"
+    fi
+  done
+}
 
 function __chief_release_bump() {
   local usage="Usage: $FUNCNAME release|next-dev <vX.Y.Z>|<vX.Y.Z> [--dry-run] [--backup] [--skip-tests]
 
 Internal: rewrites VERSION, release notes and README/docs badges for a release or a new
-dev cycle. Called by chief.release_prepare / chief.release_publish; it never commits,
+dev cycle. Called by chief.release prepare / chief.release publish; it never commits,
 pushes, or touches your config.
   release [--next vA.B.C]  vX.Y.Z-dev -> vX.Y.Z (renames release-notes/vX.Y.Z-dev.md);
                       --next sets the Dev Branch badge to vA.B.C-dev
@@ -255,17 +317,31 @@ pushes, or touches your config.
         cat > "$release_notes_file" << EOF
 # Chief ${new_version} Release Notes
 
-## 🚀 What's New
+<!-- One or two sentences on what this release is about. -->
 
-### 🔧 Version ${new_version} Development
+<!-- Sections follow Keep a Changelog (https://keepachangelog.com). Add "- " entries under the
+     ones that apply; at release, sections left empty and these comments are removed. -->
 
-- Ready for development work on ${new_version}
+## Added
+<!-- New features. -->
 
-## 📋 Upgrade Notes
+## Changed
+<!-- Changes to existing behavior. -->
 
-### For Developers
+## Deprecated
+<!-- Still works, but will be removed in a later release. -->
 
-- This is a development version - features and changes will be documented as they are implemented
+## Removed
+<!-- Removed in this release. -->
+
+## Fixed
+<!-- Bug fixes. -->
+
+## Security
+<!-- Security fixes. -->
+
+## Upgrade notes
+<!-- Anything users need to do when upgrading. -->
 
 ---
 
@@ -330,7 +406,7 @@ EOF
               -e 's/\*\*Status:\*\* Development in progress/\*\*Status:\*\* Released/g' \
               -e 's/\*\*Target Release:\*\* '"${new_version}"'/\*\*Release Date:\*\* '"${new_version}"'/g' \
               -e "1s/${new_version}-dev/${new_version}/" \
-              "$dev_release_notes" > "$final_release_notes"
+              "$dev_release_notes" | __chief_release_tidy_notes > "$final_release_notes"
         fi
         
         # Remove the development version file
@@ -377,8 +453,10 @@ EOF
     fi
   fi
 
-  # Update each file
+  # Update each file. With --backup, each file is copied before it is changed, and a failure
+  # puts back every file changed so far (backups[i] is the copy of backed_up[i]).
   local updated_count=0
+  local backed_up=() backups=()
   for file in "${files_to_update[@]}"; do
     if [[ ! -f "$file" ]]; then
       __chief_print_warn "File not found, skipping: $(basename "$file")"
@@ -460,12 +538,15 @@ EOF
     if grep -q "shields\.io\|badge" "$file" 2>/dev/null; then
       has_badges=true
       # If it has badges, check if they need updating
-      if ! grep -q "$badge_new" "$file" 2>/dev/null; then
+      # shields.io (Download%20Release-v1.2.3-) or badgen.net (/static/Download%20Release/v1.2.3/)
+      if ! grep -q "$badge_new" "$file" 2>/dev/null && \
+         ! grep -qF "/static/Download%20Release/${download_release_version}/" "$file" 2>/dev/null; then
         badge_needs_update=true
       fi
       # A release with --next must also leave the Dev Branch badge on that version.
-      if [[ -n "$dev_badge_next" ]] && grep -q "Dev%20Branch-" "$file" 2>/dev/null && \
-         ! grep -qF "Dev%20Branch-${dev_badge_next//-/--}--dev-" "$file" 2>/dev/null; then
+      if [[ -n "$dev_badge_next" ]] && grep -q "Dev%20Branch[-/]" "$file" 2>/dev/null && \
+         ! grep -qF "Dev%20Branch-${dev_badge_next//-/--}--dev-" "$file" 2>/dev/null && \
+         ! grep -qF "/static/Dev%20Branch/${dev_badge_next}-dev/" "$file" 2>/dev/null; then
         badge_needs_update=true
       fi
     fi
@@ -499,10 +580,10 @@ EOF
     if $dry_run; then
       # Describe what the real run would touch in this file
       local changes=()
-      if grep -v "img\.shields\.io/badge/" "$file" 2>/dev/null | grep -qF "$current_version"; then
+      if grep -v "img\.shields\.io/badge/" "$file" 2>/dev/null | grep -v "badgen\.net/static/" | grep -qF "$current_version"; then
         changes+=("version")
       fi
-      if grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null; then
+      if grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null || grep -q "badgen\.net/static/" "$file" 2>/dev/null; then
         changes+=("badges")
       fi
       if [[ "$(basename "$file")" == "README.md" ]]; then
@@ -520,7 +601,14 @@ EOF
     
     # Create backup if requested
     if $create_backups; then
-      cp "$file" "${file}.backup.$(date +%s)"
+      local backup_file="${file}.backup.$(date +%s)"
+      if cp "$file" "$backup_file"; then
+        backed_up+=("$file"); backups+=("$backup_file")
+      else
+        __chief_print_error "$(basename "$file"): could not create a backup"
+        __chief_release_restore_backups
+        return 1
+      fi
     fi
     
     # Perform replacements (both regular version and badge URLs)
@@ -529,7 +617,8 @@ EOF
     # Badge versions. Each badge has a fixed meaning regardless of branch:
     #   Download Release / Stable  -> latest *released* (stable) version, never "-dev"
     #   Dev Branch                 -> in-progress development version, always "-dev"
-    # shields.io encodes a literal "-" inside the message as "--".
+    # shields.io encodes a literal "-" inside the message as "--"; badgen.net (path segments,
+    # /static/<label>/<version>/<color>) doesn't.
     local stable_version="" dev_version=""
     if [[ "${positional_args[0]}" == "release" ]]; then
       stable_version="${new_version}"
@@ -549,32 +638,38 @@ EOF
     local dev_enc="${dev_version//-/--}"
     # Matches a badge version token such as v3.1.4 or v3.2.0--dev (portable BRE, BSD + GNU sed)
     local ver_re='v[0-9][0-9.]*\(--dev\)\{0,1\}'
+    # The same for badgen.net: v3.1.4 or v3.2.0-dev
+    local bver_re='v[0-9][0-9.]*\(-dev\)\{0,1\}'
     local current_version_re="${current_version//./\\.}"
 
-    # Update regular version references everywhere EXCEPT shields.io badge lines,
+    # Update regular version references everywhere EXCEPT badge lines (shields.io, badgen.net),
     # so a global replace can never turn a stable badge into a dev badge.
-    if ! sed -i.tmp1 "/img\.shields\.io\/badge\//!s/${current_version_re}/${new_version}/g" "$file" 2>/dev/null; then
+    if ! sed -i.tmp1 -e '/img\.shields\.io\/badge\//b' -e '/badgen\.net\/static\//b' \
+        -e "s/${current_version_re}/${new_version}/g" "$file" 2>/dev/null; then
       success=false
     fi
 
     # Rewrite each badge explicitly from its intended meaning
-    if $success && grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null; then
+    if $success && { grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null || grep -q "badgen\.net/static/" "$file" 2>/dev/null; }; then
       if ! sed -i.tmp2 \
         -e "s|Download%20Release-${ver_re}-|Download%20Release-${stable_enc}-|g" \
         -e "s|Download-Release%20${ver_re}-|Download-Release%20${stable_enc}-|g" \
         -e "s|Stable-${ver_re}-|Stable-${stable_enc}-|g" \
+        -e "s|/static/Download%20Release/${bver_re}/|/static/Download%20Release/${stable_version}/|g" \
+        -e "s|/static/Stable/${bver_re}/|/static/Stable/${stable_version}/|g" \
         "$file" 2>/dev/null; then
         success=false
       fi
 
       if $success && [[ -n "$dev_enc" ]]; then
-        if grep -q "Dev%20Branch-" "$file" 2>/dev/null; then
-          if ! sed -i.tmp_dev "s|Dev%20Branch-${ver_re}-|Dev%20Branch-${dev_enc}-|g" "$file" 2>/dev/null; then
+        if grep -q "Dev%20Branch[-/]" "$file" 2>/dev/null; then
+          if ! sed -i.tmp_dev -e "s|Dev%20Branch-${ver_re}-|Dev%20Branch-${dev_enc}-|g" \
+              -e "s|/static/Dev%20Branch/${bver_re}/|/static/Dev%20Branch/${dev_version}/|g" "$file" 2>/dev/null; then
             success=false
           fi
         elif [[ "$(basename "$file")" == "README.md" ]]; then
           # README has no Dev Branch badge yet: insert one right after the Download Release badge
-          if ! sed -i.tmp_dev "s|\(\[!\[[^]]*\](https://img\.shields\.io/badge/Download%20Release-[^)]*)\]([^)]*)\)|\1 [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-${dev_enc}-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev)|" "$file" 2>/dev/null; then
+          if ! sed -i.tmp_dev "s|\(\[!\[[^]]*\](https://badgen\.net/static/Download%20Release/[^)]*)\]([^)]*)\)|\1 [![Dev Branch](https://badgen.net/static/Dev%20Branch/${dev_version}/orange)](https://github.com/randyoyarzabal/chief/tree/dev)|" "$file" 2>/dev/null; then
             success=false
           fi
         fi
@@ -647,13 +742,8 @@ EOF
       fi
       ((updated_count++))
     else
-      # Restore backup on failure if it exists
-      if $create_backups; then
-        local backup_file="${file}.backup.$(date +%s)"
-        if [[ -f "$backup_file" ]]; then
-          mv "$backup_file" "$file" 2>/dev/null
-        fi
-      fi
+      # Put back every file changed so far (this one and the ones before it) from its backup.
+      $create_backups && __chief_release_restore_backups
       rm -f "${file}.tmp1" "${file}.tmp2" "${file}.tmp3" "${file}.tmp4" "${file}.tmp5" "${file}.tmp6" "${file}.tmp7" "${file}.tmp_dev" "${file}.tmp_stable" "${file}.tmp_install" 2>/dev/null
       __chief_print_error "$(basename "$file"): Failed to update"
       return 1
@@ -670,19 +760,17 @@ EOF
     __chief_print_success "Version bump completed: $current_version → $new_version"
     __chief_print_info "Files updated: $updated_count"
     
-    # Clean up old backups (keep only the 3 most recent) - only if backups were created
+    # Keep the 3 most recent backups of each bumped file. Only those files' own backups are
+    # considered, never other *.backup.* files in the checkout.
     if $create_backups; then
-      local backup_files
-      backup_files=$(find "${CHIEF_PATH}" -name "*.backup.*" -type f 2>/dev/null | sort)
-      if [[ -n "$backup_files" ]]; then
-        local total_backups
-        total_backups=$(echo "$backup_files" | wc -l | tr -d ' ')
-        if [[ "$total_backups" -gt 3 ]]; then
-          local files_to_delete=$((total_backups - 3))
-          echo "$backup_files" | head -n "$files_to_delete" | xargs rm -f 2>/dev/null || true
-          __chief_print_info "Cleaned up old backup files (kept 3 most recent)"
-        fi
-      fi
+      local f old i cleaned=false
+      for f in "${files_to_update[@]}"; do
+        local olds=()
+        # Names end in the epoch seconds, so a plain sort is oldest first.
+        while IFS= read -r old; do olds+=("$old"); done < <(ls -1d "${f}".backup.* 2>/dev/null | grep -E '\.backup\.[0-9]+$' | sort)
+        for ((i = 0; i < ${#olds[@]} - 3; i++)); do rm -f "${olds[i]}" && cleaned=true; done
+      done
+      $cleaned && __chief_print_info "Cleaned up old backup files (kept the 3 most recent of each)"
     fi
   fi
 }
@@ -736,7 +824,7 @@ function __chief_release_candidates() {
 function __chief_release_print_candidates() {
   local line
   while IFS= read -r line; do
-    echo -e "  ${CHIEF_COLOR_GREEN}chief.release_publish --next ${line%%|*}${CHIEF_NO_COLOR}   (${line##*|})"
+    echo -e "  ${CHIEF_COLOR_GREEN}chief.release publish --next ${line%%|*}${CHIEF_NO_COLOR}   (${line##*|})"
   done < <(__chief_release_candidates "$1")
 }
 
@@ -746,7 +834,7 @@ function __chief_release_ready() {
   state="$(__chief_dev_tools_state)"
   [[ "$state" == active ]] && return 0
   case "$state" in
-    off)    __chief_print_error "Release tools are off. Turn them on with: chief.config-set dev_tools true" ;;
+    off)    __chief_print_error "Release tools are off. Turn them on with: chief.config set dev_tools true" ;;
     branch) __chief_print_error "Release tools only run when ${CHIEF_PATH} is on the dev branch (it is on '$(__chief_release_git symbolic-ref --short -q HEAD 2>/dev/null || echo detached)')." ;;
     *)      __chief_print_error "Release tools are not available in this checkout." ;;
   esac
@@ -776,17 +864,74 @@ function __chief_release_todo() {
   return 0
 }
 
-# Commit the files a version bump touches and push dev.
-function __chief_release_commit_push() {
-  local message="$1" remote="$2"
-  __chief_release_git add -A VERSION README.md docs release-notes &&
+# The files a version bump changes, plus the release-notes files named ($@), relative to
+# CHIEF_PATH. Only these go into a release or next-dev commit; nothing else is swept in.
+function __chief_release_bump_paths() {
+  local n
+  printf '%s\n' VERSION README.md docs/index.md docs/getting-started.md
+  for n in "$@"; do printf 'release-notes/%s.md\n' "$n"; done
+}
+
+# Lines of `git status --porcelain` (stdin) for paths that are not in the list ($@).
+function __chief_release_other_changes() {
+  local line path p ok
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    path="${line:3}"; path="${path##* -> }"
+    ok=false
+    for p in "$@"; do [[ "$path" == "$p" ]] && { ok=true; break; }; done
+    $ok || echo "$line"
+  done
+}
+
+# `git status --porcelain` (stdin) without the untracked backups the bump's --backup keeps
+# (<bump file>.backup.<epoch>). They are never committed (commits name their paths), so they
+# don't count as uncommitted changes.
+function __chief_release_drop_bump_backups() {
+  local line path p keep
+  while IFS= read -r line; do
+    keep=true
+    if [[ "${line:0:3}" == "?? " ]]; then
+      path="${line:3}"
+      while IFS= read -r p; do
+        if [[ "$path" == "$p".backup.* && "${path#"$p".backup.}" =~ ^[0-9]+$ ]]; then keep=false; break; fi
+      done < <(__chief_release_bump_paths)
+    fi
+    $keep && printf '%s\n' "$line"
+  done
+}
+
+# Commit only the given paths (a version bump's files) and push dev.
+function __chief_release_commit_push() { # <message> <remote> <path>...
+  local message="$1" remote="$2" p add=()
+  shift 2
+  for p in "$@"; do
+    # Skip paths that neither exist nor are tracked (git add would refuse the pathspec).
+    if [[ -e "${CHIEF_PATH}/${p}" ]] || __chief_release_git ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then
+      add+=("$p")
+    fi
+  done
+  ((${#add[@]} > 0)) &&
+    __chief_release_git add -A -- "${add[@]}" &&
     __chief_release_git commit --quiet -m "$message" &&
     __chief_release_git push --quiet "$remote" HEAD:dev
 }
 
+# The first commit on <branch>'s first-parent line that contains <commit>: the merge that
+# brought a release into main, even after main has moved on. Prints nothing if none does.
+function __chief_release_merge_of() { # <commit> <branch>
+  local c found=""
+  while IFS= read -r c; do
+    __chief_release_git merge-base --is-ancestor "$1" "$c" 2>/dev/null || break
+    found="$c"
+  done < <(__chief_release_git rev-list --first-parent "$2" 2>/dev/null)
+  [[ -n "$found" ]] && echo "$found"
+}
+
 # How to change the version this dev cycle releases (e.g. v3.2.1 -> v3.3.0), as copy-paste
 # commands. A hint instead of a command: it's rare, and these four lines are the whole job.
-# The "--dev" pattern is the Dev Branch badge (shields.io writes "-" as "--"); Stable and
+# The "--dev" pattern is the Dev Branch badge on shields.io (which writes "-" as "--"), "-dev"
+# covers badgen.net and the text; Stable and
 # Download badges show the last release and don't match. Exercised by tests/release-tests.sh.
 function __chief_release_retarget_hint() {
   local rel="$1" example re
@@ -809,9 +954,10 @@ function __chief_release_retarget_hint() {
 #   unprepared  VERSION is vX.Y.Z-dev (nothing done yet)
 #   bumped      VERSION was bumped to vX.Y.Z but not committed yet
 #   prepared    the "Release vX.Y.Z" commit is on dev
-#   nextdev     dev's last commit is "Start vA.B.C-dev development (after vX.Y.Z)"
+#   nextdev     dev's last commit is "Start vA.B.C-dev development (after vX.Y.Z)", or
+#               (nextdev_pending) VERSION was bumped to vA.B.C-dev but that commit wasn't made yet
 function __chief_release_engine() {
-  local mode="$1" dry="$2" next="$3" track="$4" admin="${5:-false}"
+  local mode="$1" dry="$2" next="$3" track="$4" admin="${5:-false}" noci="${6:-false}" runtests="${7:-false}"
   local remote repo
   remote="$(__chief_release_remote)"
   repo="$(__chief_release_repo)"
@@ -819,7 +965,7 @@ function __chief_release_engine() {
   local fetch_ok=true
   __chief_release_git fetch --quiet --tags "$remote" 2>/dev/null || fetch_ok=false
 
-  local work_ver head_ver head_subject phase rel=""
+  local work_ver head_ver head_subject phase rel="" nextdev_pending=false
   work_ver="$(__chief_release_version)"
   head_ver="$(__chief_release_version_at HEAD)"
   head_subject="$(__chief_release_git log -1 --format=%s 2>/dev/null)"
@@ -828,6 +974,14 @@ function __chief_release_engine() {
     phase=nextdev
     rel="${BASH_REMATCH[2]}"
     next="${BASH_REMATCH[1]}"
+  elif [[ "$work_ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev$ && "$head_ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+       && __chief_release_ver_gt "${work_ver%-dev}" "$head_ver"; then
+    # A run stopped after starting the next dev version (step 11) and before committing it
+    # (step 12): HEAD is still the released version, the files already say the next -dev one.
+    phase=nextdev
+    nextdev_pending=true
+    rel="$head_ver"
+    next="${work_ver%-dev}"
   elif [[ "$work_ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev$ ]]; then
     phase=unprepared
     rel="${work_ver%-dev}"
@@ -867,7 +1021,8 @@ function __chief_release_engine() {
   [[ -z "$tag_sha" ]] && tag_sha="$(__chief_release_git ls-remote --tags "$remote" "refs/tags/${rel}" 2>/dev/null | cut -c1-7)"
   # Merged = the release is tagged, or main already contains dev's release commit. (main's
   # VERSION alone isn't enough: after a release is rewound, main can still say vX.Y.Z.)
-  if [[ -n "$tag_sha" ]]; then
+  # An unprepared cycle whose version is already tagged is refused in the checks below.
+  if [[ -n "$tag_sha" && $phase != unprepared ]]; then
     merged=true
   elif [[ $phase == prepared ]] && __chief_release_git merge-base --is-ancestor HEAD "${remote}/main" 2>/dev/null; then
     merged=true
@@ -904,23 +1059,34 @@ function __chief_release_engine() {
 
   # 1. Checks
   __chief_steps_start
-  local problems=() dirty
+  local problems=() dirty p
   $fetch_ok || problems+=("Could not fetch from ${remote}.")
   ((behind > 0)) && problems+=("dev is ${behind} commit(s) behind ${remote}/dev. Run: git pull")
-  dirty="$(__chief_release_git status --porcelain 2>/dev/null)"
-  if [[ $phase == bumped ]]; then
-    local other
-    other="$(echo "$dirty" | grep -vE '^.. (VERSION|README\.md|docs/|release-notes/)' | grep -v '^$')"
-    [[ -n "$other" ]] && problems+=("Uncommitted changes outside the version bump. Commit or stash them first.")
+  dirty="$(__chief_release_git status --porcelain 2>/dev/null | __chief_release_drop_bump_backups)"
+  if [[ $phase == bumped ]] || $nextdev_pending; then
+    # Only the bump's own files may be uncommitted; anything else would not be committed
+    # with it, so stop instead of releasing around it.
+    local other bump_paths=()
+    if $nextdev_pending; then
+      while IFS= read -r p; do bump_paths+=("$p"); done < <(__chief_release_bump_paths "${next}-dev")
+    else
+      while IFS= read -r p; do bump_paths+=("$p"); done < <(__chief_release_bump_paths "$rel" "${rel}-dev")
+    fi
+    other="$(__chief_release_other_changes "${bump_paths[@]}" <<< "$dirty")"
+    [[ -n "$other" ]] && problems+=("Uncommitted changes outside the version bump ($(echo "$other" | sed 's/^...//' | paste -sd, - | sed 's/,/, /g')). Commit or stash them first.")
   elif [[ -n "$dirty" ]]; then
     problems+=("Uncommitted changes in ${CHIEF_PATH}. Commit or stash them first.")
+  fi
+  if [[ $phase == unprepared && -n "$tag_sha" ]]; then
+    problems+=("${rel} is already tagged on ${remote} (${tag_sha}), so this cycle can't be released as ${rel}. Move it to a new version (chief.release status shows how).")
   fi
   case $phase in
     unprepared) [[ -f "${CHIEF_PATH}/release-notes/${rel}-dev.md" ]] || problems+=("Missing release notes: release-notes/${rel}-dev.md") ;;
     bumped|prepared) [[ -f "${CHIEF_PATH}/release-notes/${rel}.md" ]] || problems+=("Missing release notes: release-notes/${rel}.md") ;;
   esac
   if [[ ($phase == prepared || $phase == bumped) && -n "$next" ]] && \
-     ! grep -qF "Dev%20Branch-${next//-/--}--dev-" "${CHIEF_PATH}/README.md" 2>/dev/null; then
+     ! grep -qF "Dev%20Branch-${next//-/--}--dev-" "${CHIEF_PATH}/README.md" 2>/dev/null && \
+     ! grep -qF "/static/Dev%20Branch/${next}-dev/" "${CHIEF_PATH}/README.md" 2>/dev/null; then
     problems+=("The release commit's Dev Branch badge doesn't show ${next}-dev. Use the --next it was prepared with, or fix README.md's badge on dev.")
   fi
   if [[ $mode != prepare ]] && ! $gh_ok; then
@@ -945,7 +1111,12 @@ function __chief_release_engine() {
   # 2-4. Prepare: tests, bump, commit and push
   case $phase in
     unprepared)
-      if __chief_release_todo; then
+      # Publishing waits for CI on the pull request and won't merge if it fails, so the
+      # suite runs there only. Locally it runs for prepare, --no-ci, or --run-tests.
+      if [[ $mode == publish ]] && ! $noci && ! $runtests; then
+        __chief_steps_start
+        __chief_steps_skip "CI runs them on the pull request"
+      elif __chief_release_todo; then
         # CHIEF_RELEASE_TEST_CMD overrides the suite (used by tests/release-tests.sh).
         if ! __chief_steps_exec bash -c "${CHIEF_RELEASE_TEST_CMD:-bash \"${CHIEF_PATH}/tests/run-tests.sh\"}"; then
           __chief_steps_fail "tests failed" "Fix them on dev, then re-run."
@@ -980,7 +1151,9 @@ function __chief_release_engine() {
         __chief_steps_fail "stopped" "Nothing was committed. The bumped files are still in ${CHIEF_PATH}; re-run to continue."
         return 1
       fi
-      if ! __chief_steps_exec __chief_release_commit_push "Release ${rel}" "$remote"; then
+      local release_paths=()
+      while IFS= read -r p; do release_paths+=("$p"); done < <(__chief_release_bump_paths "$rel" "${rel}-dev")
+      if ! __chief_steps_exec __chief_release_commit_push "Release ${rel}" "$remote" "${release_paths[@]}"; then
         __chief_steps_fail "commit or push failed"; __chief_steps_show_log; return 1
       fi
     else
@@ -999,7 +1172,7 @@ function __chief_release_engine() {
       __chief_steps_end "Dry run complete. Nothing was changed."
     else
       __chief_steps_end "Prepared Chief ${rel} on dev" \
-        "Publish it with: ${CHIEF_COLOR_GREEN}chief.release_publish --next ${next}${CHIEF_NO_COLOR}"
+        "Publish it with: ${CHIEF_COLOR_GREEN}chief.release publish --next ${next}${CHIEF_NO_COLOR}"
     fi
     return 0
   fi
@@ -1019,30 +1192,40 @@ function __chief_release_engine() {
     __chief_steps_done "${repo}#${pr_num}"
   fi
 
-  # 6. CI
+  # 6. CI. No checks reported is not a pass: wait for them up to the timeout, and skip CI
+  # only when asked to (--no-ci).
   if $merged; then
     __chief_release_already "merged"
+  elif $noci && [[ $mode != status ]]; then
+    __chief_steps_start
+    __chief_steps_skip "skipped (--no-ci)"
   elif __chief_release_todo; then
     local interval="${CHIEF_RELEASE_CI_INTERVAL:-10}" timeout="${CHIEF_RELEASE_CI_TIMEOUT:-1800}"
-    local waited=0 out rc total passed pending failed f
+    local waited=0 out rc total passed pending failed f nochecks tick
     while :; do
       out="$(gh pr checks "$pr_num" --repo "$repo" 2>&1)"; rc=$?
       total="$(echo "$out" | awk -F'\t' 'NF>1' | wc -l | tr -d ' ')"
       passed="$(echo "$out" | awk -F'\t' '$2=="pass"' | wc -l | tr -d ' ')"
       pending="$(echo "$out" | awk -F'\t' '$2=="pending"' | wc -l | tr -d ' ')"
-      if ((rc == 0)); then
+      nochecks=false; [[ "$out" == *"no checks reported"* ]] && nochecks=true
+      if ((rc == 0)) && ! $nochecks && ((total > 0)); then
         __chief_steps_done "${passed} of ${total} checks passed"
         break
-      elif [[ "$out" == *"no checks reported"* ]] && ((waited >= 30)); then
-        __chief_steps_done "no checks reported"
-        break
-      elif ((rc == 8)) || [[ "$out" == *"no checks reported"* ]]; then
+      elif ((rc == 8)) || $nochecks || { ((rc == 0)) && ((total == 0)); }; then
         if ((waited >= timeout)); then
-          __chief_steps_fail "timed out after ${waited}s" "Re-run when CI finishes: chief.release_publish --next ${next}"
+          if $nochecks || ((total == 0)); then
+            __chief_steps_fail "no checks reported after ${waited}s" \
+              "CI never started on ${pr_url:-${repo}#${pr_num}}. Re-run once it has: chief.release publish --next ${next}" \
+              "To release without CI, add --no-ci."
+          else
+            __chief_steps_fail "timed out after ${waited}s" "Re-run when CI finishes: chief.release publish --next ${next}"
+          fi
           return 1
         fi
+        tick="${passed} of ${total} checks done, ${pending} pending"
+        { $nochecks || ((total == 0)); } && tick="waiting for checks to start"
         for ((f = 0; f < interval * 10; f++)); do
-          __chief_steps_tick "${passed} of ${total} checks done, ${pending} pending"
+          __chief_steps_tick "$tick"
           sleep 0.1
         done
         waited=$((waited + interval))
@@ -1050,7 +1233,7 @@ function __chief_release_engine() {
         failed="$(echo "$out" | awk -F'\t' '$2=="fail" {print $1}' | paste -sd, - | sed 's/,/, /g')"
         __chief_steps_fail "failed: ${failed:-see gh pr checks ${pr_num}}" \
           "${pr_url:-https://github.com/${repo}/pull/${pr_num}}" \
-          "Fix it on dev, then re-run: chief.release_publish --next ${next}"
+          "Fix it on dev, then re-run: chief.release publish --next ${next}"
         return 1
       fi
     done
@@ -1071,17 +1254,27 @@ function __chief_release_engine() {
       if [[ "$review" == REVIEW_REQUIRED ]]; then
         __chief_steps_fail "needs an approving review" \
           "main's branch rules require a review on ${pr_url:-${repo}#${pr_num}}." \
-          "Get it approved, or merge with your admin rights: chief.release_publish --next ${next} --admin"
+          "Get it approved, or merge with your admin rights: chief.release publish --next ${next} --admin"
         return 1
       fi
     fi
     if ! __chief_steps_ask "Merge ${repo}#${pr_num} into main${merge_note}?"; then
       __chief_steps_fail "stopped" "Nothing was merged. Re-run to continue."; return 1
     fi
-    if ! __chief_steps_exec gh pr merge "$pr_num" --repo "$repo" "${merge_args[@]}"; then
+    # Merge only the commit that was tested and checked: if dev moved since (a push from
+    # another machine), GitHub refuses instead of releasing untested commits.
+    local tested
+    tested="$(__chief_release_git rev-parse HEAD)"
+    if ! __chief_steps_exec gh pr merge "$pr_num" --repo "$repo" "${merge_args[@]}" --match-head-commit "$tested"; then
+      if grep -qi 'head branch was modified\|match-head-commit\|expected head' "$__CHIEF_STEPS_LOG" 2>/dev/null; then
+        __chief_steps_fail "dev changed after it was tested" \
+          "${remote}/dev is no longer $(__chief_release_git rev-parse --short HEAD). Nothing was merged." \
+          "Pull it (git pull), check the new commits, then re-run: chief.release publish --next ${next}"
+        return 1
+      fi
       if ! $admin && grep -q 'base branch policy prohibits' "$__CHIEF_STEPS_LOG" 2>/dev/null; then
         __chief_steps_fail "blocked by main's branch rules" \
-          "Get ${pr_url:-${repo}#${pr_num}} approved, or merge with your admin rights: chief.release_publish --next ${next} --admin"
+          "Get ${pr_url:-${repo}#${pr_num}} approved, or merge with your admin rights: chief.release publish --next ${next} --admin"
         return 1
       fi
       __chief_steps_fail "merge failed"; __chief_steps_show_log; return 1
@@ -1104,8 +1297,35 @@ function __chief_release_engine() {
       __chief_steps_fail "stopped" "Nothing was tagged. Re-run to continue."; return 1
     fi
     asked_publish=true
-    if ! __chief_release_git rev-parse -q --verify "refs/tags/${rel}" >/dev/null; then
-      __chief_release_git tag -a "$rel" -m "Chief ${rel}" "${remote}/main" || { __chief_steps_fail "could not create the tag"; return 1; }
+    # The tag goes on the merge that brought the release commit into main (main's first-parent
+    # line), not on main's tip: main may have moved on since the merge (a hotfix between runs).
+    # Before step 10 HEAD is the release commit; in the nextdev phase it is found by subject.
+    local rel_commit="" target=""
+    if [[ $phase == nextdev ]]; then
+      rel_commit="$(__chief_release_git log --format='%H%x09%s' HEAD 2>/dev/null | awk -F'\t' -v s="Release ${rel}" '$2 == s { print $1; exit }')"
+    else
+      rel_commit="$(__chief_release_git rev-parse HEAD)"
+    fi
+    [[ -n "$rel_commit" ]] && target="$(__chief_release_merge_of "$rel_commit" "${remote}/main")"
+    if [[ -z "$target" ]]; then
+      __chief_steps_fail "main does not contain the release commit" "Nothing was tagged. Check ${remote}/main, then re-run."
+      return 1
+    fi
+    if [[ "$(__chief_release_version_at "$target")" != "$rel" ]]; then
+      __chief_steps_fail "main's release merge $(__chief_release_git rev-parse --short "$target") is on '$(__chief_release_version_at "$target")', expected ${rel}" \
+        "Nothing was tagged. Check ${remote}/main, then re-run."
+      return 1
+    fi
+    # Never publish a tag that isn't the release: a local tag left over from a rewound attempt
+    # (fetch --tags doesn't replace it) must already point at that merge.
+    if __chief_release_git rev-parse -q --verify "refs/tags/${rel}" >/dev/null; then
+      if [[ "$(__chief_release_git rev-parse "refs/tags/${rel}^{}")" != "$target" ]]; then
+        __chief_steps_fail "the local tag ${rel} is not this release on main" \
+          "It points at $(__chief_release_git rev-parse --short "refs/tags/${rel}^{}"), the release merge is $(__chief_release_git rev-parse --short "$target"). Delete it (git tag -d ${rel}), then re-run."
+        return 1
+      fi
+    else
+      __chief_release_git tag -a "$rel" -m "Chief ${rel}" "$target" || { __chief_steps_fail "could not create the tag"; return 1; }
     fi
     if ! __chief_steps_exec __chief_release_git push --quiet "$remote" "refs/tags/${rel}"; then
       __chief_steps_fail "could not push the tag"; __chief_steps_show_log; return 1
@@ -1122,7 +1342,12 @@ function __chief_release_engine() {
       __chief_steps_fail "stopped" "Re-run to continue."; return 1
     fi
     local notes="${TMPDIR:-/tmp}/chief-release-notes.$$.md"
-    __chief_release_git show "${remote}/main:release-notes/${rel}.md" > "$notes" 2>/dev/null
+    if ! __chief_release_git show "${remote}/main:release-notes/${rel}.md" > "$notes" 2>/dev/null || [[ ! -s "$notes" ]]; then
+      rm -f "$notes"
+      __chief_steps_fail "release-notes/${rel}.md is missing or empty on main" \
+        "The GitHub release was not created. Add the notes to main, then re-run: chief.release publish --next ${next}"
+      return 1
+    fi
     if ! __chief_steps_exec gh release create "$rel" --repo "$repo" --verify-tag --title "Chief ${rel}" --notes-file "$notes"; then
       rm -f "$notes"; __chief_steps_fail "could not create the release"; __chief_steps_show_log; return 1
     fi
@@ -1136,7 +1361,7 @@ function __chief_release_engine() {
     __chief_release_already "dev has main"
   elif __chief_release_todo; then
     if ! __chief_steps_exec __chief_release_git merge --no-edit "${remote}/main"; then
-      __chief_steps_fail "merge conflict" "Resolve it in ${CHIEF_PATH}, commit, then re-run: chief.release_publish --next ${next}"
+      __chief_steps_fail "merge conflict" "Resolve it in ${CHIEF_PATH}, commit, then re-run: chief.release publish --next ${next}"
       __chief_steps_show_log; return 1
     fi
     __chief_steps_done "$(__chief_release_git rev-parse --short HEAD)"
@@ -1144,7 +1369,8 @@ function __chief_release_engine() {
 
   # 11. Start the next dev version
   if [[ $phase == nextdev || "$(__chief_release_version)" == "${next}-dev" ]]; then
-    __chief_release_already "VERSION is ${next}-dev"
+    if $nextdev_pending; then __chief_release_already "VERSION is ${next}-dev, not committed yet"
+    else __chief_release_already "VERSION is ${next}-dev"; fi
   elif __chief_release_todo; then
     if ! __chief_steps_exec __chief_release_bump next-dev "$next" --skip-tests; then
       __chief_steps_fail "version bump failed"; __chief_steps_show_log 20; return 1
@@ -1153,16 +1379,18 @@ function __chief_release_engine() {
   fi
 
   # 12. Commit and push the new dev cycle
-  if [[ $phase == nextdev ]] && ((ahead == 0)); then
+  if [[ $phase == nextdev ]] && ! $nextdev_pending && ((ahead == 0)); then
     __chief_release_already "on ${remote}/dev"
   elif __chief_release_todo; then
     if ! __chief_steps_ask "Commit \"Start ${next}-dev development\" and push dev to ${remote}?"; then
-      __chief_steps_fail "stopped" "Re-run to continue: chief.release_publish --next ${next}"; return 1
+      __chief_steps_fail "stopped" "Re-run to continue: chief.release publish --next ${next}"; return 1
     fi
     if [[ "$(__chief_release_git log -1 --format=%s)" =~ $start_re ]]; then
       __chief_steps_exec __chief_release_git push --quiet "$remote" HEAD:dev
     else
-      __chief_steps_exec __chief_release_commit_push "Start ${next}-dev development (after ${rel})" "$remote"
+      local next_paths=()
+      while IFS= read -r p; do next_paths+=("$p"); done < <(__chief_release_bump_paths "${next}-dev")
+      __chief_steps_exec __chief_release_commit_push "Start ${next}-dev development (after ${rel})" "$remote" "${next_paths[@]}"
     fi || { __chief_steps_fail "commit or push failed"; __chief_steps_show_log; return 1; }
     __chief_steps_done "$(__chief_release_git rev-parse --short HEAD)"
   fi
@@ -1172,7 +1400,7 @@ function __chief_release_engine() {
     if [[ "${CHIEF_CFG_UPDATE_BRANCH:-}" == "$track" ]]; then
       __chief_release_already "already ${track}"
     elif __chief_release_todo; then
-      chief.config-set --yes update_branch "$track" >/dev/null 2>&1 || { __chief_steps_fail "could not update your config"; return 1; }
+      chief.config set --yes update_branch "$track" >/dev/null 2>&1 || { __chief_steps_fail "could not update your config"; return 1; }
       __chief_steps_done "CHIEF_CFG_UPDATE_BRANCH=${track}"
     fi
   fi
@@ -1184,8 +1412,13 @@ function __chief_release_engine() {
     summary+=("Last tag      $(__chief_release_git describe --tags --abbrev=0 "${remote}/main" 2>/dev/null || echo none)")
     [[ -n "$pr_url" ]] && summary+=("Pull request  ${pr_url}")
     if $gh_ok; then summary+=("GitHub CLI    signed in"); else summary+=("GitHub CLI    not signed in (gh auth login)"); fi
-    if [[ $phase == nextdev ]] && ((ahead == 0)); then
+    if [[ $phase == nextdev ]] && ! $nextdev_pending && ((ahead == 0)); then
       __chief_steps_end "Release ${rel} is complete; dev is on ${next}-dev." "${summary[@]}"
+    elif [[ $phase == nextdev ]]; then
+      __chief_steps_end "Next" "${summary[@]}"
+      echo
+      echo "  Release ${rel} is out; finish starting ${next}-dev with:"
+      echo -e "  ${CHIEF_COLOR_GREEN}chief.release publish --next ${next}${CHIEF_NO_COLOR}"
     else
       __chief_steps_end "Next" "${summary[@]}"
       echo
@@ -1218,6 +1451,8 @@ function __chief_release_parse_opts() {
       --dry-run)  dry=true; shift ;;
       --yes|-y)   yes=true; shift ;;
       --admin)    admin=true; shift ;;
+      --no-ci)    noci=true; shift ;;
+      --run-tests) runtests=true; shift ;;
       *)          __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
@@ -1242,12 +1477,56 @@ function __chief_release_pages_ruby() {
   return 1
 }
 
-function chief.release_pages() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+# Stop a Jekyll preview that holds <port> (from another terminal, or left behind).
+# Another program on the port is named and left alone; returns 1 then.
+function __chief_release_pages_free_port() {
+  local port="$1" pid cmd pids i
+  command -v lsof >/dev/null 2>&1 || return 0
+  pids="$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null)"
+  [[ -z "$pids" ]] && return 0
+  for pid in $pids; do
+    cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
+    if [[ "$cmd" != *jekyll* ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} port ${port} is in use by another program (pid ${pid}: ${cmd%% *}). Stop it, then run this again." >&2
+      return 1
+    fi
+  done
+  echo -e "${CHIEF_COLOR_BLUE}Stopping the preview already running${CHIEF_NO_COLOR} (pid $(echo $pids))..."
+  kill $pids 2>/dev/null
+  for ((i = 0; i < 20; i++)); do
+    lsof -nP -tiTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 || return 0
+    sleep 0.25
+  done
+  kill -9 $pids 2>/dev/null
+  sleep 0.5
+  return 0
+}
+
+# Open <url> in the browser once it answers (up to about a minute: the first run installs gems).
+function __chief_release_pages_open_when_up() {
+  local url="$1" i
+  for ((i = 0; i < 120; i++)); do
+    if curl -fsS -o /dev/null "$url" 2>/dev/null; then
+      if command -v open >/dev/null 2>&1; then
+        open "$url" >/dev/null 2>&1
+      elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$url" >/dev/null 2>&1
+      fi
+      return 0
+    fi
+    sleep 0.5
+  done
+}
+
+function __chief_release_cmd_pages() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release pages [--no-open]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-  Serves docs/ at http://127.0.0.1:4000 with the same Jekyll theme GitHub Pages uses.
+  Serves docs/ at http://127.0.0.1:4000 with the same Jekyll theme GitHub Pages uses,
+  and opens it in your browser once it answers.
   This is a local preview. It does not push. The live site builds from main.
+  A preview already running (another terminal, or one left behind) is stopped first.
+  If another program holds port 4000, it says which and stops.
   Ctrl+C stops it.
   Needs Homebrew Ruby 3.3 (brew install ruby@3.3). The first run installs the
   Pages gems into docs/vendor, which is not committed.
@@ -1256,18 +1535,25 @@ ${CHIEF_COLOR_GREEN}Demo animations:${CHIEF_NO_COLOR}
   docs/plugin-development.md, under Releasing Chief
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --no-open      Don't open the browser
   -?, --help     Show this help
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  if [[ -n "$1" ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-    echo -e "$USAGE"
-    return 1
-  fi
+  and dev_tools is on (chief.config set dev_tools true)."
+  local open_browser=true arg
+  for arg in "$@"; do
+    case "$arg" in
+      -\?|--help) echo -e "$USAGE"; return 0 ;;
+      --no-open) open_browser=false ;;
+      *)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
+        echo -e "$USAGE"
+        return 1
+        ;;
+    esac
+  done
 
-  local rubybin docs
+  local rubybin docs url="http://127.0.0.1:4000"
   rubybin="$(__chief_release_pages_ruby)" || {
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Ruby 3.3 is not installed. Run: brew install ruby@3.3" >&2
     return 1
@@ -1278,7 +1564,13 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
     return 1
   fi
 
+  __chief_release_pages_free_port 4000 || return 1
+
   export PATH="${rubybin}:/opt/homebrew/bin:${PATH}"
+  if $open_browser; then
+    # In a subshell, so an interactive shell prints no job number.
+    ( __chief_release_pages_open_when_up "$url" & )
+  fi
   (
     cd "$docs" || exit 1
     if [[ ! -f Gemfile ]]; then
@@ -1295,60 +1587,97 @@ EOF
       echo "Installing the GitHub Pages gems (once)..."
       bundle install || exit 1
     fi
-    echo "Pages preview: http://127.0.0.1:4000  (Ctrl+C to stop)"
+    echo "Pages preview: ${url}  (Ctrl+C to stop)"
     exec bundle exec jekyll serve --host 127.0.0.1 --port 4000
   )
 }
 
-function chief.release_status() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+function chief.release() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <status|prepare|publish|pages> [options]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+  Release tooling for Chief maintainers. Each command has its own help:
+  $FUNCNAME <command> -?
+
+${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
+  status                  Where the release stands and what to run next
+  prepare --next vX.Y.Z   Optional: stage the release on dev (tests, bump, commit, push)
+  publish --next vX.Y.Z   The whole release, resuming wherever it stands
+  pages                   Preview docs/ the way GitHub Pages will build it
+
+${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
+  and dev_tools is on (chief.config set dev_tools true)."
+  local verb="${1:-}"
+  case "$verb" in
+    status|prepare|publish|pages) shift; "__chief_release_cmd_${verb}" "$@" ;;
+    ""|-\?|--help) echo -e "$USAGE" ;;
+    *)
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.release command: $verb" >&2
+      echo -e "$USAGE"
+      return 1
+      ;;
+  esac
+}
+
+function __chief_release_cmd_status() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release status
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Shows where the current release stands: which steps are done, which come next,
   and the command to run. Changes nothing.
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
   __chief_release_ready || return 1
   local mode=status dry=false
+  local rc
   __chief_release_engine status false "" ""
+  rc=$?
+  # A run that stopped early keeps its step log for the failure output; remove it now.
+  __chief_steps_cleanup
+  return $rc
 }
 
-function chief.release_prepare() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --next vX.Y.Z [--dry-run] [--yes]
+function __chief_release_cmd_prepare() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release prepare --next vX.Y.Z [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Optional. Stages the release on dev without publishing anything: checks, runs the
   test suite, bumps VERSION / release notes / badges to the release version, then
   commits \"Release vX.Y.Z\" and pushes dev (after you confirm).
-  chief.release_publish does this too when it has not been done, so use this only
+  chief.release publish does this too when it has not been done, so use this only
   when you want to review before going public. Re-running continues where it stopped.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --next vX.Y.Z  Required. The next development version; the release's Dev Branch badge
-                 shows it (use the same --next with chief.release_publish).
+                 shows it (use the same --next with chief.release publish).
   --dry-run      Show every step and what it would do; change nothing
   --yes, -y      Don't ask before committing and pushing
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
   __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
   local mode=prepare
+  local rc
   __chief_release_engine prepare "$dry" "$next" ""
+  rc=$?
+  # A run that stopped early keeps its step log for the failure output; remove it now.
+  __chief_steps_cleanup
+  return $rc
 }
 
-function chief.release_publish() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --next vX.Y.Z [--admin] [--track main|dev] [--dry-run] [--yes]
+function __chief_release_cmd_publish() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release publish --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--track main|dev] [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Releases the version on dev and starts the next development cycle, in one run:
-    checks, tests, bump, commit and push dev (if chief.release_prepare has not done it),
+    checks, bump, commit and push dev (if chief.release prepare has not done it),
     open the dev → main pull request, wait for CI, merge, tag, create the GitHub release,
     merge main back into dev, start vX.Y.Z-dev, commit and push dev.
   It asks before every push, merge and publish. If it stops for any reason, run the
@@ -1359,24 +1688,34 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --admin         Merge with your admin rights when main's branch rules require a review you
                   can't give yourself (gh pr merge --admin). Without it, a review-required
                   pull request stops the release with a hint instead of merging.
+  --no-ci         Don't wait for CI on the pull request. Without it the release waits for the
+                  checks to pass, and stops if none are reported before the timeout.
+                  With --no-ci the test suite runs on this machine first.
+  --run-tests     Also run the test suite on this machine before pushing. Without it the
+                  tests run only in CI, which must pass before the merge.
   --track BRANCH  Also switch your own Chief updates to main or dev (CHIEF_CFG_UPDATE_BRANCH).
                   Without it your config is not touched.
   --dry-run       Show every step and what it would do; change nothing
   --yes, -y       Don't ask before pushes, merges and publishing
 
 ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME --next v3.2.1 --dry-run
-  $FUNCNAME --next v3.3.0
-  $FUNCNAME --next v3.2.1 --admin      # main requires a review; bypass it as repo admin
+  chief.release publish --next v3.2.1 --dry-run
+  chief.release publish --next v3.3.0
+  chief.release publish --next v3.2.1 --admin      # main requires a review; bypass it as repo admin
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
   __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
   local mode=publish
-  __chief_release_engine publish "$dry" "$next" "$track" "$admin"
+  local rc
+  __chief_release_engine publish "$dry" "$next" "$track" "$admin" "$noci" "$runtests"
+  rc=$?
+  # A run that stopped early keeps its step log for the failure output; remove it now.
+  __chief_steps_cleanup
+  return $rc
 }

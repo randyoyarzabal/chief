@@ -39,7 +39,7 @@ Chief comes with several comprehensive plugins ready to use:
 | **Git** | `chief.git_*` | Enhanced git operations, branch management |
 | **SSH** | `chief.ssh_*` | SSH key management, connection helpers |
 | **AWS** | `chief.aws_*` | AWS credential management, S3 operations |
-| **Secrets** | `chief.secrets_*` | Encrypted secrets file (Ansible Vault or GPG) |
+| **Secrets** | `chief.secrets` (edit, load, save, status, forget) | Encrypted secrets file (Ansible Vault or GPG) |
 | **Vault** | `chief.vault_*` | HashiCorp Vault read/write |
 | **Python** | `chief.python_*` | Python environment and tool helpers |
 
@@ -155,10 +155,10 @@ chief.aws_set-role         # Switch AWS IAM roles (plugin off by default)
 chief.aws_export-creds     # Export AWS credentials to the environment
 
 # Secrets plugin (encrypted file)
-chief.secrets_file-edit         # Create/edit encrypted secrets file (Ansible Vault or GPG)
-chief.secrets_file-edit --load  # Create/edit and auto-load secrets
-chief.secrets_file-load         # Load secrets into environment
-chief.secrets_password-save     # Save the password so loading does not prompt
+chief.secrets edit         # Create/edit encrypted secrets file (Ansible Vault or GPG)
+chief.secrets edit --load  # Create/edit and auto-load secrets
+chief.secrets load         # Load secrets into environment
+chief.secrets save     # Save the password so loading does not prompt
 
 # Vault plugin (HashiCorp Vault KV)
 chief.vault_read-secret         # Read secret from Vault
@@ -185,21 +185,20 @@ chief.plugin myproject
 chief.plugin init weather
 ```
 
-### Symlink mode: reuse a script as a plugin
+### A plugin outside the plugins directory
 
-If you already have a shell script in a repository (for example under `scripts/`) and want Chief to load it without renaming it, install a plugin symlink:
+`chief.plugin link <dir-or-file>` loads a plugin that is not in the plugins checkout. Pass a `<name>/` package, or a bare `<name>_chief-plugin.sh` file, the same flat file the plugins directory still loads. The file stays where it is, so `BASH_SOURCE` still points at it. The path is recorded in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` on this host only. `chief.plugin unlink <name>` removes the entry. `chief.plugin delete` does not remove a linked plugin.
 
 ```bash
-chief.plugin teamtools ./scripts/team_tools.sh
+chief.plugin link ~/code/weather
+chief.plugin link ~/code/lab/lab_chief-plugin.sh
 ```
 
-Chief writes `teamtools_chief-plugin.sh` in your configured plugins directory pointing at that script.
+A path that is missing, or that is not a package and not a `<name>_chief-plugin.sh` file, is skipped with one warning per shell. Chief still loads.
 
-**Feature — portable links for teams:** When the script path is under the **same directory tree** as the plugin file (typical when both live in one git checkout, including a cloned remote-plugins directory), the symlink target is **relative** (for example `../scripts/team_tools.sh`). That survives `git push` / `git clone` on other machines. If the script is only reachable by an absolute path outside that tree, Chief uses an absolute symlink target and warns you—it is fine for a personal machine but should not be committed for a shared remote-plugins repo.
+### Symlinks in the plugins directory
 
-After changing or recreating links, commit the `*_chief-plugin.sh` symlink as usual. On Windows, ensure your Git client can create/checkout symlinks if you rely on this workflow.
-
-**Links whose target is missing on a machine:** a plugin symlink can point into a checkout that only some machines have (for example a link into a sibling repo that exists on your laptop but not on servers). Chief skips such a plugin without failing the load. Interactive shells show a yellow warning naming the plugin and its link target, and `chief.reload` lists it as `missing:`. If the plugin is meant to be absent on that machine, disable it there (`chief.plugin disable <name>`, or `CHIEF_CFG_PLUGINS_DISABLED_USER` in that machine's config) and the warning goes away.
+A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error. `chief.plugin <name> <existing-script>` no longer creates a symlink; it refuses and points at `chief.plugin link`.
 
 ### Plugin Template
 
@@ -340,6 +339,17 @@ function myproject.setup() {
 # MYPROJECT_DEPLOY_DIR="/custom/path"
 ```
 
+### Tab completion for your commands
+
+`chief.complete <command> <word>...` makes Tab offer those words after your command. Call it in the plugin file, after the function:
+
+```bash
+function lab.vm() { ... }
+chief.complete lab.vm start stop status
+```
+
+For a `chief.*` command, the `--options` in its help text (or in its `case` patterns) complete too. It only takes effect when the user has turned completion on (`CHIEF_CFG_COMPLETION=true`, Bash 4+), and it still applies after `chief.reload`.
+
 ### Interactive Features
 
 Create interactive functions using Chief's built-in utilities:
@@ -440,8 +450,9 @@ function myproject.deploy() {
 | `__chief_steps_would [detail]` | Marks the next step `○ Would:` for a `--dry-run` |
 | `__chief_steps_note "text"` | Prints a line that stays, such as a problem found |
 | `__chief_steps_end ["Summary title" [line...]]` | Finishes and prints a summary |
+| `__chief_steps_cleanup` | Removes the run's log. `__chief_steps_end` does this; call it yourself when you stop early (after `__chief_steps_fail` and `__chief_steps_show_log`) |
 
-Commands given to `__chief_steps_exec` run without the terminal (so stray output can't disturb the display); shell functions keep it, so password prompts inside them still work. `chief.release_publish` (maintainers) is a full example.
+Commands given to `__chief_steps_exec` run without the terminal (so stray output can't disturb the display); shell functions keep it, so password prompts inside them still work. Ctrl+C during a run (or during `chief.etc_spinner` / `__chief_spin`) stops the running command, marks the step interrupted, removes the temp files and restores the shell's previous Ctrl+C handling; you don't need to handle it yourself. `chief.release publish` (maintainers) is a full example.
 
 ---
 
@@ -531,7 +542,7 @@ function devops.load_secrets() {
     
     if [[ -f "$secrets_file" ]]; then
         echo "Loading team secrets..."
-        chief.secrets_file-load "$secrets_file"
+        chief.secrets load "$secrets_file"
     else
         echo "Team secrets file not found: $secrets_file"
     fi
@@ -747,9 +758,9 @@ For team development, set up remote plugin synchronization:
 
 ```bash
 # Configure remote plugins in chief.config
-chief.config-set PLUGINS_TYPE "remote"
-chief.config-set PLUGINS_GIT_REPO "git@github.com:yourteam/bash-plugins.git"
-chief.config-set PLUGINS_PATH "$HOME/team_plugins"
+chief.config set PLUGINS_TYPE "remote"
+chief.config set PLUGINS_GIT_REPO "git@github.com:yourteam/bash-plugins.git"
+chief.config set PLUGINS_PATH "$HOME/team_plugins"
 
 # Update plugins from remote repository
 chief.plugin update
@@ -822,28 +833,30 @@ Release tooling lives in `libs/dev/plugins/` and is **not** part of what users g
 One-time setup on your machine:
 
 ```bash
-chief.config-set dev_tools true   # then: chief.reload
+chief.config set dev_tools true   # then: chief.reload
 gh auth login                     # the release step uses the GitHub CLI
 ```
 
 Release:
 
 ```bash
-chief.release_status                          # where things stand (read-only)
-chief.release_pages                           # preview docs/ at http://127.0.0.1:4000
-chief.release_publish --next v3.2.1 --dry-run # every step, changes nothing
-chief.release_publish --next v3.2.1           # do it
+chief.release status                          # where things stand (read-only)
+chief.release pages                           # preview docs/ at http://127.0.0.1:4000 and open it
+chief.release publish --next v3.2.1 --dry-run # every step, changes nothing
+chief.release publish --next v3.2.1           # do it
 ```
 
-`chief.release_pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
+`chief.release pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
 
-`chief.release_publish` runs: checks → test suite → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
+`chief.release publish` runs: checks → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
 
-To review the release commit before going public, run `chief.release_prepare` first, then `chief.release_publish` when ready.
+The test suite runs in CI on the pull request, and the release won't merge unless it passes, so it isn't run on your machine too. Add `--run-tests` to run it locally as well. With `--no-ci` (no CI to wait for) it runs locally instead. `chief.release prepare` always runs it locally.
 
-If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release_publish --next v3.2.1 --admin`.
+To review the release commit before going public, run `chief.release prepare` first, then `chief.release publish` when ready.
 
-**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, `chief.release_status` prints the exact commands, filled in with your versions. They rename the release notes (keeping what you wrote), update `VERSION` and the Dev Branch badge, then commit and push dev:
+If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release publish --next v3.2.1 --admin`.
+
+**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, `chief.release status` prints the exact commands, filled in with your versions. They rename the release notes (keeping what you wrote), update `VERSION` and the Dev Branch badge, then commit and push dev:
 
 ```bash
 cd ~/.chief
@@ -859,9 +872,10 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Clip | Tape | Gif |
 |------|------|-----|
 | Install | `chief-demo-install.tape` | `chief-demo-install.gif` |
-| Banner | `chief-demo-banner.tape` | `chief-demo-banner.gif` |
-| Prompt | `chief-demo-multiline.tape` | `chief-demo-multiline.gif` |
-| Git prompt | `chief-demo-prompt.tape`, then `chief-demo-legend.tape` | `chief-demo-prompt.gif`, then `chief-demo-legend.gif` |
+| Banner | `chief-demo-banner.tape`, then `chief-demo-indicators.tape` | `chief-demo-banner.gif`, then `chief-demo-indicators.gif` |
+| Prompt | `chief-demo-gallery.tape` (a still: its last frame is `chief-prompt-styles.png`), `chief-demo-styles.tape`, then `chief-demo-legend.tape` | `chief-prompt-styles.png`, `chief-demo-styles.gif`, then `chief-demo-legend.gif` |
+| Settings | `chief-demo-list.tape` | `chief-demo-list.gif` |
+| README | `chief-demo-hero.tape` | `chief-demo-hero.gif` |
 | Updates | `chief-demo-update.tape` | `chief-demo-update.gif` |
 | Plugins | `chief-demo-plugins.tape` | `chief-demo-plugins.gif` |
 | Help | `chief-demo-help.tape` | `chief-demo-help.gif` |
@@ -870,20 +884,20 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Profile and config | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
 | Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
 
-`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.shared profile` and `chief.shared config` at a throwaway plugins directory and prints each file with `cat`. Those scripts are sourced inside `Hide`.
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install: the blocks style on two lines, as a made-up login (`CHIEF_DEMO_STYLE` picks another style). The Install clip ends by starting Chief and setting the blocks style; it clones `main`, so render it only when `main` has the prompt styles. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.config profile` and `chief.config shared` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config list`. `chief-demo-gallery.sh` prints each style's prompt once for the still. `chief-demo-hero-setup.sh` (README) adds made-up secrets, a made-up `ship` plugin and a local remote to the Secrets sandbox, so the clip can edit and push the secrets and run `chief.git_commit`. `chief-demo-banner-setup.sh` uses a throwaway config copy so the clip can run `chief.config set banner_style compact`.  Those scripts are sourced inside `Hide`. Every tape needs a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
 
-The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 17 (full logo, the repository line, then the compact logo). The Prompt tape is Rows 12 and starts with multiline off. The page copy for Prompt omits `--yes`; the tape passes it so the recording does not wait for a prompt. The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.shared profile`, then `chief.shared config`. Each prints the file and leaves it unchanged.
+The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 28 (full logo, the `chief.config set` output, then the compact logo). The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.config profile`, then `chief.config shared`. Each prints the file and leaves it unchanged.
 
-Preview with `chief.release_pages` at http://127.0.0.1:4000. Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
+Preview with `chief.release pages` at http://127.0.0.1:4000; it opens the browser, and stops a preview already running first (`--no-open` keeps the browser closed). Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
 
-Do not commit `docs/Gemfile`, `docs/Gemfile.lock`, `docs/vendor`, or `docs/.bundle`. `chief.release_pages` writes those for the preview.
+Do not commit `docs/Gemfile`, `docs/Gemfile.lock`, `docs/vendor`, or `docs/.bundle`. `chief.release pages` writes those for the preview.
 
 **Re-render.** Run this from the repo root. Homebrew `ffmpeg` must be on that `PATH` (VHS reports that ffmpeg is missing when it is not). VHS 2.0 only accepts `Set Shell bash`. The shell is already `--noprofile --norc`, so each tape sources its setup inside `Hide`, then `clear`, then `Show`.
 
 One tape:
 
 ```bash
-env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-prompt.tape
+env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-styles.tape
 ```
 
 Every tape, same command:
@@ -898,7 +912,7 @@ env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" bash -c '
 
 `Sleep` is wall-clock from when it is issued. It does not wait for the command to finish. A clone that outlasts the sleep is cut off. The Install tape waits for `Installation script finished` and then sleeps 8 seconds so the summary stays on screen.
 
-**Shared recording rules.** Menlo 16, Columns 80, Padding 16. Set `Rows` to the text plus the prompt: the Chief prompt is two lines, the Install prompt is one. Leave a `Sleep` at the end so the result can be read. Words wrap on spaces. Do not widen `Columns` to avoid a wrap. A command longer than 80 columns wraps on a space. A token with no space, such as the install URL, breaks at column 80. Public commands only. No `__` functions on screen. `env -u NO_COLOR` keeps the Chief colors. Quote a tape string that contains an apostrophe with backticks (`Type \`...\``). A double-quoted tape string ends at the apostrophe.
+**Shared recording rules.** MesloLGLDZ Nerd Font Mono 16, Columns 80, Padding 16 (the prompt clips: 18, 72, 20). Set `Rows` to the text plus the prompt: the Chief prompt is two lines, the Install prompt is one. Leave a `Sleep` at the end so the result can be read. Words wrap on spaces. Do not widen `Columns` to avoid a wrap. A command longer than 80 columns wraps on a space. A token with no space, such as the install URL, breaks at column 80. Public commands only. No `__` functions on screen. `env -u NO_COLOR` keeps the Chief colors. Quote a tape string that contains an apostrophe with backticks (`Type \`...\``). A double-quoted tape string ends at the apostrophe.
 
 **Identity.** Chief-prompt clips use login `riley`, host `devbox`, prompt `riley@devbox`. The demo shell sets `CHIEF_HOST=devbox` and replaces `\u` with `riley`. User plugins enabled: `tf`, `helm`, `ship`, `logs`. Disabled: `scan` (`CHIEF_CFG_PLUGINS_DISABLED_USER=scan`). The demo alias is `c`, so the personal prefix is not on screen. Never the real login, the real hostname, or this machine's user plugins.
 
@@ -912,7 +926,7 @@ That command needs the network. It clones Chief from GitHub main into the throwa
 
 **Updates.** Throwaway checkout only. The setup script clones this repo under `/tmp/cu` and points that clone's origin at a local bare repo one commit ahead. It does the same for a plugins repo of the demo plugin names. Never fetch or pull the real `~/.chief` checkout or the real plugins repo. The visible commands are `chief.update` (answer `y`) and `chief.plugin update`. The setup stubs `chief.reload` so the pull does not reload this machine's config, and it `cd`s to the sandbox twice so `chief.update` does not `cd` back to the real checkout (that path would show in the prompt). The clip is 52 rows: the banner, both pulls (including git's progress lines), and the prompts. The load line lists the demo plugins in alphabetical order (`helm`, `logs`, `ship`, `tf`, with `scan` off). After `chief.plugin update` the prompt is in the throwaway plugins directory, `/tmp/cu/plug`.
 
-**Secrets.** Only the throwaway file under `/tmp/riley`. Never call `chief.secrets_password-status` or `chief.secrets_file-load` with no file argument. With no file, those commands use this machine's secrets.
+**Secrets.** Only the throwaway file under `/tmp/riley`. Never call `chief.secrets status` or `chief.secrets load` with no file argument. With no file, those commands use this machine's secrets.
 
 ---
 

@@ -24,12 +24,26 @@ if [[ "${1:-}" == "--setup" ]]; then
   export CHIEF_CFG_GIT_PROMPT=true
   export CHIEF_CFG_COLORED_PROMPT=true
   export CHIEF_CFG_MULTILINE_PROMPT=true
+  # Every clip shows the blocks style on two lines (CHIEF_DEMO_STYLE picks another).
+  # The styled prompts read $USER, so the clip's made-up login goes there too.
+  export CHIEF_CFG_PROMPT_STYLE="${CHIEF_DEMO_STYLE:-blocks}"
+  # And the right side (status, time taken, 12-hour clock), as in the Prompt clips.
+  export CHIEF_CFG_PROMPT_RIGHT=true
+  export CHIEF_CFG_PROMPT_CLOCK=12
+  PS0='${__CHIEF_PS0[__CHIEF_CMD_T0=SECONDS,0]}'
+  export USER=riley
   export CHIEF_HOST=devbox
+  # Job control off: macOS bash prints "child setpgid" for pipelines in a recorded shell.
+  set +m
   # The recording must not list this machine's plugins.
   export CHIEF_CFG_PLUGINS_DISABLED_USER=scan
   __chief_get_plugins() { echo "tf|helm|ship|logs"; }
-  # Demo prefix. The host config's alias is not part of the clip.
-  export CHIEF_CFG_ALIAS=c
+  # Tab completion lists plugin names from the plugins folder; same made-up list.
+  __chief_complete_user_plugins() { printf '%s\n' tf helm ship logs; }
+  # Nor where this machine's plugins live (chief.plugin status "Where:").
+  __chief_plugin_status_where() { return 0; }
+  # No alias: clips show chief.*, not the host config's alias (the banner clips set their own).
+  unset CHIEF_CFG_ALIAS
   prompt_tag='\w'
 
   export GIT_PS1_SHOWDIRTYSTATE=true
@@ -49,6 +63,8 @@ if [[ "${1:-}" == "--setup" ]]; then
   fi
 
   __chief_demo_prompt() {
+    local rc=$?
+    ( exit $rc )
     __chief_build_git_prompt
     # \u is the real login. The clip uses a made-up name.
     PS1="${PS1//\\u/riley}"

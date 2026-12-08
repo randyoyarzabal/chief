@@ -29,7 +29,7 @@ CHIEF_CFG_BANNER_INDICATORS="alias plugins tracking secrets"
 CHIEF_CFG_BANNER_STYLE="full"
 
 # Older configs: CHIEF_CFG_BANNER_SHOW_PLUGINS=false / CHIEF_CFG_BANNER_SHOW_TRACKING=false
-# still hide those indicators until chief.config-update, which leaves those lines out.
+# still hide those indicators until chief.config update, which leaves those lines out.
 # Hide an indicator by taking its name out of CHIEF_CFG_BANNER_INDICATORS.
 
 # If set to true, will warn at start-up when Chief is loaded by Bash older than 4.0
@@ -74,6 +74,14 @@ CHIEF_CFG_PLUGINS_TYPE="local"
 # For remote plugins: This is where the remote repository will be cloned to.
 CHIEF_CFG_PLUGINS_PATH="${HOME}/chief_plugins"
 
+# Package folders, or bare <name>_chief-plugin.sh files, on this host that are not in
+# the plugins directory. Space- or colon-separated. A leading ~ expands. Empty means
+# no extra plugins. This host only: a shared config cannot set it.
+# chief.plugin link adds a folder or a file; chief.plugin unlink removes one.
+# Example:
+#   CHIEF_CFG_PLUGINS_EXTRA_PATHS="${HOME}/code/chief-bb ${HOME}/code/lab/lab_chief-plugin.sh"
+CHIEF_CFG_PLUGINS_EXTRA_PATHS=""
+
 # GIT REPOSITORY CONFIGURATION if CHIEF_CFG_PLUGINS_TYPE="remote"
 # Only used if CHIEF_CFG_PLUGINS_TYPE="remote", this is the URL of the remote repository to clone.
 # If using ssh, make sure you have the correct SSH keys set up.
@@ -100,9 +108,9 @@ CHIEF_CFG_PLUGINS_GIT_PATH=""
 # settings (config.sh), start-up code (profile.sh) and encrypted secrets (secrets), loaded after
 # the shared ones (.chief_shared-config.sh, .chief_shared-profile.sh, .chief_shared-secrets).
 # Use the same name on every host, even where your login name differs. Letters, digits, . _ -
-# Set it with: chief.config-set user <name>   (or: chief.plugin repo <url> --user <name>)
+# Set it with: chief.config set user <name>   (or: chief.plugin repo <url> --user <name>)
 # The repo becomes a team repo when someone first creates users/<name>/ (for example with
-# chief.shared profile --personal); from then on Chief warns on hosts where it isn't set.
+# chief.config profile --personal); from then on Chief warns on hosts where it isn't set.
 CHIEF_CFG_USER=""
 
 # If set to true, a new terminal checks the remote plugins repo and asks before pulling.
@@ -123,17 +131,18 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 # $> chief.plugin sample
 
 # If you have existing bash functions or scripts that you want to use as plugins,
-# you can rename the file file in this directory as "<plugin name>_chief-plugin.sh"
-# or make a symlink to it in this directory with the name "<plugin name>_chief-plugin.sh"
+# leave them where they are and run chief.plugin link on the package folder or the
+# bare <name>_chief-plugin.sh file. A symlink in this directory is not loaded:
+# Chief warns once per shell and names the chief.plugin link command to use instead.
+# A link whose target is missing on this host is skipped, with no error.
 #
-# For example, if you have a script named "lab.sh" in the directory,
-# you can create a symlink to it in the directory as "lab_chief-plugin.sh"
-# Or rename it to "lab_chief-plugin.sh" and it will be loaded as a plug-in.
+# A package at ~/code/weather (weather/weather_chief-plugin.sh):
+# $> chief.plugin link ~/code/weather
+# A bare file, the same flat file this directory still loads:
+# $> chief.plugin link ~/code/lab/lab_chief-plugin.sh
 #
 # Command: chief.plugin <plugin name> <path-to-existing-script>
-# creates that symlink for you. When the script is under the same directory tree as this
-# plugins directory, Chief uses a relative symlink target so git clones work on other machines
-# (team / remote plugin repos). Otherwise the target is absolute; see chief.plugin -?
+# still creates a symlink. Prefer chief.plugin link for a plugin outside this directory.
 
 # You can define your own starting template for plugins, otherwise 
 # the default template will be used: "${CHIEF_PATH}/templates/chief_plugin_template.sh"
@@ -153,8 +162,8 @@ CHIEF_CFG_PLUGINS_DISABLED_USER=""
 CHIEF_CFG_PLUGINS_ENABLED_CONTRIB=""
 
 # DEV TOOLS (Chief maintainers only)
-# Loads maintainer tooling from libs/dev/plugins, such as chief.release_status,
-# chief.release_prepare and chief.release_publish. It only takes effect when Chief's own
+# Loads maintainer tooling from libs/dev/plugins, such as chief.release status,
+# chief.release prepare and chief.release publish. It only takes effect when Chief's own
 # checkout ($CHIEF_PATH) is on the "dev" branch; on main or a release it never loads.
 CHIEF_CFG_DEV_TOOLS=false
 ####################################
@@ -179,6 +188,27 @@ CHIEF_CFG_SHORT_PATH=false
 # in deep directory structures. The first line shows path, git info, etc., and the second
 # line shows the actual prompt symbol.
 CHIEF_CFG_MULTILINE_PROMPT=false
+
+# Prompt style: legacy (Chief's original prompt), blocks (colored blocks with arrows),
+# classic (dark blocks with thin dividers) or lean (colored text, no blocks).
+#   blocks and classic draw arrows from a Powerline or Nerd font; without one they show as
+#   boxes, so use lean. blocks, classic and lean need Bash 4.4 or newer; on older Bash Chief
+#   warns at start-up and uses legacy. CHIEF_CFG_MULTILINE_PROMPT picks one line or two.
+CHIEF_CFG_PROMPT_STYLE="legacy"
+
+# Right side of the prompt (blocks, classic and lean): the last command's status, the Python
+# virtual environment, how long the last command took (over 2 seconds) and the time. On two
+# lines it sits at the end of the first line; on one line, at the right edge of the terminal.
+CHIEF_CFG_PROMPT_RIGHT=false
+
+# The clock on the right side: "24" (15:07) or "12" (3:07p, a or p for am/pm).
+CHIEF_CFG_PROMPT_CLOCK="24"
+
+# Show the host and the user in the prompt (every style): always, never, or auto (only over
+# SSH or as root). auto keeps your own machine's prompt short and still says where you are
+# when you log in elsewhere. CHIEF_HOST (below) still changes the host name shown.
+CHIEF_CFG_PROMPT_HOST="always"
+CHIEF_CFG_PROMPT_USER="always"
 
 # Override hostname display in prompt: Set this environment variable to customize the 
 # hostname shown in Chief's prompt. Useful for systems where you want to mark/identify
@@ -207,12 +237,17 @@ CHIEF_CFG_MULTILINE_PROMPT=false
 # If set to true, will use colored ls command.
 CHIEF_CFG_COLORED_LS=false
 
-# If set to true, chief.config-set will prompt for confirmation before modifying config file.
+# Tab completion for chief.* commands (Bash 4 or newer): options, chief.config set setting
+# names and their values, chief.config, chief.secrets and chief.plugin subcommands, plugin names.
+# Off by default. A command that already has a completion (yours, bash-completion's) keeps it.
+CHIEF_CFG_COMPLETION=false
+
+# If set to true, chief.config set will prompt for confirmation before modifying config file.
 # Set to false for non-interactive operation by default (useful for automation/scripts).
 # Individual commands can still use --yes to skip prompts regardless of this setting.
 CHIEF_CFG_CONFIG_SET_INTERACTIVE=true
 
-# If set to true, chief.config-update will create timestamped backups when making changes.
+# If set to true, chief.config update will create timestamped backups when making changes.
 # Set to false to skip backup creation (useful for automation where you handle backups externally).
 # Only creates backups when actual changes are made to configuration file.
 CHIEF_CFG_CONFIG_UPDATE_BACKUP=true
@@ -226,20 +261,20 @@ CHIEF_CFG_CONFIG_UPDATE_BACKUP=true
 # Note: Standard SSH keys (id_rsa, id_ed25519, etc.) are automatically used by SSH clients.
 #
 # Load your SSH keys into ssh-agent at start-up (and on chief.reload). Off by default.
-# Turn on with: chief.config-set ssh_load_keys true   (any time: chief.ssh_load-keys)
+# Turn on with: chief.config set ssh_load_keys true   (any time: chief.ssh_load-keys)
 CHIEF_CFG_SSH_LOAD_KEYS=false
 
 # Where the keys are. Optional: Chief uses ~/.ssh unless you set a different directory here.
 #CHIEF_CFG_SSH_KEYS_PATH="$HOME/.ssh"
 
-# Load your encrypted secrets at start-up, instead of a chief.secrets_file-load line in
+# Load your encrypted secrets at start-up, instead of a chief.secrets load line in
 # ~/.bash_profile. Loads every secrets file that exists (shared, personal, this host), quietly.
 #   false  don't (default)
 #   true   in interactive shells: use the saved password, else prompt for it
 #   saved  in interactive shells: only files with a saved password; never prompts
-# Save a file's password once with: chief.secrets_password-save
+# Save a file's password once with: chief.secrets save
 # Quiet unless CHIEF_CFG_VERBOSE=true, which names the files it loaded; the banner shows it either way.
-# Turn on with: chief.config-set secrets_load true   (or per host in shared settings)
+# Turn on with: chief.config set secrets_load true   (or per host in shared settings)
 CHIEF_CFG_SECRETS_LOAD=false
 
 # Also load them in non-interactive shells (scripts, editors, AI tools): saved passwords only,

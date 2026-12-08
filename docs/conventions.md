@@ -28,7 +28,7 @@ Secrets do not live in the plugin file, in `files/`, or in the repo README. They
 | `--personal` | `users/<name>/secrets` | When the repo is a team repo |
 | `--local` | `~/.chief_user-secrets` | This host |
 
-Edit and load them with `chief.secrets_file-edit` and `chief.secrets_file-load`. With no file and no flag, edit opens the only secrets file that exists and does not ask. Load with no flag loads every secrets file that exists. `--shared`, `--personal`, and `--local` name one when more than one exists, or when you do not want that file. A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
+Edit and load them with `chief.secrets edit` and `chief.secrets load`. With no file and no flag, edit opens the only secrets file that exists and does not ask. Load with no flag loads every secrets file that exists. `--shared`, `--personal`, and `--local` name one when more than one exists, or when you do not want that file. A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
 
 ## Shared repo
 
@@ -55,7 +55,9 @@ When the plugin needs extra files, use a directory. The plugin file is sourced, 
   templates/
 ```
 
-`chief.plugin <name>` and `chief.plugin init <name>` create that directory. An existing flat file stays a flat file. `chief.plugin delete <name>` removes either form, and it asks first. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
+`chief.plugin <name>` and `chief.plugin init <name>` create that directory. An existing flat file stays a flat file. `chief.plugin delete <name>` removes either form, and it asks first. It refuses a package added with `chief.plugin link` and points at `chief.plugin unlink`. `README.md` is the usage. `files/` holds static dependencies. `scripts/` holds helper programs. `templates/` holds templates. Empty directories stay, with `.gitkeep`. Pack and install are in [Plugin Development](plugin-development.html#package-layout).
+
+`chief.plugin link <dir-or-file>` loads a package folder or a bare `<name>_chief-plugin.sh` that lives outside the plugins directory. The setting is `CHIEF_CFG_PLUGINS_EXTRA_PATHS`, on this host only. A symlink in the plugins directory is not loaded: use `chief.plugin link` instead.
 
 ---
 

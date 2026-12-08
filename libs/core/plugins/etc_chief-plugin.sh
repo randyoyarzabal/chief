@@ -402,6 +402,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -f, --force     Skip confirmations (use with extreme caution)
   -k, --keep      Keep temporary conversion file
   -n, --dry-run   Show what would be done without making changes
+  --allow-internal  Write to a disk that is not external or removable (refused otherwise)
   -?, --help      Show this help
 
 ${CHIEF_COLOR_RED}${CHIEF_SYMBOL_DANGER}  DANGER ZONE ${CHIEF_SYMBOL_DANGER}${CHIEF_NO_COLOR}
@@ -421,6 +422,8 @@ ${CHIEF_COLOR_GREEN}Linux:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Safety Features:${CHIEF_NO_COLOR}
 - Validates ISO file exists and is readable
 - Shows disk information before proceeding
+- Refuses internal, fixed, or virtual disks (diskutil info on macOS, lsblk RM/TRAN on Linux)
+  unless --allow-internal is given. -f does not skip this check
 - Multiple confirmation prompts
 - Automatically unmounts target disk
 - Cleans up temporary files
@@ -443,6 +446,7 @@ before running this command. Wrong disk number will destroy data!
   local force_mode=false
   local keep_temp=false
   local dry_run=false
+  local allow_internal=false
   local temp_file="/tmp/bootusb_$$.img"
 
   # Parse options and arguments
@@ -458,6 +462,10 @@ before running this command. Wrong disk number will destroy data!
         ;;
       -n|--dry-run)
         dry_run=true
+        shift
+        ;;
+      --allow-internal)
+        allow_internal=true
         shift
         ;;
       -\?|--help)
@@ -561,6 +569,20 @@ before running this command. Wrong disk number will destroy data!
     lsblk 2>/dev/null || echo -e "${CHIEF_COLOR_YELLOW}Please verify disk manually with 'lsblk' or 'sudo fdisk -l'${CHIEF_NO_COLOR}"
   fi
 
+  # Refuse a disk that isn't external or removable (the system disk, an internal drive,
+  # an APFS container) unless --allow-internal. -f only skips the questions, not this.
+  local disk_kind
+  if disk_kind=$(__chief_etc_disk_is_external "$os_type" "$disk_device"); then
+    echo -e "${CHIEF_COLOR_BLUE}Disk type:${CHIEF_NO_COLOR} $disk_kind"
+  elif [[ "$allow_internal" == true ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} $disk_device is not external or removable ($disk_kind). Continuing because of --allow-internal."
+  else
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $disk_device is not an external or removable disk ($disk_kind)." >&2
+    echo "Refusing to erase it. Check the number with 'diskutil list' (macOS) or 'lsblk' (Linux)." >&2
+    echo "If this really is the right disk, run again with --allow-internal." >&2
+    return 1
+  fi
+
   # Dry-run mode
   if [[ "$dry_run" == true ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}DRY RUN: Would perform these operations on $disk_device:${CHIEF_NO_COLOR}"
@@ -588,9 +610,9 @@ before running this command. Wrong disk number will destroy data!
     
     echo -e "${CHIEF_COLOR_BLUE}Step 4:${CHIEF_NO_COLOR} Write ISO to USB drive"
     if [[ "$os_type" == "macOS" ]]; then
-      echo "  Command: sudo dd if=$temp_file of=$raw_device bs=1m"
+      echo "  Command: sudo dd if=$temp_file of=$raw_device bs=1M status=progress"
     else
-      echo "  Command: sudo dd if=$iso_file of=$raw_device bs=1M"
+      echo "  Command: sudo dd if=$iso_file of=$raw_device bs=1M status=progress"
     fi
     echo -e "  ${CHIEF_COLOR_RED}${CHIEF_SYMBOL_WARNING}  This would COMPLETELY ERASE $disk_device${CHIEF_NO_COLOR}"
     echo ""
@@ -621,13 +643,13 @@ before running this command. Wrong disk number will destroy data!
     echo -e "${CHIEF_COLOR_RED}ALL DATA on the target disk will be PERMANENTLY LOST!${CHIEF_NO_COLOR}"
     echo ""
     
-    if [[ $(chief.etc_ask-yes-or-no "Is $disk_device the correct USB drive to ERASE?") != "yes" ]]; then
+    if ! chief.etc_ask-yes-or-no "Is $disk_device the correct USB drive to ERASE?"; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled by user${CHIEF_NO_COLOR}"
       return 0
     fi
     
     echo ""
-    if [[ $(chief.etc_ask-yes-or-no "Are you absolutely sure you want to DESTROY all data on $disk_device?") != "yes" ]]; then
+    if ! chief.etc_ask-yes-or-no "Are you absolutely sure you want to DESTROY all data on $disk_device?"; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled by user${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -666,7 +688,8 @@ before running this command. Wrong disk number will destroy data!
   echo -e "${CHIEF_COLOR_BLUE}Writing to USB drive... (this may take several minutes)${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_YELLOW}Please be patient and do not remove the USB drive${CHIEF_NO_COLOR}"
   
-  if ! sudo dd if="$source_file" of="$raw_device" bs=1m status=progress 2>/dev/null; then
+  # bs=1M works with BSD (macOS) and GNU dd; GNU rejects 1m. Progress is on stderr, so keep it visible.
+  if ! sudo dd if="$source_file" of="$raw_device" bs=1M status=progress; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Failed to write to USB drive"
     [[ "$os_type" == "macOS" && "$keep_temp" != true ]] && rm -f "$temp_file"
     return 1
@@ -978,8 +1001,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   else
     # If the file doesn't exist Or (file exists, and --force is passed).
     if [[ ! -f $1 ]] || ([[ -f $1 ]] && [[ $2 == '--force' ]]); then
-      echo "Writing '$key_str' to $1."
-      echo "$key_str" >$1
+      # Don't print the key. Create the file owner-only (umask 077), and tighten an existing
+      # file on --force, since umask only applies to new files.
+      if ( umask 077 && printf '%s\n' "$key_str" >"$1" ) && chmod 600 "$1"; then
+        echo "Wrote a new key to $1 (mode 600)."
+      else
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not write the key to $1" >&2
+        return 1
+      fi
     elif [[ -f $1 ]]; then
       echo "Key file: $1 already exists."
     fi
@@ -1438,8 +1467,17 @@ ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR} https://www.computerhope.com/unix
 
   echo -e "${CHIEF_COLOR_BLUE}Scheduling command:${CHIEF_NO_COLOR} $2"
   echo -e "${CHIEF_COLOR_BLUE}Execution time:${CHIEF_NO_COLOR} $1"
-  echo "source ${CHIEF_PATH}/chief.sh; $2" | at "$1"
-  
+  # at runs the job with /bin/sh (dash on many Linux hosts, which has no 'source'; Bash 3.2
+  # on macOS, which loads no plugins). Hand the job to the Bash running Chief now (Bash 4+
+  # loads plugins non-interactively too), and quote every path.
+  # POSIX single quotes (not printf %q, whose $'...' form dash can't read).
+  local q="'\\''"
+  local job_bash="${BASH:-bash}"
+  local chief_sh="${CHIEF_PATH}/chief.sh"
+  local inner="source '${chief_sh//\'/$q}'; $2"
+  local job="'${job_bash//\'/$q}' -c '${inner//\'/$q}' </dev/null"
+  echo "$job" | at "$1"
+
   if [[ $? -eq 0 ]]; then
     echo -e "${CHIEF_COLOR_GREEN}Job scheduled successfully${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_BLUE}View jobs with:${CHIEF_NO_COLOR} atq"
@@ -1812,7 +1850,7 @@ exist in the source. Always test with --dry-run first when using --delete.
     echo -e "${CHIEF_COLOR_RED}Files in destination that don't exist in source will be DELETED!${CHIEF_NO_COLOR}"
     echo ""
     
-    if [[ $(chief.etc_ask-yes-or-no "Continue with synchronization including deletions?") != "yes" ]]; then
+    if ! chief.etc_ask-yes-or-no "Continue with synchronization including deletions?"; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled by user${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -1881,15 +1919,27 @@ ${CHIEF_COLOR_BLUE}Interactive Prompts:${CHIEF_NO_COLOR}
   $FUNCNAME \"Proceed with deletion?\"   # Destructive action
 "
 
-  if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
+  if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
+    echo -e "${USAGE}"
+    return 0
+  fi
+
+  if [[ -z $1 ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} A question is required" >&2
     echo -e "${USAGE}"
     return 1
   fi
 
+  local reply
   while true; do
     echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
-    read REPLY
-    case "$(echo "$REPLY" | tr '[:upper:]' '[:lower:]')" in
+    # -r keeps backslashes. End of input with nothing typed counts as no.
+    if ! read -r reply && [[ -z $reply ]]; then
+      echo ""
+      echo -e "${CHIEF_COLOR_RED}Cancelled.${CHIEF_NO_COLOR}"
+      return 1
+    fi
+    case "$(printf '%s' "$reply" | tr '[:upper:]' '[:lower:]')" in
       y|yes)
         echo -e "${CHIEF_COLOR_GREEN}Proceeding...${CHIEF_NO_COLOR}"
         return 0
@@ -1924,7 +1974,7 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Automatically adds colon and space after prompt
 
 ${CHIEF_COLOR_MAGENTA}Return Value:${CHIEF_NO_COLOR}
-Echoes the user's input to stdout for capture in variables.
+Shows the prompt on stderr and echoes only the reply to stdout, for capture in variables.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   user_name=\$(${FUNCNAME} 'What is your username')
@@ -1948,9 +1998,12 @@ ${CHIEF_COLOR_BLUE}Usage in Scripts:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  echo -ne "${CHIEF_COLOR_BLUE}$1:${CHIEF_NO_COLOR} "
-  read REPLY
-  echo "$REPLY"
+  # The prompt goes to stderr so v=$(chief.etc_prompt ...) captures only the reply.
+  # -r keeps backslashes (C:\temp stays C:\temp).
+  local reply
+  echo -ne "${CHIEF_COLOR_BLUE}$1:${CHIEF_NO_COLOR} " >&2
+  IFS= read -r reply || [[ -n $reply ]] || return 1
+  printf '%s\n' "$reply"
 }
 
 function chief.type-writer() {
@@ -1994,11 +2047,11 @@ ${CHIEF_COLOR_BLUE}Speed Guide:${CHIEF_NO_COLOR}
 
   local msg="$1"
   local timer="${2:-0.05}"  # Default delay: 0.05 seconds
-  local eol="$3"
-  
+  local i
+
   echo -e "${CHIEF_COLOR_BLUE}Typewriter mode:${CHIEF_NO_COLOR} ${timer}s delay per character"
   for (( i=0; i<${#msg}; i++ )); do
-    sleep $timer
+    sleep "$timer"
     echo -n "${msg:$i:1}"
   done
 }
@@ -2059,26 +2112,61 @@ Output variable is set in the caller's environment for access after completion.
 
 # HELPER FUNCTIONS
 ##################################################
+function __chief_etc_disk_is_external() {
+  # Usage: __chief_etc_disk_is_external <macOS|Linux> <device>
+  # Prints what it found. Returns 0 only for an external or removable whole disk.
+  local os="$1" dev="$2" info location removable virtual internal rmflag tran
+  if [[ "$os" == "macOS" ]]; then
+    if ! info=$(diskutil info "$dev" 2>/dev/null); then
+      echo "diskutil info could not read it"
+      return 1
+    fi
+    location=$(awk -F: '/^ *Device Location:/ {sub(/^[ \t]+/, "", $2); print $2; exit}' <<<"$info")
+    removable=$(awk -F: '/^ *Removable Media:/ {sub(/^[ \t]+/, "", $2); print $2; exit}' <<<"$info")
+    virtual=$(awk -F: '/^ *Virtual:/ {sub(/^[ \t]+/, "", $2); print $2; exit}' <<<"$info")
+    internal=$(awk -F: '/^ *Internal:/ {sub(/^[ \t]+/, "", $2); print $2; exit}' <<<"$info")
+    echo "location ${location:-unknown}, media ${removable:-unknown}${virtual:+, virtual $virtual}"
+    [[ "$virtual" == "Yes" ]] && return 1
+    [[ "$location" == "External" || "$removable" == "Removable" || "$internal" == "No" ]]
+  else
+    if ! command -v lsblk >/dev/null 2>&1 || ! info=$(lsblk -dno RM,TRAN "$dev" 2>/dev/null) || [[ -z "$info" ]]; then
+      echo "lsblk could not read it"
+      return 1
+    fi
+    read -r rmflag tran <<<"$info"
+    echo "removable ${rmflag:-unknown}, transport ${tran:-unknown}"
+    [[ "$rmflag" == "1" || "$tran" == "usb" ]]
+  fi
+}
+
 function __chief_timer() {
   # Usage: __chief_timer <start | end>
-  if [[ ${PLATFORM} != "MacOS" ]]; then # Need to figure out the Mac equivalent of below
-    if [[ $1 = "start" ]]; then
-      SECONDS=0
-      return
-    fi
-    if [[ $1 = "end" ]]; then 
-      # Portable way to format seconds as HH:MM:SS (date -d is GNU extension)
-      local hours=$((SECONDS / 3600))
-      local minutes=$(((SECONDS % 3600) / 60))
-      local secs=$((SECONDS % 60))
-      printf "Task took: %02d:%02d:%02d\n" "$hours" "$minutes" "$secs"
-    fi
+  # Uses Bash's SECONDS, so it works the same on macOS and Linux.
+  if [[ $1 = "start" ]]; then
+    SECONDS=0
+    return
+  fi
+  if [[ $1 = "end" ]]; then
+    local hours=$((SECONDS / 3600))
+    local minutes=$(((SECONDS % 3600) / 60))
+    local secs=$((SECONDS % 60))
+    printf "Task took: %02d:%02d:%02d\n" "$hours" "$minutes" "$secs"
   fi
 }
 
 function __chief_proper() {
   # Usage: __chief_proper <string>
-  sed 's/.*/\L&/; s/[a-z]*/\u&/g' <<<"$1"
+  # Lowercase, then capitalize the first letter of each run of letters ("hello WORLD" -> "Hello World").
+  # awk instead of GNU sed's \L/\u, which BSD sed (macOS) does not support.
+  awk '{
+    s = tolower($0); out = ""; inword = 0
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (c ~ /[a-z]/) { if (!inword) c = toupper(c); inword = 1 } else inword = 0
+      out = out c
+    }
+    print out
+  }' <<<"$1"
 }
 
 function __chief_trim() {

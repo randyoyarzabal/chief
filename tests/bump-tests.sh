@@ -89,14 +89,17 @@ make_scratch() {
     local stable="${start_version%-dev}"
     # Version text everywhere except badge lines; badges are set by meaning just below.
     # (Works whether the repo is in dev form or already holds a release commit.)
-    sed -i.bak "/img\.shields\.io\/badge\//!s/${current//./\\.}/${start_version}/g" "$copy/VERSION" "$copy/README.md" "$copy/docs/index.md" "$copy/docs/getting-started.md" 2>/dev/null
+    sed -i.bak -e "/img\.shields\.io\/badge\//b" -e "/badgen\.net\/static\//b" -e "s/${current//./\\.}/${start_version}/g" "$copy/VERSION" "$copy/README.md" "$copy/docs/index.md" "$copy/docs/getting-started.md" 2>/dev/null
     # Badges: rewrite to the intended starting meanings
     sed -i.bak \
         -e "s|Download%20Release-v[0-9][0-9.]*\(--dev\)\{0,1\}-|Download%20Release-${stable}-|g" \
         -e "s|Stable-v[0-9][0-9.]*\(--dev\)\{0,1\}-|Stable-${stable}-|g" \
         -e "s|Dev%20Branch-v[0-9][0-9.]*\(--dev\)\{0,1\}-|Dev%20Branch-${start_version//-/--}-|g" \
+        -e "s|/static/Download%20Release/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Download%20Release/${stable}/|g" \
+        -e "s|/static/Stable/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Stable/${stable}/|g" \
+        -e "s|/static/Dev%20Branch/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Dev%20Branch/${start_version}/|g" \
         "$copy/README.md"
-    sed -i.bak "s|Download-Release%20v[0-9][0-9.]*\(--dev\)\{0,1\}-|Download-Release%20${stable}-|g" "$copy/docs/index.md"
+    sed -i.bak -e "s|Download-Release%20v[0-9][0-9.]*\(--dev\)\{0,1\}-|Download-Release%20${stable}-|g" -e "s|/static/Download%20Release/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Download%20Release/${stable}/|g" "$copy/docs/index.md"
     find "$copy" -name "*.bak" -delete
 
     # A dev release-notes file for the release transform to consume
@@ -107,7 +110,7 @@ make_scratch() {
 # Run __chief_release_bump inside the scratch copy. Never touches the real checkout.
 run_bump() {
     local copy="$1"; shift
-    CHIEF_PATH="$copy" CHIEF_CONFIG="$copy/config.sh" bash -c '
+    CHIEF_PATH="$copy" CHIEF_CONFIG="$copy/config.sh" "$BASH" -c '
         source "$CHIEF_PATH/VERSION"
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         source "$CHIEF_PATH/libs/dev/plugins/release_chief-plugin.sh"
@@ -126,6 +129,11 @@ test_release_bump() {
 
     TOTAL_TESTS+=1
     local install_before; install_before="$(grep -c 'bash -c "$(curl -fsSL' "$copy/README.md")"
+    # Notes in the Keep a Changelog layout: one section filled, others empty, guidance comments
+    printf '%s\n' '# Chief v9.8.0-dev Release Notes' '' '<!-- summary guidance -->' 'A test release.' '' \
+        '## Added' '<!-- New features. -->' '- test addition' '' '## Changed' '<!-- Changes. -->' '' \
+        '## Fixed' '<!-- Bug fixes. -->' '- test fix' '' '## Security' '<!-- Security. -->' '' '---' '' 'Footer' \
+        > "$copy/release-notes/v9.8.0-dev.md"
     if run_bump "$copy" release --skip-tests --next v9.8.1; then
         log_success "release bump exit code 0"
     else
@@ -134,9 +142,9 @@ test_release_bump() {
 
     assert_contains     "$copy/VERSION"   'CHIEF_VERSION="v9.8.0"'          "VERSION updated to release"
     assert_not_contains "$copy/VERSION"   'v9.8.0-dev'                        "VERSION has no -dev suffix"
-    assert_contains     "$copy/README.md" 'Download%20Release-v9.8.0-blue'    "Download Release badge = released version"
-    assert_contains     "$copy/README.md" 'Stable-v9.8.0-green'               "Stable badge = released version"
-    assert_contains     "$copy/README.md" 'Dev%20Branch-v9.8.1--dev-orange'   "Dev Branch badge = the --next dev version"
+    assert_contains     "$copy/README.md" '/static/Download%20Release/v9.8.0/blue'    "Download Release badge = released version"
+    assert_contains     "$copy/README.md" '/static/Stable/v9.8.0/green'      "Stable badge = released version"
+    assert_contains     "$copy/README.md" '/static/Dev%20Branch/v9.8.1-dev/orange'   "Dev Branch badge = the --next dev version"
     TOTAL_TESTS+=1
     if [[ "$(grep -c 'bash -c "$(curl -fsSL' "$copy/README.md")" == "$install_before" ]] && ! grep -q 'bash -c "[0-9]' "$copy/README.md"; then
         log_success "install commands untouched by release"
@@ -144,8 +152,13 @@ test_release_bump() {
         log_error "install commands changed by release"; grep -n 'bash -c' "$copy/README.md" | sed 's/^/    /'
     fi
     assert_not_contains "$copy/README.md" 'v9.8.0-dev'                        "README has no stray -dev version"
-    assert_contains     "$copy/docs/index.md" 'Download-Release%20v9.8.0-green' "docs/index.md badge = released version"
+    assert_contains     "$copy/docs/index.md" '/static/Download%20Release/v9.8.0/green' "docs/index.md badge = released version"
     assert_file_exists  "$copy/release-notes/v9.8.0.md"                       "release notes renamed to final version"
+    assert_contains     "$copy/release-notes/v9.8.0.md" '## Added'            "notes keep filled sections"
+    assert_contains     "$copy/release-notes/v9.8.0.md" '- test fix'          "notes keep their entries"
+    assert_not_contains "$copy/release-notes/v9.8.0.md" '## Changed'          "notes drop empty sections"
+    assert_not_contains "$copy/release-notes/v9.8.0.md" '<!--'                "notes drop guidance comments"
+    assert_contains     "$copy/release-notes/v9.8.0.md" 'Footer'              "notes keep the footer"
     TOTAL_TESTS+=1
     if [[ ! -f "$copy/release-notes/v9.8.0-dev.md" ]]; then
         log_success "dev release notes file removed"
@@ -172,10 +185,13 @@ test_next_dev_bump() {
     fi
 
     assert_contains     "$copy/VERSION"   'CHIEF_VERSION="v9.9.0-dev"'        "VERSION updated to next dev"
-    assert_contains     "$copy/README.md" 'Download%20Release-v9.8.0-blue'    "Download Release badge still = last release"
-    assert_contains     "$copy/README.md" 'Stable-v9.8.0-green'               "Stable badge still = last release"
-    assert_contains     "$copy/README.md" 'Dev%20Branch-v9.9.0--dev-orange'   "Dev Branch badge = new dev version"
+    assert_contains     "$copy/README.md" '/static/Download%20Release/v9.8.0/blue'    "Download Release badge still = last release"
+    assert_contains     "$copy/README.md" '/static/Stable/v9.8.0/green'      "Stable badge still = last release"
+    assert_contains     "$copy/README.md" '/static/Dev%20Branch/v9.9.0-dev/orange'   "Dev Branch badge = new dev version"
     assert_contains     "$copy/README.md" '(Development Version)'             "README title marks the dev version"
+    assert_file_exists  "$copy/release-notes/v9.9.0-dev.md"                   "next-dev creates release notes"
+    assert_contains     "$copy/release-notes/v9.9.0-dev.md" '## Added'        "new notes have Keep a Changelog sections"
+    assert_contains     "$copy/release-notes/v9.9.0-dev.md" '## Fixed'        "new notes have a Fixed section"
     assert_contains     "$copy/README.md" 'This is the development branch'   "README has the dev-branch warning"
     TOTAL_TESTS+=1
     if [[ "$(grep -c 'bash -c "$(curl -fsSL' "$copy/README.md")" == "$install_before" ]] && ! grep -q 'bash -c "[0-9]' "$copy/README.md"; then
@@ -183,9 +199,9 @@ test_next_dev_bump() {
     else
         log_error "install commands changed by next-dev"; grep -n 'bash -c' "$copy/README.md" | sed 's/^/    /'
     fi
-    assert_not_contains "$copy/README.md" 'Download%20Release-v9.9.0'         "Download Release badge not polluted with dev"
+    assert_not_contains "$copy/README.md" '/static/Download%20Release/v9.9.0/'         "Download Release badge not polluted with dev"
     assert_not_contains "$copy/README.md" 'Stable-v9.9.0'                     "Stable badge not polluted with dev"
-    assert_contains     "$copy/docs/index.md" 'Download-Release%20v9.8.0-green' "docs/index.md badge still = last release"
+    assert_contains     "$copy/docs/index.md" '/static/Download%20Release/v9.8.0/green' "docs/index.md badge still = last release"
     assert_not_contains "$copy/config.sh" 'CHIEF_CFG_UPDATE_BRANCH="dev"'    "config untouched by next-dev"
     [[ ${CHIEF_TEST_VERBOSE:-0} -eq 1 ]] && echo "    badges: $(badges "$copy/README.md")"
     echo ""
@@ -209,6 +225,39 @@ test_release_idempotent() {
     echo ""
 }
 
+assert_true() { # <label> <command...>
+    local label="$1"; shift
+    TOTAL_TESTS+=1
+    if "$@"; then log_success "$label"; else log_error "$label"; fi
+}
+
+test_backup() {
+    log_info "release --backup: restore on failure, cleanup keeps only the bump files' own backups"
+    local copy; copy="$(make_scratch v9.8.0-dev)"
+    local before; before="$(cat "$copy/VERSION" "$copy/README.md")"
+    # docs/getting-started.md is bumped after VERSION and README.md (docs/index.md may already
+    # be up to date, and is skipped then). A directory where sed -i wants its temporary file
+    # makes that sed fail, so the bump stops part-way through.
+    mkdir -p "$copy/docs/getting-started.md.tmp1/block"
+    run_bump "$copy" release --skip-tests --backup
+    local rc=$?
+    assert_true "failed bump returns non-zero" [ "$rc" -ne 0 ]
+    assert_true "files changed before the failure are put back" [ "$(cat "$copy/VERSION" "$copy/README.md")" == "$before" ]
+    assert_contains "$TEMP_DIR/bump.log" "VERSION: restored from backup" "restore is reported"
+    assert_true "no backups left behind after restoring" [ -z "$(ls "$copy"/VERSION.backup.* "$copy"/README.md.backup.* 2>/dev/null)" ]
+
+    copy="$(make_scratch v9.8.0-dev)"
+    local n
+    for n in 1 2 3 4 5; do echo "old $n" > "$copy/VERSION.backup.100000000$n"; done
+    echo keep > "$copy/docs/unrelated.backup.1"
+    run_bump "$copy" release --skip-tests --backup
+    assert_true "bump with --backup succeeds" [ $? -eq 0 ]
+    assert_true "keeps the 3 most recent backups of a file" [ "$(ls "$copy"/VERSION.backup.* | wc -l | tr -d ' ')" -eq 3 ]
+    assert_true "the oldest backups are the ones removed" [ ! -e "$copy/VERSION.backup.1000000001" ] && [ -e "$copy/VERSION.backup.1000000005" ]
+    assert_file_exists "$copy/docs/unrelated.backup.1" "other *.backup.* files are left alone"
+    echo ""
+}
+
 main() {
     echo -e "${CYAN}========================================${NC}"
     echo -e "${CYAN}        VERSION BUMP TESTS${NC}"
@@ -219,6 +268,7 @@ main() {
     test_release_bump
     test_next_dev_bump
     test_release_idempotent
+    test_backup
 
     echo -e "${CYAN}========================================${NC}"
     echo -e "${CYAN}       VERSION BUMP SUMMARY${NC}"

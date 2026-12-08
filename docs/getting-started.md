@@ -36,14 +36,14 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 This is the setup that travels. Best practice is a dedicated Chief plugins repo: your plugins, `.chief_shared-config.sh` (settings on every host), `.chief_shared-profile.sh` (start-up code on every host), and `.chief_shared-secrets` (the shared secrets file). Nothing else. `--path` and `--repo-path` are optional. The default is the repo root, so that repo does not pass them. Pass the flag only when Chief's files are a subfolder of a repo that also holds other things. Turn an opt-in feature on once in the shared settings, such as the `kvm` or `ddc` contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in `if chief.host_is my-laptop; then ...; fi`.
 
-**This host has no Chief.** Leave `--repo-path` out when the files sit at the repo root. `--repo` is new in v3.2.1; until that release, the install line uses the dev branch.
+**A host that has no Chief.** Leave `--repo-path` out when the files sit at the repo root. `--repo` is new in v3.2.1; until that release, the install line uses the dev branch.
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git
 ```
 
-**This host already has Chief.** Same repo. This switches it onto the shared settings and profile.
+**A host that already has Chief.** Same repo. This switches it onto the shared settings and profile.
 
 ```bash
 chief.plugin repo git@github.com:yourusername/my-plugins.git
@@ -62,8 +62,8 @@ chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
 **Once, if the repo has no shared files yet** (on a host that already uses it):
 
 ```bash
-chief.shared profile    # start-up code for every host
-chief.shared config     # Chief settings for every host
+chief.config profile    # start-up code for every host
+chief.config shared     # Chief settings for every host
 ```
 
 | Option | Meaning |
@@ -80,15 +80,17 @@ A team repo adds `--user <name>` to either command, the same name on every host.
 ### Alternative Installation Methods
 
 ```bash
-# Install to custom directory
+# Install to custom directory (same as --path "$HOME/my-chief")
 CHIEF_PATH="$HOME/my-chief" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 
-# Install specific version
-CHIEF_VERSION="v2.1.0" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+# Use a custom config file (same as --config "$HOME/my-chief-config.sh")
+CHIEF_CONFIG="$HOME/my-chief-config.sh" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 
-# Install from specific branch (for testing)
+# Install from specific branch, for testing (same as --branch dev)
 CHIEF_INSTALL_GIT_BRANCH="dev" bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
 ```
+
+These variables set the defaults; `--path`, `--config` and `--branch` override them. The uninstaller reads `CHIEF_PATH` and `CHIEF_CONFIG` the same way, so a custom install is removed from a Chief terminal (where both are set) without passing `--path`.
 
 ### Disconnected Installation
 
@@ -178,7 +180,7 @@ echo $BASH_VERSION
 ```
 
 Changing your login shell with `chsh -s /opt/homebrew/bin/bash` also works, but requires adding that path to `/etc/shells` first.
-To silence the start-up warning: `chief.config-set -y BASH_WARN=false`.
+To silence the start-up warning: `chief.config set -y BASH_WARN=false`.
 
 **Non-interactive shells** (scripts, editors and AI coding tools that run `/bin/bash -c ...`) can't switch Bash: re-running a newer Bash would drop the command they were asked to run. So when Chief is loaded by Bash older than 4.0 in a non-interactive shell, it loads only its core library, quietly: no warning, banner, plugins or SSH keys, and no `declare` errors. Scripts that need Chief's plugins should start with `#!/usr/bin/env bash` and have Homebrew's Bash first in `PATH` (`brew shellenv` does this).
 
@@ -205,7 +207,7 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional)"
 ### Safe for Everyone
 
 - **Zsh and Oh My Zsh** - Chief loads only in Bash, so that setup stays as it is
-- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config-set PROMPT true`, or keep the one you have
+- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
 - **Easy removal** - `chief.uninstall` removes Chief and leaves the rest of your shell setup
 - **Dry-run** - Destructive commands take `--dry-run` or `-n`, so you can preview them first
 - **Opt-in extras** - AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
@@ -214,7 +216,7 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional)"
 
 > **Other shells:** Chief loads from Bash. Zsh, Oh My Zsh, Fish, and your login shell stay as they are. Chief starts when that session is Bash.
 
-> **Your prompt:** Chief leaves it alone. Oh My Bash, Starship, or a prompt of your own stays in place. Chief's own prompt is off until you opt in: `chief.config-set PROMPT true`.
+> **Your prompt:** Chief leaves it alone. Oh My Bash, Starship, or a prompt of your own stays in place. Chief's own prompt is off until you opt in: `chief.config set PROMPT true`.
 
 ---
 
@@ -306,7 +308,7 @@ chief.whereis my_status
 
 ```bash
 # Enable beautiful git-aware prompts
-chief.config-set PROMPT true
+chief.config set PROMPT true
 
 # Reload to see changes
 chief.reload
@@ -320,15 +322,15 @@ chief.reload
 
 ```bash
 # Set up your preferred editor (for plugin editing)
-chief.config-set default_editor_path "code --wait"  # VS Code
+chief.config set default_editor_path "code --wait"  # VS Code
 # or
-chief.config-set default_editor_path "vim"   # Vim
+chief.config set default_editor_path "vim"   # Vim
 
 # Configure multiline prompts (recommended)
-chief.config-set MULTILINE_PROMPT true
+chief.config set MULTILINE_PROMPT true
 
 # Show full paths in prompt
-chief.config-set SHORT_PATH false
+chief.config set SHORT_PATH false
 ```
 
 ### Learn More
@@ -345,8 +347,8 @@ chief.config-set SHORT_PATH false
 
 ```bash
 # Update Chief with automatic config reconciliation
-chief.config-update                   # Updates config with new options
-chief.config-update --dry-run         # Preview changes before applying
+chief.config update                   # Updates config with new options
+chief.config update --dry-run         # Preview changes before applying
 ```
 
 ### Manual Reinstall
@@ -377,11 +379,11 @@ Switching the checkout changes the files, not what's loaded in a running shell, 
 To pin a branch instead, so `chief.update` offers to move the checkout back to it if it ever differs:
 
 ```bash
-chief.config-set update_branch main   # or dev, or any branch
-chief.config-set update_branch auto   # back to following the checkout
+chief.config set update_branch main   # or dev, or any branch
+chief.config set update_branch auto   # back to following the checkout
 ```
 
-**What `chief.config-update` does:**
+**What `chief.config update` does:**
 
 - ✓ **Adds new features** - Automatically adds new configuration options
 - ✓ **Handles renames** - Seamlessly migrates renamed variables

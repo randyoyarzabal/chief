@@ -20,7 +20,7 @@ plugin() {
     local dir="$1"; shift
     CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null \
         CHIEF_CFG_PLUGINS_TYPE=local CHIEF_CFG_PLUGINS_PATH="$dir" \
-        bash -c '
+        "$BASH" -c '
             source "$CHIEF_PATH/VERSION"
             source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
             chief.plugin "$@"
@@ -87,6 +87,71 @@ else
     bad "a symlinked plugin is packed as a regular file"
 fi
 
+# Links inside a package: one pointing outside it (here at a fake "secret" next to it) must
+# never be packed or installed; one pointing inside it is packed as a regular file.
+LP="$ROOT/linkpkg/weather"
+mkdir -p "$LP/files"
+cp "$SRC/weather_chief-plugin.sh" "$LP/"; cp "$SRC/weather.md" "$LP/"
+printf 'SECRET-OUTSIDE\n' > "$ROOT/linkpkg/secret.txt"
+printf 'inside data\n' > "$LP/files/data.txt"
+ln -s ../../secret.txt "$LP/files/outside-link"
+ln -s data.txt "$LP/files/inside-link"
+plugin "$ROOT/linkpkg" pack weather -o "$ROOT/linkpkg.tgz" >"$ROOT/linkpkg.out" 2>&1
+# Read the archive once into variables (a `tar | grep -q` pipe can fail under pipefail).
+list1="$(tar -tvzf "$ROOT/linkpkg.tgz" 2>/dev/null)"; all1="$(tar -xOzf "$ROOT/linkpkg.tgz" 2>/dev/null)"
+if [[ "$list1" == *outside-link* || "$all1" == *SECRET-OUTSIDE* ]]; then
+    bad "pack leaves out a link that points outside the package"
+elif grep -q 'Left out.*outside-link' "$ROOT/linkpkg.out"; then
+    ok "pack leaves out a link that points outside the package, and says so"
+else
+    bad "pack leaves out a link that points outside the package (no note: $(cat "$ROOT/linkpkg.out"))"
+fi
+if grep -q '^-.*files/inside-link' <<<"$list1" \
+    && [[ "$(tar -xOzf "$ROOT/linkpkg.tgz" files/inside-link 2>/dev/null || tar -xOzf "$ROOT/linkpkg.tgz" ./files/inside-link 2>/dev/null)" == "inside data" ]]; then
+    ok "pack stores a link inside the package as a regular file"
+else
+    bad "pack stores a link inside the package as a regular file"
+fi
+if [[ -L "$LP/files/outside-link" && -L "$LP/files/inside-link" ]]; then
+    ok "pack leaves the source package's links alone"
+else
+    bad "pack leaves the source package's links alone"
+fi
+# An absolute link to a file inside the package is packed as that file; a dangling link is
+# left out with a note.
+ln -s "$LP/files/data.txt" "$LP/files/abs-inside-link"
+ln -s "$LP/files/no-such-file" "$LP/files/dangling-link"
+plugin "$ROOT/linkpkg" pack weather -o "$ROOT/linkpkg2.tgz" >"$ROOT/linkpkg2.out" 2>&1
+list2="$(tar -tvzf "$ROOT/linkpkg2.tgz" 2>/dev/null)"; all2="$(tar -xOzf "$ROOT/linkpkg2.tgz" 2>/dev/null)"
+if grep -q '^-.*files/abs-inside-link' <<<"$list2" && [[ "$all2" == *"inside data"* ]]; then
+    ok "pack stores an absolute link inside the package as a regular file"
+else
+    bad "pack stores an absolute link inside the package as a regular file (listing: $(grep abs <<<"$list2"))"
+fi
+if [[ "$list2" != *dangling-link* ]] && grep -q 'Left out.*dangling-link' "$ROOT/linkpkg2.out"; then
+    ok "pack leaves out a dangling link, and says so"
+else
+    bad "pack leaves out a dangling link (output: $(cat "$ROOT/linkpkg2.out"))"
+fi
+rm -f "$LP/files/abs-inside-link" "$LP/files/dangling-link"
+# Install from a directory (what a GitHub clone hands over) drops the outside link.
+LDEST="$ROOT/linkdest"; mkdir -p "$LDEST"
+inst_out="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null CHIEF_CFG_PLUGINS_TYPE=local CHIEF_CFG_PLUGINS_PATH="$LDEST" "$BASH" -c '
+    source "$CHIEF_PATH/VERSION"
+    source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+    __chief_plugin_install_from_dir "$1" 0' _ "$LP" 2>&1)"
+if [[ -f "$LDEST/weather/weather_chief-plugin.sh" && ! -e "$LDEST/weather/files/outside-link" && ! -L "$LDEST/weather/files/outside-link" ]] \
+    && ! grep -rq 'SECRET-OUTSIDE' "$LDEST" && [[ "$inst_out" == *"Not installed"*"outside-link"* ]]; then
+    ok "install drops a link that points outside the package, and says so"
+else
+    bad "install drops a link that points outside the package (output: $inst_out)"
+fi
+if [[ "$(cat "$LDEST/weather/files/inside-link" 2>/dev/null)" == "inside data" ]]; then
+    ok "install keeps a link that stays inside the package"
+else
+    bad "install keeps a link that stays inside the package"
+fi
+
 if plugin "$DEST" install "$ROOT/weather-chief-plugin.tgz" >/dev/null; then
     ok "install from a local archive"
 else
@@ -136,7 +201,7 @@ else
 fi
 
 # GitHub URL checks stop before clone.
-PARSE="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null bash -c '
+PARSE="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null "$BASH" -c '
     source "$CHIEF_PATH/VERSION"
     source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
     __chief_plugin_parse_github_url "https://github.com/acme/tools/tree/v1/plugins/weather"
@@ -222,7 +287,7 @@ if repo_help="$(plugin "$SRC" repo -?)"; then
 else
     bad "chief.plugin repo -? lists --path, --user, --branch, and --dir"
 fi
-if gone="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null CHIEF_CFG_PLUGINS_TYPE=local bash -c '
+if gone="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null CHIEF_CFG_PLUGINS_TYPE=local "$BASH" -c '
     source "$CHIEF_PATH/VERSION"
     source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
     missing=0
@@ -310,7 +375,7 @@ printf 'decoy.ping() { echo decoy; }\n' > "$LOAD/pkgok/files/decoy_chief-plugin.
 printf 'files.ping() { echo files; }\n' > "$LOAD/files/files_chief-plugin.sh"
 load_out="$(CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null \
     CHIEF_CFG_PLUGINS_TYPE=local CHIEF_CFG_PLUGINS_PATH="$LOAD" \
-    bash -c '
+    "$BASH" -c '
         source "$CHIEF_PATH/VERSION"
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
         __chief_plugin_files "$CHIEF_CFG_PLUGINS_PATH"

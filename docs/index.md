@@ -7,15 +7,14 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://img.shields.io/badge/Download-Release%20v3.3.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev/test?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
-Chief is a Bash library for your functions, aliases, and tools. One command installs it. A dedicated plugins repo is optional: add `--repo` to that same install, or run `chief.plugin repo` on a host that already has Chief. Shared settings and the start-up profile are `chief.shared config` and `chief.shared profile`. Restart the terminal and the other hosts pick them up.
+Chief is a Bash library for your functions, aliases, and tools. One command installs it. A dedicated plugins repo is optional: add `--repo` to that same install, or run `chief.plugin repo` on a host that already has Chief. Shared settings and the start-up profile are `chief.config shared` and `chief.config profile`. Restart the terminal and the other hosts pick them up.
 
 It loads only in Bash, so zsh and the rest of your shell setup stay as they are. The prompt, extra plugins, and shared secrets are opt-in. Destructive commands take `-n` to preview. `chief.uninstall` removes Chief and leaves the rest of the shell. Updates offer to pull. They do not update silently.
 
-**Coming:** [Chief-BB](https://github.com/randyoyarzabal/chief-bb) is an upcoming app for the [BUSY Bar](https://busy.app). It shows, on the bar, what Chief's `bb` commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The `bb` plugin it needs is not published yet either.
 
 <div class="chief-switch">
 <input checked id="chief-show-demos" name="chief-show" type="radio">
@@ -35,7 +34,6 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <div class="chief-switch chief-demos">
 <input checked id="chief-demo-install" name="chief-demo" type="radio">
 <input id="chief-demo-banner" name="chief-demo" type="radio">
-<input id="chief-demo-multiline" name="chief-demo" type="radio">
 <input id="chief-demo-prompt" name="chief-demo" type="radio">
 <input id="chief-demo-update" name="chief-demo" type="radio">
 <input id="chief-demo-plugins" name="chief-demo" type="radio">
@@ -43,27 +41,28 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <input id="chief-demo-commands" name="chief-demo" type="radio">
 <input id="chief-demo-secrets" name="chief-demo" type="radio">
 <input id="chief-demo-profile" name="chief-demo" type="radio">
+<input id="chief-demo-list" name="chief-demo" type="radio">
 <input id="chief-demo-repo" name="chief-demo" type="radio">
 <div class="chief-tabs" role="tablist" aria-label="Demo features">
 <label for="chief-demo-install">Install</label>
 <label for="chief-demo-banner">Banner</label>
-<label for="chief-demo-multiline">Prompt</label>
-<label for="chief-demo-prompt">Git prompt</label>
+<label for="chief-demo-prompt">Prompt</label>
 <label for="chief-demo-update">Updates</label>
 <label for="chief-demo-plugins">Plugins</label>
 <label for="chief-demo-help">Help</label>
 <label for="chief-demo-commands">Commands</label>
 <label for="chief-demo-secrets">Secrets</label>
 <label for="chief-demo-profile">Profile and config</label>
+<label for="chief-demo-list">Settings</label>
 <label for="chief-demo-repo">Plugin repo</label>
 </div>
 <div class="chief-panel chief-panel-install">
 <h2>Install</h2>
 <p>One command installs Chief. It downloads the installer and runs it.</p>
 <pre><code>bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"</code></pre>
-<p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=6" alt="Quick install from the plain shell, before Chief is loaded"></p>
+<p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=7" alt="Quick install from the plain shell, before Chief is loaded"></p>
 <div class="chief-note">
-<p class="chief-note-label">Note. Optional, not part of this clip.</p>
+<p class="chief-note-label">Note. Optional, not part of this demo.</p>
 <p>Add <code>--repo</code> and <code>--user</code> on that same install when you already have a plugins repo. Use <code>refs/heads/dev</code> for the development branch. Without git, copy Chief over and run <code>./tools/install.sh --local</code>. Destructive commands take <code>-n</code> to preview. <code>chief.uninstall</code> removes Chief and leaves the rest of the shell.</p>
 </div>
 </div>
@@ -71,56 +70,61 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <h2>Banner</h2>
 <p><code>chief.banner</code> prints the Chief logo, the version, and a short status line.</p>
 <pre><code>chief.banner</code></pre>
-<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=7" alt="Chief banner in the full style, then the compact style"></p>
+<p>Switch to the shorter logo with <code>chief.config set</code>.</p>
+<pre><code>chief.config set banner_style compact</code></pre>
+<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=9" alt="Chief banner in the full style, chief.config set banner_style compact, then the compact banner"></p>
+<p>Pick the status items: alias, plugins, tracking (the branch Chief updates from) and secrets, which says whether your secrets file is loaded in this shell.</p>
+<pre><code>chief.config set banner_indicators "alias plugins secrets"</code></pre>
+<p><img src="{{ '/assets/chief-demo-indicators.gif' | relative_url }}?v=3" alt="The compact banner gains a secrets indicator: not loaded, then loaded after chief.secrets load"></p>
 <div class="chief-note">
-<p class="chief-note-label">Shorter logo, hide the banner when a terminal starts, and choose the status items.</p>
-<pre><code>chief.config-set banner_style compact
-chief.config-set banner false
-chief.config-set banner_indicators "alias plugins tracking secrets"</code></pre>
-</div>
-</div>
-<div class="chief-panel chief-panel-multiline">
-<h2>Prompt</h2>
-<p>Turn Chief's prompt on, then put the prompt character on its own line.</p>
-<pre><code>chief.config-set prompt true
-chief.config-set multiline_prompt true</code></pre>
-<p><img src="{{ '/assets/chief-demo-multiline.gif' | relative_url }}?v=7" alt="Single-line Chief prompt, then the two-line prompt after multiline is enabled"></p>
-<div class="chief-note">
-<p class="chief-note-label">Show only the directory name, or turn the prompt colors off.</p>
-<pre><code>chief.config-set short_path true
-chief.config-set colored_prompt false</code></pre>
+<p class="chief-note-label">Hide the banner when a terminal starts.</p>
+<pre><code>chief.config set banner false</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-prompt">
-<h2>Git prompt</h2>
-<p>Put the git branch and a short status in the prompt. <code>chief.git_legend</code> explains the marks.</p>
-<pre><code>chief.config-set git_prompt true
-chief.git_legend</code></pre>
-<p><img src="{{ '/assets/chief-demo-prompt.gif' | relative_url }}?v=5" alt="Colored prompt in the home directory, then in the Chief checkout with the git branch"></p>
-<p>Outside a git checkout the prompt has no branch. In a checkout it shows the branch, and whether files are staged, changed, stashed, or untracked.</p>
-<p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=5" alt="chief.git_legend explaining git prompt colors and symbols"></p>
+<h2>Prompt</h2>
+<p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in four styles: legacy (the default), blocks, classic and lean. The new styles need Bash 4.4+, and blocks and classic need a Nerd Font, which Chief offers to install.</p>
+<p>Pick a style, put the command on its own line, and add the right side: the last command's status, how long it took and the clock. With Tab completion on, <code>chief.config set</code> completes the setting and its values.</p>
+<pre><code>chief.config set prompt_style blocks
+chief.config set multiline_prompt true
+chief.config set prompt_right true
+chief.config set completion true</code></pre>
+<p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=5" alt="Tab completion offers blocks, classic, lean and legacy; the prompt switches from blocks to classic, then lean"></p>
+<p>All four styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
+<p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=1" alt="The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right"></p>
+<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them.</p>
+<p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=10" alt="chief.git_legend explaining git prompt colors and symbols"></p>
 <div class="chief-note">
-<p class="chief-note-label">Keep the git marks and drop the colors.</p>
-<pre><code>chief.config-set colored_prompt false</code></pre>
+<p class="chief-note-label">A 12-hour clock (3:07p), and the host and user only over SSH or as root.</p>
+<pre><code>chief.config set prompt_clock 12
+chief.config set prompt_host auto
+chief.config set prompt_user auto</code></pre>
+</div>
+<div class="chief-note">
+<p class="chief-note-label">Only the folder's name, no git status, no colors, or Chief's prompt off.</p>
+<pre><code>chief.config set short_path true
+chief.config set git_prompt false
+chief.config set colored_prompt false
+chief.config set prompt false</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-update">
 <h2>Updates</h2>
-<p><code>chief.update</code> checks the Chief checkout and pulls when its branch is behind. <code>chief.plugin update</code> does the same for a shared plugins repo.</p>
+<p>Turn on the start-up checks once. Each new terminal then looks for Chief and shared plugin updates after the banner, says when it finds one, and asks before it pulls. A checkout that is already current stays quiet.</p>
+<pre><code>chief.config set check_updates true
+chief.config set plugins_check_updates true</code></pre>
+<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=10" alt="Turning on the start-up checks, then a new terminal finding plugin and Chief updates and asking before each pull"></p>
+<div class="chief-note">
+<p class="chief-note-label">Optional: check and update by hand, any time.</p>
 <pre><code>chief.update
 chief.plugin update</code></pre>
-<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=6" alt="chief.update and chief.plugin update"></p>
-<div class="chief-note">
-<p class="chief-note-label">A new terminal looks for updates and asks before pulling.</p>
-<pre><code>chief.config-set check_updates true
-chief.config-set plugins_check_updates true</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-plugins">
 <h2>Plugins</h2>
 <p><code>chief.plugin status</code> lists what is on and what is off. It does not enable or disable anything.</p>
 <pre><code>chief.plugin status</code></pre>
-<p><img src="{{ '/assets/chief-demo-plugins.gif' | relative_url }}?v=5" alt="chief.plugin status listing enabled and disabled plugins"></p>
+<p><img src="{{ '/assets/chief-demo-plugins.gif' | relative_url }}?v=8" alt="chief.plugin status listing enabled and disabled plugins"></p>
 <div class="chief-note">
 <p class="chief-note-label">Turn the AWS plugin on, or off again. Contrib plugins use contrib.&lt;name&gt;.</p>
 <pre><code>chief.plugin enable core.aws
@@ -129,35 +133,45 @@ chief.plugin disable core.aws</code></pre>
 </div>
 <div class="chief-panel chief-panel-help">
 <h2>Command help</h2>
-<p>Every command prints its own help. <code>-?</code> and <code>--help</code> show the usage, what the command does, and an example.</p>
-<pre><code>chief.plugin repo --help</code></pre>
-<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=7" alt="Color-coded help for chief.plugin repo, wrapped to the terminal width"></p>
+<p>Search for a command by part of its name, let Tab list a command's subcommands, and read any command's help with <code>-?</code> or <code>--help</code>: the usage, what it does, and examples.</p>
+<pre><code>chief.help --search secret
+chief.plugin [Tab][Tab]
+chief.config -?</code></pre>
+<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=12" alt="chief.help --search, Tab completion of chief.plugin subcommands, and the help for chief.config"></p>
 </div>
 <div class="chief-panel chief-panel-commands">
 <h2>Commands</h2>
 <p><code>chief.help commands</code> lists the built-in commands, each with a one-line description.</p>
 <pre><code>chief.help commands</code></pre>
-<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=5" alt="chief.help commands listing built-in Chief commands"></p>
+<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=10" alt="chief.help commands listing built-in Chief commands"></p>
 </div>
 <div class="chief-panel chief-panel-secrets">
 <h2>Secrets</h2>
-<p><code>chief.secrets_file-edit</code> and <code>chief.secrets_file-load</code> with no arguments use the only secrets file and do not ask. When that file is <code>.chief_shared-secrets</code> in the plugins repo, the same secrets are on every host that uses the repo.</p>
-<pre><code>chief.secrets_file-edit
-chief.secrets_file-load</code></pre>
-<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=10" alt="Password status for .chief_shared-secrets, then loading that shared file"></p>
+<p><code>chief.secrets edit</code> and <code>chief.secrets load</code> with no arguments use the only secrets file and do not ask. When that file is <code>.chief_shared-secrets</code> in the plugins repo, the same secrets are on every host that uses the repo.</p>
+<pre><code>chief.secrets edit
+chief.secrets load</code></pre>
+<p>The first load asks for the password. Save it once in the macOS Keychain or Linux keyring, and later loads do not ask. <code>chief.secrets status</code> shows where the password comes from and what this shell loaded.</p>
+<pre><code>chief.secrets save
+chief.secrets status</code></pre>
+<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=15" alt="Loading secrets asks for the password, saving it, checking status, then loading again with no prompt"></p>
 <div class="chief-note">
 <p class="chief-note-label">Edit a different secrets file, or load secrets when a terminal starts.</p>
-<pre><code>chief.secrets_file-edit --personal
-chief.secrets_file-edit --local
-chief.config-set secrets_load true</code></pre>
+<pre><code>chief.secrets edit --personal
+chief.secrets edit --local
+chief.config set secrets_load true</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-profile">
 <h2>Profile and config</h2>
-<p><code>chief.shared profile</code> edits <code>.chief_shared-profile.sh</code>, the start-up code: exports, <code>PATH</code>, aliases, and functions. <code>chief.shared config</code> edits <code>.chief_shared-config.sh</code>, the settings. A save offers to commit and push.</p>
-<pre><code>chief.shared profile
-chief.shared config</code></pre>
-<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=11" alt="chief.shared profile and chief.shared config showing the shared files"></p>
+<p>A shared plugins repo can hold two files that every host using it picks up, so one edit reaches all your machines.</p>
+<ul>
+<li><strong>Shared profile</strong> (<code>.chief_shared-profile.sh</code>): start-up code, the kind you would put in <code>~/.bash_profile</code>: exports, <code>PATH</code>, aliases, and functions.</li>
+<li><strong>Shared config</strong> (<code>.chief_shared-config.sh</code>): Chief settings (<code>CHIEF_CFG_*</code>), the same ones <code>chief.config set</code> changes.</li>
+</ul>
+<p>Config/profile helpers such as <code>chief.host_is</code> make a block run only on some hosts or logins, so one shared file can still differ per machine. A save offers to commit and push.</p>
+<pre><code>chief.config profile
+chief.config shared</code></pre>
+<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=17" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
 <p class="chief-note-label">Runs only on my-laptop, or on a host whose name matches build-*. A name with no @ is a host. * is a wildcard.</p>
 <pre><code>if chief.host_is my-laptop 'build-*'; then
   alias k=kubectl
@@ -181,15 +195,21 @@ CHIEF_CFG_PLUGINS_GIT_PATH
 CHIEF_CFG_USER</code></pre>
 <div class="chief-note">
 <p class="chief-note-label">Edits your profile and settings in the repo, instead of the shared files.</p>
-<pre><code>chief.shared profile --personal
-chief.shared config --personal</code></pre>
+<pre><code>chief.config profile --personal
+chief.config shared --personal</code></pre>
 </div>
+</div>
+<div class="chief-panel chief-panel-list">
+<h2>Settings</h2>
+<p>Every setting with the value in effect, the layer it came from (host, shared, personal or default), and what a later layer overrides.</p>
+<pre><code>chief.config list</code></pre>
+<p><img src="{{ '/assets/chief-demo-list.gif' | relative_url }}?v=4" alt="chief.config list showing prompt settings from the host and shared layers, with the host values the shared ones override"></p>
 </div>
 <div class="chief-panel chief-panel-repo">
 <h2>Plugin repo</h2>
 <p><code>chief.plugin repo</code> points this host at a plugins repository. A dedicated repo keeps the shared files at the root.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git</code></pre>
-<p><img src="{{ '/assets/chief-demo-repo.gif' | relative_url }}?v=5" alt="chief.plugin repo adopting a local repository with shared settings and a shared profile"></p>
+<p><img src="{{ '/assets/chief-demo-repo.gif' | relative_url }}?v=9" alt="chief.plugin repo adopting a local repository with shared settings and a shared profile"></p>
 <div class="chief-note">
 <p class="chief-note-label">Pass --path only when Chief's files are a subfolder of a repo that also holds other things.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins</code></pre>
@@ -240,7 +260,7 @@ cd chief
 <h3>Safe for Everyone</h3>
 <ul>
 <li><strong>Zsh and Oh My Zsh.</strong> Chief loads only in Bash, so that setup stays as it is.</li>
-<li><strong>Oh My Bash, Starship, or your own prompt.</strong> Chief leaves the prompt alone. Opt in to Chief's with <code>chief.config-set prompt true</code>, or keep the one you have.</li>
+<li><strong>Oh My Bash, Starship, or your own prompt.</strong> Chief leaves the prompt alone. Opt in to Chief's with <code>chief.config set prompt true</code>, or keep the one you have.</li>
 <li><strong>Easy removal.</strong> <code>chief.uninstall</code> removes Chief and leaves the rest of your shell setup.</li>
 <li><strong>Dry-run.</strong> Destructive commands take <code>--dry-run</code> or <code>-n</code>, so you can preview them first.</li>
 <li><strong>Updates.</strong> <code>chief.update</code> and <code>chief.plugin update</code> offer to pull. They do not update silently. A new terminal can do the same check. It is off until you turn it on.</li>
@@ -251,16 +271,16 @@ cd chief
 <h2>Shared repo</h2>
 <h3>The same Chief on every host</h3>
 <p>This is the setup that travels. Best practice is a dedicated Chief plugins repo: plugins, Chief settings, the start-up profile, and the shared secrets file live at the repo root. Do not pass <code>--path</code> or <code>--repo-path</code>. Turn an opt-in feature on once in the shared settings, such as the <code>kvm</code> or <code>ddc</code> contrib plugins, and every host that uses the repo has it. A line that belongs on one machine goes in <code>if chief.host_is my-laptop; then ...; fi</code>.</p>
-<p><strong>This host has no Chief.</strong> Leave <code>--repo-path</code> out when the files sit at the repo root. The <code>--</code> gives <code>--repo</code> to the installer. <code>--repo</code> is new in v3.2.1; until that release, the install line uses the dev branch.</p>
+<p><strong>A host that has no Chief.</strong> Leave <code>--repo-path</code> out when the files sit at the repo root. The <code>--</code> gives <code>--repo</code> to the installer. <code>--repo</code> is new in v3.2.1; until that release, the install line uses the dev branch.</p>
 <pre><code>bash -c "$(curl -fsSL \
   https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/dev/tools/install.sh)" -- \
   --repo git@github.com:yourusername/my-plugins.git</code></pre>
-<p><strong>This host already has Chief.</strong> Same repo. This switches it onto the shared settings and profile.</p>
+<p><strong>A host that already has Chief.</strong> Same repo. This switches it onto the shared settings and profile.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git</code></pre>
 <p>A plugins folder that is not already a clone of that repo is moved to <code>&lt;dir&gt;_backup_&lt;timestamp&gt;</code> first. Running it again with the same repo and user reports <strong>Already using …</strong> and changes nothing.</p>
 <p><strong>Once, if the repo has no shared files yet</strong> (on a host that already uses it):</p>
-<pre><code>chief.shared profile    # start-up code for every host; offers to commit and push
-chief.shared config     # Chief settings for every host; offers to commit and push</code></pre>
+<pre><code>chief.config profile    # start-up code for every host; offers to commit and push
+chief.config shared     # Chief settings for every host; offers to commit and push</code></pre>
 <p>Closing the editor with no changes asks nothing. Open a new terminal. The other hosts pick up the shared settings and the profile after that push. A team repo (its plugins folder has a <code>users/</code> folder) adds <code>--user &lt;name&gt;</code> to either command, the same name on every host. One person, one repo, skips <code>--user</code>. <code>--personal</code> edits your copy in <code>users/&lt;you&gt;/</code>. <code>chief.update</code> and <code>chief.plugin update</code> offer to pull. They do not update silently.</p>
 <p>Pass <code>--path</code> or <code>--repo-path</code> only when Chief's files are a subfolder of a repo that also holds other things, for example <code>--path bash/plugins</code>.</p>
 <table>
@@ -269,23 +289,23 @@ chief.shared config     # Chief settings for every host; offers to commit and pu
 <tr><td><code>*_chief-plugin.sh</code></td><td>your plugins</td></tr>
 <tr><td><code>.chief_shared-config.sh</code></td><td>Chief settings for every host</td></tr>
 <tr><td><code>.chief_shared-profile.sh</code></td><td>start-up code, a shared <code>~/.bash_profile</code></td></tr>
-<tr><td><code>.chief_shared-secrets</code></td><td>encrypted secrets. <code>chief.secrets_file-edit</code> opens this file when it is the only one</td></tr>
+<tr><td><code>.chief_shared-secrets</code></td><td>encrypted secrets. <code>chief.secrets edit</code> opens this file when it is the only one</td></tr>
 </tbody>
 </table>
 <p>A line that should differ on one machine goes in <code>if chief.host_is my-laptop; then ...; fi</code>. The rest is in <a href="configuration.html#shared-repo-the-same-chief-everywhere">Shared repo</a>.</p>
 </div>
 <div class="chief-panel chief-panel-secrets">
 <h2>Secrets</h2>
-<p><code>chief.secrets_file-edit</code> and <code>chief.secrets_file-load</code> with no arguments use the only secrets file and do not ask. When that file is <code>.chief_shared-secrets</code> in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. <code>--shared</code>, <code>--personal</code>, <code>--local</code>, and a custom path are only for a different file. Secrets are encrypted.</p>
-<pre><code>chief.secrets_file-edit
-chief.secrets_file-load</code></pre>
+<p><code>chief.secrets edit</code> and <code>chief.secrets load</code> with no arguments use the only secrets file and do not ask. When that file is <code>.chief_shared-secrets</code> in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. <code>--shared</code>, <code>--personal</code>, <code>--local</code>, and a custom path are only for a different file. Secrets are encrypted.</p>
+<pre><code>chief.secrets edit
+chief.secrets load</code></pre>
 <ul>
 <li><code>--shared</code> names <code>.chief_shared-secrets</code>. Use it when more than one file exists, or when you want that file named.</li>
 <li><code>--personal</code> is <code>users/&lt;you&gt;/secrets</code> in that repo. Your copy, on every host.</li>
 <li><code>--local</code> is <code>~/.chief_user-secrets</code>. This host only. It never enters the repo.</li>
 <li>A custom path is only when you pass a file name that is not one of those.</li>
 </ul>
-<p>The password comes from a password file, else the saved keychain or keyring password, else a prompt. <code>chief.secrets_password-save</code> stores it. <code>chief.secrets_password-status</code> shows where it will come from. <code>chief.secrets_password-remove</code> forgets the saved one.</p>
+<p>The password comes from a password file, else the saved keychain or keyring password, else a prompt. <code>chief.secrets save</code> stores it. <code>chief.secrets status</code> shows where it will come from. <code>chief.secrets forget</code> forgets the saved one.</p>
 <p>Anyone with the repo and the password can open the shared file. Anything that must not leave the host belongs in <code>--local</code>. More is in <a href="configuration.html#secrets-shared-and-personal-and-this-host">Secrets</a>.</p>
 </div>
 <div class="chief-panel chief-panel-docs">
@@ -295,12 +315,13 @@ chief.secrets_file-load</code></pre>
 <li><strong>Same Chief on every host.</strong> Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo.</li>
 <li><strong>Vault System.</strong> Encrypt sensitive environment variables.</li>
 <li><strong>Enterprise-Ready Tools.</strong> Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
-<li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn the prompt on.</li>
+<li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn the prompt on, in four styles: legacy, blocks, classic and lean.</li>
+<li><strong>Tab Completion.</strong> Options, setting names and their values, plugin names (opt-in: <code>chief.config set completion true</code>).</li>
 <li><strong>Instant Discovery.</strong> Find any function with <code>chief.whereis</code>.</li>
 <li><strong>Zero Disruption.</strong> Only affects Bash, and does not interfere with existing setups.</li>
 <li><strong>Plugin Architecture.</strong> Organize tools into reusable, shareable plugins.</li>
 </ul>
-<p>A plugin can be one file, <code>&lt;name&gt;_chief-plugin.sh</code>, in the plugins directory. Chief sources it. Nothing else is required. When the plugin needs extra files, use a directory: <code>&lt;name&gt;/&lt;name&gt;_chief-plugin.sh</code>, an optional README, and optional <code>files/</code>, <code>scripts/</code>, and <code>templates/</code>. Chief sources the plugin file and does not load plugins from those three directories. <code>chief.plugin &lt;name&gt;</code> and <code>chief.plugin init &lt;name&gt;</code> create that directory. An existing flat file stays a flat file. <code>chief.plugin delete &lt;name&gt;</code> removes either form, and it asks first.</p>
+<p>A plugin can be one file, <code>&lt;name&gt;_chief-plugin.sh</code>, in the plugins directory. Chief sources it. Nothing else is required. When the plugin needs extra files, use a directory: <code>&lt;name&gt;/&lt;name&gt;_chief-plugin.sh</code>, an optional README, and optional <code>files/</code>, <code>scripts/</code>, and <code>templates/</code>. Chief sources the plugin file and does not load plugins from those three directories. <code>chief.plugin &lt;name&gt;</code> and <code>chief.plugin init &lt;name&gt;</code> create that directory. An existing flat file stays a flat file. <code>chief.plugin delete &lt;name&gt;</code> removes either form, and it asks first. <code>chief.plugin link &lt;dir-or-file&gt;</code> loads a package folder, or a bare <code>&lt;name&gt;_chief-plugin.sh</code> file, that lives outside the plugins directory. A symlink in the plugins directory is not loaded: use <code>chief.plugin link</code> instead.</p>
 <h3>Available Plugins</h3>
 <p><strong>Discovery &amp; Help</strong></p>
 <ul>
@@ -313,10 +334,10 @@ chief.secrets_file-load</code></pre>
 </ul>
 <p><strong>Secrets Plugin</strong> (5 functions)</p>
 <ul>
-<li><code>chief.secrets_file-edit</code> — edit an encrypted secrets file (Ansible Vault or GPG)</li>
-<li><code>chief.secrets_file-load</code> — load encrypted environment variables into the shell</li>
-<li><code>chief.secrets_password-save</code> — save a file's password in the macOS Keychain or Linux keyring (or an obfuscated file) so loading does not prompt</li>
-<li><code>chief.secrets_password-status</code> / <code>chief.secrets_password-remove</code> — see where the password comes from; forget a saved one</li>
+<li><code>chief.secrets edit</code> — edit an encrypted secrets file (Ansible Vault or GPG)</li>
+<li><code>chief.secrets load</code> — load encrypted environment variables into the shell</li>
+<li><code>chief.secrets save</code> — save a file's password in the macOS Keychain or Linux keyring (or an obfuscated file) so loading does not prompt</li>
+<li><code>chief.secrets status</code> / <code>chief.secrets forget</code> — see where the password comes from; forget a saved one</li>
 </ul>
 <p><strong>Vault Plugin (HashiCorp)</strong> (3 functions, off by default)</p>
 <ul>
@@ -409,6 +430,8 @@ chief.oc_clean-olm -n</code></pre>
 <li><a href="plugin-development.html">Plugin Development</a> — create and share a plugin</li>
 <li><a href="conventions.html">Conventions</a> — name, command prefix, and package layout</li>
 </ul>
+<h3>Coming</h3>
+<p><a href="https://github.com/randyoyarzabal/chief-bb">Chief-BB</a> is an upcoming app for the <a href="https://busy.app">BUSY Bar</a>. It shows, on the bar, what Chief's <code>bb</code> commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The <code>bb</code> plugin it needs is not published yet either.</p>
 <h3>Bug Reports &amp; Support</h3>
 <p>Found a bug or need help? Create an issue on GitHub: <a href="https://github.com/randyoyarzabal/chief/issues">Report an Issue</a>. When reporting issues, please include:</p>
 <ul>

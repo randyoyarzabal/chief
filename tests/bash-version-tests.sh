@@ -31,7 +31,7 @@ run_check() {
   # $1 = simulated major, $2 = CHIEF_CFG_BASH_WARN value (or empty for unset)
   NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="/dev/null" \
     CHIEF_TEST_BASH_VERSINFO_MAJOR="$1" CHIEF_CFG_BASH_WARN="${2-}" \
-    bash -c '
+    "$BASH" -c '
       [[ -z "$CHIEF_CFG_BASH_WARN" ]] && unset CHIEF_CFG_BASH_WARN
       source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
       __chief_check_bash_version
@@ -75,7 +75,7 @@ run_load() {
   cfg="$(mktemp)"
   printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\n' "$(mktemp -d)" >"$cfg"
   NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfg" CHIEF_TEST_BASH_VERSINFO_MAJOR=3 \
-    bash --norc --noprofile "$1" '
+    "$BASH" --norc --noprofile "$1" '
       source "$CHIEF_PATH/chief.sh"
       type -t chief.help >/dev/null && echo "core=yes"
       type -t chief.git_commit >/dev/null && echo "plugins=yes" || echo "plugins=no"

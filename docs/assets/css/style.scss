@@ -26,13 +26,15 @@ pre {
     /* Use sticky positioning to prevent movement with horizontal scroll */
     position: -webkit-sticky;
     position: sticky;
-    top: 8px;
-    right: 8px;
+    top: 4px;
+    right: 4px;
     float: right;
-    margin: 8px 8px 0 0;
+    /* The negative bottom margin keeps the button out of the block's height, so a
+       one-line code block stays one line tall. */
+    margin: 4px 0 -26px 8px;
     clear: both;
-    width: 32px;
-    height: 32px;
+    width: 26px;
+    height: 26px;
     background: rgba(255, 255, 255, 0.8) no-repeat center center;
     background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 16 16"><rect x="7" y="3" width="6" height="9" rx="1" fill="none" stroke="%23666" stroke-width="1.5"/><rect x="3" y="7" width="6" height="6" rx="1" fill="none" stroke="%23666" stroke-width="1.5"/></svg>');
     background-size: 18px 18px;
@@ -166,7 +168,7 @@ pre {
 #chief-demo-secrets:checked ~ .chief-tabs label[for="chief-demo-secrets"],
 #chief-demo-profile:checked ~ .chief-tabs label[for="chief-demo-profile"],
 #chief-demo-install:checked ~ .chief-tabs label[for="chief-demo-install"],
-#chief-demo-multiline:checked ~ .chief-tabs label[for="chief-demo-multiline"],
+#chief-demo-list:checked ~ .chief-tabs label[for="chief-demo-list"],
 #chief-demo-update:checked ~ .chief-tabs label[for="chief-demo-update"],
 #chief-demo-repo:checked ~ .chief-tabs label[for="chief-demo-repo"] {
     background: #fff;
@@ -187,7 +189,7 @@ pre {
 #chief-demo-secrets:focus-visible ~ .chief-tabs label[for="chief-demo-secrets"],
 #chief-demo-profile:focus-visible ~ .chief-tabs label[for="chief-demo-profile"],
 #chief-demo-install:focus-visible ~ .chief-tabs label[for="chief-demo-install"],
-#chief-demo-multiline:focus-visible ~ .chief-tabs label[for="chief-demo-multiline"],
+#chief-demo-list:focus-visible ~ .chief-tabs label[for="chief-demo-list"],
 #chief-demo-update:focus-visible ~ .chief-tabs label[for="chief-demo-update"],
 #chief-demo-repo:focus-visible ~ .chief-tabs label[for="chief-demo-repo"] {
     outline: 2px solid #2879d0;
@@ -221,7 +223,7 @@ pre {
 #chief-demo-secrets:checked ~ .chief-panel-secrets,
 #chief-demo-profile:checked ~ .chief-panel-profile,
 #chief-demo-install:checked ~ .chief-panel-install,
-#chief-demo-multiline:checked ~ .chief-panel-multiline,
+#chief-demo-list:checked ~ .chief-panel-list,
 #chief-demo-update:checked ~ .chief-panel-update,
 #chief-demo-repo:checked ~ .chief-panel-repo {
     display: block;

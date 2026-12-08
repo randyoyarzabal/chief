@@ -42,6 +42,10 @@ KVM_BIN_DIR="${HOME}/.local/bin"
 KVM_SRC_DIR="${HOME}/.local/src/mxswitch"
 KVM_CONFIG="${HOME}/.config/kvm/channels.conf"
 KVM_REPO="https://github.com/marcocosta97/mxswitch.git"
+# The mxswitch commit setup builds. Pinned so a change upstream is not built
+# unseen. To move to a newer one: export KVM_MXSWITCH_COMMIT=<full commit id>
+# (git ls-remote https://github.com/marcocosta97/mxswitch.git HEAD), then kvm.setup.
+KVM_MXSWITCH_COMMIT="${KVM_MXSWITCH_COMMIT:-b2b6b5fb0d6bfe3732afc8fd85dfa5b19f2447c3}"
 KVM_RESERVED="help setup status switch"
 
 __kvm_c() { printf '%s' "${!1:-}"; }
@@ -262,7 +266,7 @@ __kvm_choose_devices() {
   __kvm_load || true
   previous="${KVM_DEVICES:-}"
   KVM_FILTER="${KVM_FILTER:-}"
-  if [[ ! -r /dev/tty ]]; then
+  if ! { : >/dev/tty; } 2>/dev/null; then
     __kvm_err "No terminal. Pass --devices mouse, keyboard, both, or none."
     return 1
   fi
@@ -456,7 +460,7 @@ __kvm_number() {
     __kvm_define_hosts
     return 0
   fi
-  if [[ ! -r /dev/tty ]]; then
+  if ! { : >/dev/tty; } 2>/dev/null; then
     __kvm_err "No computers given, and this is not a terminal. Pass them: kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp"
     return 1
   fi
@@ -643,6 +647,33 @@ __kvm_windows_script() {
   return 1
 }
 
+# Shallow checkout of KVM_REPO at KVM_MXSWITCH_COMMIT in KVM_SRC_DIR. Nothing to do
+# when it is already there.
+__kvm_checkout() {
+  local commit="$KVM_MXSWITCH_COMMIT" have
+  if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then
+    __kvm_err "KVM_MXSWITCH_COMMIT must be a full 40-character commit id, not '${commit}'."
+    return 1
+  fi
+  if [[ -d $KVM_SRC_DIR/.git ]]; then
+    have="$(git -C "$KVM_SRC_DIR" rev-parse HEAD 2>/dev/null)" || have=""
+    [[ $have == "$commit" ]] && return 0
+  else
+    git init -q "$KVM_SRC_DIR" || return 1
+  fi
+  git -C "$KVM_SRC_DIR" fetch -q --depth 1 "$KVM_REPO" "$commit" || return 1
+  git -C "$KVM_SRC_DIR" checkout -q --detach FETCH_HEAD || return 1
+  [[ "$(git -C "$KVM_SRC_DIR" rev-parse HEAD)" == "$commit" ]]
+}
+
+# False when setup's own mxswitch checkout is on another commit than the pin.
+__kvm_src_current() {
+  local have
+  [[ -d $KVM_SRC_DIR/.git ]] || return 0
+  have="$(git -C "$KVM_SRC_DIR" rev-parse HEAD 2>/dev/null)" || return 1
+  [[ $have == "$KVM_MXSWITCH_COMMIT" ]]
+}
+
 __kvm_install() {
   local platform dest src
   platform="$(__kvm_platform)"
@@ -664,9 +695,7 @@ __kvm_install() {
         return 1
       fi
       mkdir -p "$KVM_BIN_DIR" "$(dirname "$KVM_SRC_DIR")"
-      if [[ ! -d $KVM_SRC_DIR/.git ]]; then
-        git clone --depth 1 "$KVM_REPO" "$KVM_SRC_DIR" || return 1
-      fi
+      __kvm_checkout || return 1
       ;;
   esac
   case "$platform" in
@@ -1007,16 +1036,24 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       --devices)
-        devices="${2:-}"
-        shift 2 || true
+        if [[ $# -lt 2 ]]; then
+          __kvm_err "--devices needs a value: mouse, keyboard, both, or none."
+          return 1
+        fi
+        devices="$2"
+        shift 2
         ;;
       --devices=*)
         devices="${arg#--devices=}"
         shift
         ;;
       --name)
-        filter="${2:-}"
-        shift 2 || true
+        if [[ $# -lt 2 ]]; then
+          __kvm_err "--name needs a value."
+          return 1
+        fi
+        filter="$2"
+        shift 2
         ;;
       --name=*)
         filter="${arg#--name=}"
@@ -1041,7 +1078,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     __kvm_confirm_reset
     return
   fi
-  if [[ ${#assigns[@]} -eq 0 && -r /dev/tty ]]; then
+  if [[ ${#assigns[@]} -eq 0 ]] && { : >/dev/tty; } 2>/dev/null; then
     printf '%b\n' "$(__kvm_c CHIEF_COLOR_CYAN)Setting up kvm$(__kvm_c CHIEF_NO_COLOR)" >/dev/tty
   fi
   if [[ -n $devices ]]; then
@@ -1082,7 +1119,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         fi
         ;;
       *)
-        if __kvm_tool_ready; then
+        if __kvm_tool_ready && __kvm_src_current; then
           __kvm_ok "mxswitch already installed"
         elif __kvm_install; then
           __kvm_ok "installed mxswitch"
