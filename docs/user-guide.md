@@ -114,12 +114,13 @@ chief.status
 ### Configuration Management
 
 ```bash
-# View current configuration
-grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
+# Every setting: the value in effect and where it comes from
+chief.config --list
 
 # Set configuration options
 chief.config-set PROMPT true
 chief.config-set default_editor_path "code --wait"
+chief.config-set completion true      # Tab completion (Bash 4+)
 
 # Customize prompt hostname (environment variable)
 export CHIEF_HOST="my-server"  # Override hostname in prompt
@@ -228,6 +229,8 @@ chief.config-set MULTILINE_PROMPT true
 ```bash
 # Git-aware prompts (when enabled)
 # Shows: user@host:~/project (main*) $
+# Styles: chief.config-set prompt_style legacy|rainbow|classic|lean (Bash 4.4+)
+# Right side (status, time taken, clock): chief.config-set prompt_right true
 
 # SSH key auto-loading (opt-in: chief.config-set ssh_load_keys true)
 # Loads *.key files from ~/.ssh (or CHIEF_CFG_SSH_KEYS_PATH) at start-up

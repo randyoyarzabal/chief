@@ -115,7 +115,8 @@ chief.plugin mytools
 - **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
 - **Vault System** - Encrypt sensitive environment variables
 - **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
-- **Git-Aware Prompts** - Beautiful, intelligent terminal prompts
+- **Git-Aware Prompts** - Branch and status in the prompt, in four styles: legacy, rainbow, classic and lean
+- **Tab Completion** - Options, setting names and their values, plugin names (opt-in: `chief.config-set completion true`)
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
 - **Plugin Architecture** - Organize tools into reusable, shareable plugins

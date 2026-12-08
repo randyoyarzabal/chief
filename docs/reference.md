@@ -62,12 +62,18 @@ chief.plugin mytools
 ### Configuration Commands
 
 ```bash
-# View current configuration
-grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
+# Every setting: the value in effect and the layer it came from (host, shared, personal, default)
+chief.config --list                   # same as chief.config-set --list
 
 # Set configuration values
 chief.config-set PROMPT true
 chief.config-set default_editor_path "vim"
+chief.config-set --shared prompt_style lean    # in the shared repo's settings (every host)
+chief.config-set --personal banner_style compact  # in your settings in the shared repo
+
+# Tab completion for chief.* commands (Bash 4+); plugins add words with chief.complete
+chief.config-set completion true
+chief.complete lab.vm start stop status
 
 # This host's config. Shared settings: chief.shared config
 chief.config [--code]
