@@ -854,6 +854,7 @@ Release:
 ```bash
 chief.release status                          # where things stand (read-only)
 chief.release pages                           # preview docs/ at http://127.0.0.1:4000 and open it
+chief.release notes                           # the dev changelog in less (--glow to render it)
 chief.release publish --next v3.2.1 --dry-run # every step, changes nothing
 chief.release publish --next v3.2.1           # do it
 ```

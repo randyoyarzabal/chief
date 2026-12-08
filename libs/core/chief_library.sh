@@ -2884,7 +2884,7 @@ function chief.status() {
     echo -e "${CHIEF_COLOR_MAGENTA}Secrets:${CHIEF_NO_COLOR} secrets plugin is off (chief.plugin enable core.secrets)"
   fi
   case "$(__chief_dev_tools_state)" in
-    active)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} active (chief.release status, chief.release prepare, chief.release publish)" ;;
+    active)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} active (chief.release status, chief.release prepare, chief.release publish, chief.release notes)" ;;
     branch)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} on, but inactive: ${CHIEF_PATH} is not on the dev branch (they only load on dev)" ;;
     missing) echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} on, but this checkout has no libs/dev (release archive?)" ;;
   esac
@@ -8596,7 +8596,7 @@ function __chief_complete() {
       chief.secrets)
         (( ${#args[@]} == 0 )) && words="edit load save status forget" ;;
       chief.release)
-        (( ${#args[@]} == 0 )) && words="status prepare publish pages" ;;
+        (( ${#args[@]} == 0 )) && words="status prepare publish pages notes" ;;
       chief.plugin)
         case ${#args[@]} in
           0) words="enable disable status list init delete link unlink pack install repo update root dev-help $(__chief_complete_user_plugins)" ;;

@@ -1592,8 +1592,61 @@ EOF
   )
 }
 
+function __chief_release_cmd_notes() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release notes [vX.Y.Z] [--glow]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+  Shows a changelog from release-notes/ in this checkout: by default the current one
+  (release-notes/${CHIEF_VERSION:-vX.Y.Z-dev}.md), including entries not pushed yet. It opens in less,
+  or rendered by glow with --glow (glow, by Charm: https://github.com/charmbracelet/glow;
+  install it with brew install glow). Changes nothing.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  vX.Y.Z         Another version's notes (vX.Y.Z or vX.Y.Z-dev; the v is optional)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --glow         Render the Markdown with glow (its pager) instead of less
+  -?, --help     Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.release notes                # the dev changelog, in less
+  chief.release notes --glow         # the same, rendered by glow
+  chief.release notes v3.3.1         # a released version's notes
+
+${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
+  and dev_tools is on (chief.config set dev_tools true)."
+  local glow=false ver="${CHIEF_VERSION:-}" arg file
+  for arg in "$@"; do
+    case "$arg" in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      --glow) glow=true ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
+        __chief_help_print "${USAGE}"
+        return 1
+        ;;
+      *) ver="v${arg#v}" ;;
+    esac
+  done
+  file="${CHIEF_PATH}/release-notes/${ver}.md"
+  if [[ ! -f "$file" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no release notes for ${ver:-this version}: ${file} was not found." >&2
+    return 1
+  fi
+  if $glow; then
+    if ! command -v glow >/dev/null 2>&1; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} glow is not installed. Install it with: brew install glow (or leave out --glow to use less)" >&2
+      return 1
+    fi
+    # Its pager on a terminal; plain rendered output when piped.
+    if [[ -t 1 ]]; then glow -p "$file"; else glow "$file"; fi
+  else
+    less "$file"
+  fi
+}
+
 function chief.release() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <status|prepare|publish|pages> [options]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <status|prepare|publish|pages|notes> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Release tooling for Chief maintainers. Each command has its own help:
@@ -1604,12 +1657,13 @@ ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   prepare --next vX.Y.Z   Optional: stage the release on dev (tests, bump, commit, push)
   publish --next vX.Y.Z   The whole release, resuming wherever it stands
   pages                   Preview docs/ the way GitHub Pages will build it
+  notes [vX.Y.Z] [--glow] Show the changelog (the current dev one by default) in less or glow
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
   local verb="${1:-}"
   case "$verb" in
-    status|prepare|publish|pages) shift; "__chief_release_cmd_${verb}" "$@" ;;
+    status|prepare|publish|pages|notes) shift; "__chief_release_cmd_${verb}" "$@" ;;
     ""|-\?|--help) __chief_help_print "${USAGE}" ;;
     *)
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.release command: $verb" >&2
