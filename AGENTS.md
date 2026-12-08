@@ -2,6 +2,8 @@
 
 **For AI assistants.** This is the convention for Chief plugins, for a repo's shared settings file, and for Chief's changelog. Read it before creating, editing, or moving a plugin, before editing `.chief_shared-config.sh`, and before any change to Chief itself. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, changelog, `AGENTS.md`.
 
+**Backlog:** planned Chief work is in `BACKLOG.md` at the repo root. Read it when asked what's next.
+
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
 The plugin docs are the guide (`docs/plugin-development.md`) and the conventions (`docs/conventions.md`): the name and command prefix, the package skeleton, and secrets live outside the plugin. This file wins on which tier a plugin belongs to, what its commands are called, how help credits an external tool, and what has to be true before a user plugin can ship as contrib.
