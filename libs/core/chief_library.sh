@@ -885,7 +885,7 @@ function chief.host_is() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 True (exit 0) when this host or login matches any pattern. For host- or login-specific
 blocks in shared files (.chief_shared-profile.sh, .chief_shared-config.sh, users/<you>/...).
-A directive: use it in those files, not at the prompt. Put ! in front for \"not this host\".
+A config/profile helper: use it in those files, not at the prompt. Put ! in front for \"not this host\".
 
 ${CHIEF_COLOR_BLUE}Patterns:${CHIEF_NO_COLOR} (no @ = a host; with @ = login@host)
   build-01          the host build-01, any login
@@ -954,7 +954,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Run a command once, at the end of Chief's start-up (after plugins load), not on chief.reload.
 Use it in .chief_shared-profile.sh or users/<you>/profile.sh for actions that need plugin
 commands: those profiles run before plugins load, so the commands don't exist yet there.
-A directive: it belongs in those files or a plugin file, not at the prompt.
+A config/profile helper: it belongs in those files or a plugin file, not at the prompt.
 Called after start-up, it runs the command right away.
 (For secrets, use the CHIEF_CFG_SECRETS_LOAD setting instead: chief.secrets load -?)
 
@@ -1391,7 +1391,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --code          Use the GUI editor (Cursor or VS Code)
   -?, --help      Show this help
 
-${CHIEF_COLOR_CYAN}Directives:${CHIEF_NO_COLOR} (for these files, not the prompt; each has -?)
+${CHIEF_COLOR_CYAN}Config/profile helpers:${CHIEF_NO_COLOR} (for these files, not the prompt; each has -?)
   if chief.host_is build-01; then ...; fi        only on build-01
   if ! chief.host_is 'build-*'; then ...; fi     everywhere but the build hosts
   chief.on_startup my_plugin.connect --quiet     after plugins load
@@ -1442,7 +1442,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --code          Use the GUI editor (Cursor or VS Code)
   -?, --help      Show this help
 
-${CHIEF_COLOR_CYAN}Directives:${CHIEF_NO_COLOR} (for these files, not the prompt; see chief.host_is -?)
+${CHIEF_COLOR_CYAN}Config/profile helpers:${CHIEF_NO_COLOR} (for these files, not the prompt; see chief.host_is -?)
   if chief.host_is build-01; then CHIEF_CFG_PROMPT_STYLE=lean; fi   only on build-01
   if ! chief.host_is 'root@*'; then CHIEF_CFG_PROMPT_RIGHT=true; fi  not in root shells
 
@@ -8441,7 +8441,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
 command offers these words. Options (--name) the command shows in its help, or matches
 in a case statement, complete too for chief.* commands. Needs Bash 4 or later.
-A directive: call it in your plugin file, after the function, not at the prompt.
+A config/profile helper for plugin files: call it after the function, not at the prompt.
 It still applies after chief.reload.
 Completion is off until you turn it on: chief.config set completion true
 
@@ -8593,7 +8593,7 @@ function __chief_show_core_commands() {
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config profile${CHIEF_NO_COLOR} Start-up code for every host"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config shared${CHIEF_NO_COLOR}  Chief settings for every host"
   echo
-  echo -e "${CHIEF_COLOR_CYAN}Directives:${CHIEF_NO_COLOR} ${CHIEF_COLOR_BLUE}(in your files, not at the prompt)${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_CYAN}Config/profile helpers:${CHIEF_NO_COLOR} ${CHIEF_COLOR_BLUE}(in your files, not at the prompt)${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Code for matching hosts only (profile, config)"
   echo -e "  ${CHIEF_COLOR_GREEN}! ${cmd_prefix}host_is${CHIEF_NO_COLOR}      Code for every other host"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}on_startup${CHIEF_NO_COLOR}     Run a plugin command once start-up is done (profile)"

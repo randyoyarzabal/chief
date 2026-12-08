@@ -35,7 +35,7 @@ Type "chief.config profile"
 Type@30ms "   # start-up code for every host"
 Enter
 Sleep 5s
-Type "# Directives pick the hosts. This is riley on devbox:"
+Type "# chief.host_is picks the hosts. This is riley on devbox:"
 Enter
 Sleep 800ms
 Type `chief.host_is 'build-*' && echo build host || echo not a build host`

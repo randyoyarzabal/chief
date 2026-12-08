@@ -142,7 +142,7 @@ chief.config -?</code></pre>
 <h2>Commands</h2>
 <p><code>chief.help commands</code> lists the built-in commands, each with a one-line description.</p>
 <pre><code>chief.help commands</code></pre>
-<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=9" alt="chief.help commands listing built-in Chief commands"></p>
+<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=10" alt="chief.help commands listing built-in Chief commands"></p>
 </div>
 <div class="chief-panel chief-panel-secrets">
 <h2>Secrets</h2>
@@ -167,10 +167,10 @@ chief.config set secrets_load true</code></pre>
 <li><strong>Shared profile</strong> (<code>.chief_shared-profile.sh</code>): start-up code, the kind you would put in <code>~/.bash_profile</code>: exports, <code>PATH</code>, aliases, and functions.</li>
 <li><strong>Shared config</strong> (<code>.chief_shared-config.sh</code>): Chief settings (<code>CHIEF_CFG_*</code>), the same ones <code>chief.config set</code> changes.</li>
 </ul>
-<p>Built-in directives such as <code>chief.host_is</code> make a block run only on some hosts or logins, so one shared file can still differ per machine. A save offers to commit and push.</p>
+<p>Config/profile helpers such as <code>chief.host_is</code> make a block run only on some hosts or logins, so one shared file can still differ per machine. A save offers to commit and push.</p>
 <pre><code>chief.config profile
 chief.config shared</code></pre>
-<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=16" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
+<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=17" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
 <p class="chief-note-label">Runs only on my-laptop, or on a host whose name matches build-*. A name with no @ is a host. * is a wildcard.</p>
 <pre><code>if chief.host_is my-laptop 'build-*'; then
   alias k=kubectl
