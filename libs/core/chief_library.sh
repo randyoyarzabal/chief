@@ -5333,7 +5333,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not a configuration option name: ${config_name}" >&2
     return 1
   fi
-  local config_var="CHIEF_CFG_${config_name}"
+  local config_var="CHIEF_CFG_${config_name}" typed_value="${config_value}"
   
   # Validate config name exists in user config or template
   local config_template="${CHIEF_PATH}/templates/chief_config_template.sh"
@@ -5393,7 +5393,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   if [[ "${previous_value}" == "${config_value}" && "${was_commented}" == false ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Configuration ${CHIEF_COLOR_CYAN}${config_var}${CHIEF_NO_COLOR} is already set to ${CHIEF_COLOR_YELLOW}${config_value}${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_BLUE}No changes made.${CHIEF_NO_COLOR}"
-    [[ -z "$layer" ]] && __chief_config_layer_note "${config_var}"
+    [[ -z "$layer" ]] && __chief_config_layer_note "${config_var}" "${typed_value}"
     return 0
   fi
 
@@ -5528,7 +5528,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   __chief_config_restart_note "${config_var}"
   if [[ -z "$layer" ]]; then
-    __chief_config_layer_note "${config_var}"
+    __chief_config_layer_note "${config_var}" "${typed_value}"
     return 0
   fi
   # Your personal settings win over the shared ones: say so if they set it too.
@@ -5615,17 +5615,29 @@ function __chief_config_override_warn() {
 }
 
 # After chief.config set: if the shared or personal settings in the shared repo also set this
-# variable, they take precedence over this host's config, so say where to change it instead.
+# variable, they take precedence over this host's config, so say where to change it instead,
+# with the command that does it.
+# Usage: __chief_config_layer_note <CHIEF_CFG_NAME> [value typed]
 function __chief_config_layer_note() {
-  local var="$1" dir user_dir where=()
+  local var="$1" value="${2:-<value>}" dir user_dir where=() cmds=() name
   [[ " ${CHIEF_LOCAL_ONLY_SETTINGS} " == *" ${var} "* ]] && return 0
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" ]] || return 0
   user_dir="$(__chief_user_dir)"
-  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null && where+=("shared settings (chief.config shared)")
-  [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null && where+=("your settings (chief.config shared --personal)")
+  name="${var#CHIEF_CFG_}"; name="${name,,}"
+  [[ "$value" == '<value>' ]] || printf -v value '%q' "$value"
+  if grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null; then
+    where+=("shared settings (chief.config shared)")
+    cmds+=("chief.config set --shared ${name} ${value}")
+  fi
+  if [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null; then
+    where+=("your settings (chief.config shared --personal)")
+    cmds+=("chief.config set --personal ${name} ${value}")
+  fi
   (( ${#where[@]} > 0 )) || return 0
-  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${var} is also set in the shared repo's $(IFS=';'; echo "${where[*]}" | sed 's/;/ and /'), which take precedence over this host's config. Change it there to change it everywhere."
+  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${var} is also set in the shared repo's $(IFS=';'; echo "${where[*]}" | sed 's/;/ and /'), which take precedence over this host's config. Change it there to change it everywhere:"
+  local c
+  for c in "${cmds[@]}"; do echo -e "  ${CHIEF_COLOR_GREEN}${c}${CHIEF_NO_COLOR}"; done
 }
 
 # Settings the shared repo's settings files set (shared, and personal in a team repo), one name
