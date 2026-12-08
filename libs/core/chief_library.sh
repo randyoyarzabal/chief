@@ -9027,7 +9027,8 @@ function __chief_search_help() {
 # The first file:line in the given files that defines an alias or variable (Bash doesn't
 # record where those came from, only functions). Same rule as chief.whereis: the definition
 # starts a statement. Prints nothing when none is found (set at the prompt, or elsewhere).
-# Definitions of <name> in <file>, as "line:text". kind: var, alias or any (var, alias, function).
+# Definitions of <name> in <file>, as "line:text". kind: var, alias or any (var, alias, function);
+# eval lists the eval statements that run when the file loads (outside functions; name unused).
 # A definition starts a shell statement: at the start of a line, or after ; & | ( or then/do/else;
 # text in strings and comments doesn't count. Inside a function body (from "name() {" or
 # "function name" at the start of a line to the "}" at the start of a line), a variable counts
@@ -9041,7 +9042,7 @@ function __chief_whereis_defs() {
   func="${start}(function[[:space:]]+${esc}([[:space:]]|\\(|$)|${esc}[[:space:]]*\\(\\))"
   al="${start}alias[[:space:]]+${esc}="
   [[ -f "$file" && -r "$file" ]] || return 0
-  WD_VAR="$var" WD_FUNC="$func" WD_ALIAS="$al" WD_KIND="$kind" \
+  WD_VAR="$var" WD_FUNC="$func" WD_ALIAS="$al" WD_KIND="$kind" WD_EVAL="${start}eval[[:space:]]" \
   WD_GLOBAL="(export|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*[gx][a-zA-Z]*)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+${esc}\\+?=" \
   awk '
     BEGIN { k = ENVIRON["WD_KIND"] }
@@ -9055,6 +9056,7 @@ function __chief_whereis_defs() {
       hit = 0
       if ((k == "any" || k == "alias") && $0 ~ ENVIRON["WD_ALIAS"]) hit = 1
       if (k == "any" && $0 ~ ENVIRON["WD_FUNC"]) hit = 1
+      if (k == "eval" && !infunc && $0 ~ ENVIRON["WD_EVAL"]) hit = 1
       if (!hit && (k == "any" || k == "var") && $0 ~ ENVIRON["WD_VAR"]) {
         if (!infunc || $0 ~ ENVIRON["WD_GLOBAL"]) hit = 1
       }
@@ -9067,10 +9069,42 @@ function __chief_whereis_defs() {
 function __chief_whereis_first_def() {
   local kind="$1" name="$2" f hit
   shift 2
-  for f in "$@"; do
+  local -a with=()   # only the files that mention the name (grep -l keeps their order)
+  mapfile -t with < <(grep -lF -- "$name" "$@" 2>/dev/null)
+  for f in "${with[@]}"; do
     hit="$(__chief_whereis_defs "$kind" "$name" "$f" | head -1 | cut -d: -f1)"
     if [[ -n "$hit" ]]; then echo "${f/#$HOME/\~}:${hit}"; return 0; fi
   done
+}
+
+# Where a set variable came from when no searched file sets it directly. Bash doesn't record it,
+# so this says what it can: Bash's own variable, or an exported one, maybe set by one of the
+# eval lines that run at startup (e.g. eval "$(brew shellenv)"). Those are never run here.
+# Usage: __chief_whereis_origin <name> <evals: "~/file:line" list, may be empty>
+function __chief_whereis_origin() {
+  local name="$1" evals="$2"
+  if [[ "$(declare -p "$name" 2>/dev/null)" == "declare -"*x* ]]; then
+    if [[ -n "$evals" ]]; then
+      echo "no file sets it: passed in when the shell started, or set by an eval at ${evals}"
+    else
+      echo "no file sets it: passed in when the shell started"
+    fi
+  elif env -i "${BASH:-bash}" --noprofile --norc -c 'compgen -v' 2>/dev/null | grep -qx -- "$name"; then
+    echo "set by Bash itself"
+  else
+    echo "not set in a file Chief searches"
+  fi
+}
+
+# The startup eval lines in the files, as "~/file:line, ...".
+function __chief_whereis_evals() {
+  local f n out=""
+  for f in "$@"; do
+    while IFS=: read -r n _; do
+      [[ -n "$n" ]] && out+="${out:+, }${f/#$HOME/\~}:${n}"
+    done < <(__chief_whereis_defs eval "" "$f")
+  done
+  echo "$out"
 }
 
 # chief.whereis with part of a name: list the loaded functions, aliases and variables whose
@@ -9108,9 +9142,14 @@ function __chief_whereis_partial() {
     where="$(__chief_whereis_first_def alias "$f" "${files[@]}")"
     echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}${where:+  ${CHIEF_COLOR_CYAN}(${where})${CHIEF_NO_COLOR}}"
   done
+  local evals="" evals_done=false
   for f in "${vars[@]}"; do
     (( shown++ < max )) || break
     where="$(__chief_whereis_first_def var "$f" "${files[@]}")"
+    if [[ -z "$where" ]]; then
+      $evals_done || { evals="$(__chief_whereis_evals "${files[@]}")"; evals_done=true; }
+      where="$(__chief_whereis_origin "$f" "$evals")"
+    fi
     echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden${where:+; ${where}})${CHIEF_NO_COLOR}"
   done
   local total=$(( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} ))
@@ -9250,7 +9289,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 
   # Search all files for definitions (see __chief_whereis_defs for what counts)
   for file in "${search_files[@]}"; do
-    if [[ -f "$file" && -r "$file" ]]; then
+    if [[ -f "$file" && -r "$file" ]] && grep -qF -- "$name" "$file" 2>/dev/null; then
       local matches
       matches=$(__chief_whereis_defs any "$name" "$file")
 
@@ -9314,7 +9353,10 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_GREEN}CURRENTLY LOADED:${CHIEF_NO_COLOR}"
     
     if $is_var; then
-      echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name} is set ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
+      local var_where=""
+      [[ -z "$(__chief_whereis_first_def var "$name" "${search_files[@]}")" ]] &&
+        var_where="; $(__chief_whereis_origin "$name" "$(__chief_whereis_evals "${search_files[@]}")")"
+      echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name} is set ${CHIEF_COLOR_CYAN}(value hidden${var_where})${CHIEF_NO_COLOR}"
     fi
     
     if $is_func; then
