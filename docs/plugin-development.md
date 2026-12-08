@@ -13,7 +13,7 @@ The short rules are [Conventions](conventions.html): the name and command prefix
 
 ## In short
 
-The same list prints at the prompt with `chief.help plugin-dev`.
+The same list prints at the prompt with `chief.help plugin-dev` (or `chief.plugin dev-help`).
 
 - **Start one:** `chief.plugin <name>` creates it from the template; `chief.reload` after a change.
 - **Names:** commands are `<name>.<verb>`, helpers are `__<name>_*` (not commands), and `<name>.help` lists the commands.

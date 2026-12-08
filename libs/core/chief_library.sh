@@ -7853,6 +7853,7 @@ function chief.plugin() {
        $FUNCNAME repo <git-url>        Adopt a shared plugins repo on this host
        $FUNCNAME update [--force]      Update and reload remote plugins
        $FUNCNAME root                  Change to the plugins directory
+       $FUNCNAME dev-help              How to write a plugin (the same as chief.help plugin-dev)
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit a Chief plugin file with automatic reload on changes.
@@ -7950,6 +7951,10 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
           name="${name#contrib.}"
         fi
         __chief_plugin_enable_disable "$module" "$name" "disable"
+        return
+        ;;
+      dev-help)   # the same guide as chief.help plugin-dev
+        __chief_plugin_dev_help
         return
         ;;
       init)
@@ -8466,7 +8471,7 @@ function __chief_complete() {
         (( ${#args[@]} == 0 )) && words="status prepare publish pages" ;;
       chief.plugin)
         case ${#args[@]} in
-          0) words="enable disable status list init delete link unlink pack install repo update root $(__chief_complete_user_plugins)" ;;
+          0) words="enable disable status list init delete link unlink pack install repo update root dev-help $(__chief_complete_user_plugins)" ;;
           1)
             case "${args[0]}" in
               enable|disable)
@@ -8695,7 +8700,7 @@ function __chief_show_core_commands() {
   echo -e "${CHIEF_COLOR_BLUE}Usage tip:${CHIEF_NO_COLOR} All commands support ${CHIEF_COLOR_GREEN}-?${CHIEF_NO_COLOR} or ${CHIEF_COLOR_GREEN}--help${CHIEF_NO_COLOR} for detailed help"
 }
 
-# chief.help plugin-dev: how to write a plugin, short. The same rules head docs/plugin-development.md;
+# chief.help plugin-dev (and chief.plugin dev-help): how to write a plugin, short. The same rules head docs/plugin-development.md;
 # AGENTS.md in Chief has the full ones. Keep the three in step.
 function __chief_plugin_dev_help() {
   local cmd_prefix
