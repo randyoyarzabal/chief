@@ -3395,16 +3395,69 @@ function __chief_prompt_styled() {
       PS1="${left}\n${prompt_char}"
     fi
   else
-    # The right side is drawn at the right edge, then the cursor goes back; typing over it
-    # hides it until the next prompt.
-    local at=""
-    if ((n > 0)) && ((w_l + 2 + w_r + 2 < cols)); then
-      # One zero-width block: the right side's own \[ \] markers can't nest inside it.
-      local lb='\[' rb='\]' raw; raw="${rside//"$lb"/}"; raw="${raw//"$rb"/}"
-      at="\\[${e}7${e}[${cols}G${e}[$((w_r - 1))D${raw}${e}8\\]"
+    # The right side is not part of PS1: readline never reprints the prompt when it swaps in
+    # a history line, and clears to the end of the line when the new one is shorter, so a
+    # right side inside PS1 vanished (or left pieces) on up-arrow. It is drawn instead by
+    # __chief_prompt_right_draw: once as the prompt is shown (the $(...) below, which prints
+    # nothing into PS1), and again after every history key (__chief_prompt_right_keys).
+    # Typing over it hides it until the next prompt or history key.
+    __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=$((w_l + 1 + ${#char} + 1))
+    if ((n > 0)); then
+      # Text only: the \[ \] markers are for readline, and this goes straight to the terminal.
+      # The texts are put in with printf %s, never run.
+      local lb='\[' rb='\]' raw ix; raw="${rside//"$lb"/}"; raw="${raw//"$rb"/}"
+      for ((ix = ${#__CHIEF_PS[@]} - 1; ix >= 0; ix--)); do
+        raw="${raw//"\${__CHIEF_PS[$ix]}"/"${__CHIEF_PS[ix]}"}"
+      done
+      if [[ "$raw" == *'\A'* ]]; then local now; printf -v now '%(%H:%M)T' -1; raw="${raw//'\A'/"$now"}"; fi
+      __CHIEF_RP_RAW="$raw" __CHIEF_RP_W=$w_r
     fi
-    PS1="${at}${left} ${prompt_char}"
+    PS1="\$(__chief_prompt_right_draw)${left} ${prompt_char}"
   fi
+}
+
+# Draws the single-line prompt's right side at the right edge of the cursor's line, then
+# puts the cursor back. Only when it fits beside the prompt and what is typed (READLINE_LINE,
+# when called from a key binding), with a space between; otherwise it stays hidden.
+# Writes to stderr (the terminal readline draws on) and nothing to stdout.
+function __chief_prompt_right_draw() {
+  [[ -n "${__CHIEF_RP_RAW:-}" ]] || return 0
+  local cols="${COLUMNS:-80}" line="${READLINE_LINE:-}"
+  line="${line%%$'\n'*}"
+  ((__CHIEF_RP_LW + ${#line} + 1 + __CHIEF_RP_W < cols)) || return 0
+  printf '\e7\e[%sG\e[%sD%s\e8' "$cols" "$((__CHIEF_RP_W - 1))" "$__CHIEF_RP_RAW" >&2
+}
+
+# Puts the right side back after keys that swap in a history line (up and down arrows,
+# C-p, C-n, vi's j and k, and whatever else is bound to a history command). Each such key
+# becomes a macro: the same command, then a bind -x hook. Bash clears the line before the
+# hook and redraws the prompt and line after it, so the right side is drawn fresh each time,
+# or left out when the recalled command reaches it. Safe to run again (chief.reload): a key
+# that is already a macro is not a command, so it is left alone.
+function __chief_prompt_right_keys() {
+  [[ $- == *i* ]] || return 0
+  local km line seq fn priv hook='\e[9100~'
+  for km in emacs vi-insert vi-command; do
+    bind -m "$km" -x "\"${hook}\": __chief_prompt_right_draw" 2>/dev/null || continue
+    while IFS= read -r line; do
+      [[ "$line" =~ ^\"(.+)\":\ ([a-z-]+)$ ]] || continue
+      seq="${BASH_REMATCH[1]}" fn="${BASH_REMATCH[2]}"
+      case "$fn" in
+        previous-history) priv='\e[9101~' ;;
+        next-history) priv='\e[9102~' ;;
+        history-search-backward) priv='\e[9103~' ;;
+        history-search-forward) priv='\e[9104~' ;;
+        history-substring-search-backward) priv='\e[9105~' ;;
+        history-substring-search-forward) priv='\e[9106~' ;;
+        beginning-of-history) priv='\e[9107~' ;;
+        end-of-history) priv='\e[9108~' ;;
+        *) continue ;;
+      esac
+      [[ "$seq" == '\e[91'[0-9][0-9]'~' ]] && continue
+      bind -m "$km" "\"${priv}\": ${fn}"
+      bind -m "$km" "\"${seq}\": \"${priv}${hook}\""
+    done < <(bind -m "$km" -p 2>/dev/null)
+  done
 }
 
 function __chief_check_for_updates (){
