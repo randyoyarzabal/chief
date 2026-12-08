@@ -9144,12 +9144,11 @@ ${CHIEF_COLOR_GREEN}Status Indicators:${CHIEF_NO_COLOR}
   ${CHIEF_SYMBOL_CROSS} Found in files but not loaded
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.whereis PATH           # Find PATH variable
-  chief.whereis git_update     # Find git_update function  
-  chief.whereis ll             # Find ll alias
-  chief.whereis JAVA_HOME      # Find Java environment
-  chief.whereis git_           # Every loaded name containing git_ (chief.git_commit, ...)
-  chief.whereis cfg_plugins    # Part of a name, any case: CHIEF_CFG_PLUGINS_PATH, ...
+  chief.whereis CHIEF_PATH         # A variable
+  chief.whereis chief.git_commit   # A function
+  chief.whereis begin              # An alias
+  chief.whereis git_               # Every loaded name containing git_ (chief.git_commit, ...)
+  chief.whereis cfg_plugins        # Part of a name, any case: CHIEF_CFG_PLUGINS_PATH, ...
 
 ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Shows exact file locations and line numbers
