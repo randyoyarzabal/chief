@@ -7886,7 +7886,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
   $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
   $FUNCNAME delete weather     # Ask, then delete the weather package or flat file
-  $FUNCNAME link ~/code/mytools              # Load that package without copying it
+  $FUNCNAME link ~/code/mytools               # Load that package without copying it
   $FUNCNAME link ~/code/team_chief-plugin.sh  # Load a bare plugin file the same way
   $FUNCNAME unlink chiefbb                    # Stop loading the linked plugin
   $FUNCNAME pack weather       # Pack the weather package
