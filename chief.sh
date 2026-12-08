@@ -195,9 +195,15 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
 
   # Build the prompt before each one (every style, with or without the git prompt). Added to
   # PROMPT_COMMAND instead of replacing it (direnv, iTerm2, history sync, ... use it too), and
-  # only once, so chief.reload doesn't add it again.
-  if [[ "${PROMPT_COMMAND}" != *__chief_build_git_prompt* ]]; then
-    PROMPT_COMMAND="__chief_build_git_prompt${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
+  # only once, so chief.reload doesn't add it again. It runs last: another hook that also
+  # sets PS1 (oh-my-bash themes) would otherwise replace Chief's prompt, and the shared
+  # settings (style, multiline, who is shown) would never appear.
+  if [[ "${PROMPT_COMMAND[*]}" != *__chief_build_git_prompt* ]]; then
+    if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+      PROMPT_COMMAND+=("__chief_build_git_prompt")
+    else
+      PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND}; }__chief_build_git_prompt"
+    fi
   fi
   # A style this Bash can't draw, or a name Chief doesn't know: say so once, use legacy.
   # Font note for blocks/classic too: shared settings can set the style without going through

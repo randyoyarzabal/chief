@@ -347,12 +347,14 @@ out="$(lib_eval '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYL
 pass_fail "Prompt: setting a new style on old Bash warns that legacy is used" "$( [[ "$out" == *"needs Bash 4.4 or newer"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; SSH_CONNECTION="1 2 3 4"; __chief_prompt_style_note')"
 pass_fail "Prompt: over SSH the font note says it comes from your own computer" "$( [[ "$out" == *"computer you connect from"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
+out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
 pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 0; }; __chief_prompt_style_note --no-ask; echo rc=$?')"
+pass_fail "Prompt: on WSL there is no font install or detection" "$( [[ "$out" == *"rc=0"* && "$out" != *"Install"* && "$out" != *"DejaVu"* && "$out" != *"none is installed"* ]]; echo $?)" "$out"
 cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"\n' > "$cfgp"
 out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
     source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-    unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }
+    unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 1; }
     chief.config set -y prompt_style blocks; echo "rc=$?"' </dev/null 2>&1)"
 pass_fail "Prompt: config-set refuses blocks when the font is still missing, and leaves the config as it was" \
     "$( [[ "$out" == *"Not changed"*"rc=1"* ]] && grep -qx 'CHIEF_CFG_PROMPT_STYLE="legacy"' "$cfgp"; echo $?)" "$out"
@@ -408,6 +410,8 @@ pass_fail "shared refresh: unset settings commented with the default; options ab
   "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SRF" | grep -qx '# Options: legacy | blocks | classic | lean' &&
       ! grep -q 'RSA_KEYS_PATH\|About the style' "$SRF" && ! grep -q 'CHIEF_CFG_USER=' "$SRF"; echo $?)" "$(cat "$SRF")"
 rm -f "$SRF"
+out="$(lib_eval 'set -o noclobber; f=$(mktemp); printf "# H\nCHIEF_CFG_HINTS=false\n" >| "$f"; __chief_shared_settings_refresh "$f"; echo rc=$?; grep -c "cannot overwrite" <<<"$(__chief_shared_settings_refresh "$f" 2>&1)"; rm -f "$f"')"
+pass_fail "shared refresh: noclobber does not refuse the temp file" "$( [[ "$out" == *"rc=0"* && "$out" != *cannot\ overwrite* ]]; echo $?)" "$out"
 
 # Tab completion (CHIEF_CFG_COMPLETION): off by default; when on, chief.* commands complete.
 comp() { # <settings> <words...> -> COMPREPLY after __chief_complete
@@ -419,6 +423,8 @@ out="$(lib_eval '__chief_complete_register; complete -p | grep -c " -F __chief_c
 pass_fail "completion is off by default (nothing registered)" "$( [[ "$out" == 0 ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.config')"
 pass_fail "completion on registers chief.* commands" "$( [[ "$out" == *"-F __chief_complete chief.config"* ]]; echo $?)" "$out"
+out="$(lib_eval '__chief_is_wsl() { return 0; }; CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p -I; COMP_WORDS=(chief.h); COMP_CWORD=0; __chief_complete_initial; echo "[${COMPREPLY[*]}]"')"
+pass_fail "WSL: the command name completes from functions, not PATH" "$( [[ "$out" == *"-F __chief_complete_initial"* && "$out" == *"[chief.help"* ]]; echo $?)" "$out"
 out="$(lib_eval 'complete -F mine chief.help; CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.help')"
 pass_fail "completion keeps a command's existing completion" "$( [[ "$out" == *"-F mine chief.help"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; CHIEF_CFG_COMPLETION=false; __chief_complete_register; complete -p | grep -c " -F __chief_complete " || true')"

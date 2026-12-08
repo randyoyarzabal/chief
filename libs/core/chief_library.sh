@@ -500,6 +500,35 @@ function __chief_get_default_editor() {
   echo "vi"
 }
 
+# 0 on WSL. uname says Linux; the terminal that draws the prompt is the Windows client.
+function __chief_is_wsl() {
+  [[ -n ${WSL_DISTRO_NAME:-} || -n ${WSL_INTEROP:-} ]] && return 0
+  [[ -r /proc/version ]] && grep -qi microsoft /proc/version 2>/dev/null
+}
+
+# Run an editor on a file. A missing command is an error, not a hang. On WSL,
+# cursor/code --wait talks to the Windows client and often never returns, so the
+# terminal editor is used instead. Usage: __chief_editor_run <command> <file>
+function __chief_editor_run() {
+  local editor="$1" file="$2" bin fallback
+  bin="${editor%% *}"
+  if [[ -z "$bin" ]] || ! command -v "$bin" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} editor not found: ${bin:-"(none)"}. Set CHIEF_CFG_DEFAULT_EDITOR_PATH or \$EDITOR." >&2
+    return 1
+  fi
+  if __chief_is_wsl && [[ "$editor" == *"--wait"* && ( "$bin" == cursor || "$bin" == code ) ]]; then
+    fallback="$(EDITOR= VISUAL= CHIEF_CFG_DEFAULT_EDITOR_PATH= __chief_get_default_editor)"
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${bin} --wait does not return on WSL (the Windows client never signals that the tab closed). Using ${fallback} instead." >&2
+    editor="$fallback"
+    bin="${editor%% *}"
+    if ! command -v "$bin" >/dev/null 2>&1; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} editor not found: ${bin}." >&2
+      return 1
+    fi
+  fi
+  ${editor} "$file"
+}
+
 function chief.edit-file() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <file> [options]
 
@@ -602,11 +631,11 @@ function __chief_edit_file() {
   
   if [[ ${PLATFORM} == "MacOS" ]]; then
     date1=$(stat -L -f "%Sm" -t "%Y%m%dT%H%M%S" "$file")
-    ${editor_cmd} ${file}
+    __chief_editor_run "$editor_cmd" "$file" || return 1
     date2=$(stat -L -f "%Sm" -t "%Y%m%dT%H%M%S" "$file")
   else
     date1=$(stat -L -c %y "$file")
-    ${editor_cmd} ${file}
+    __chief_editor_run "$editor_cmd" "$file" || return 1
     date2=$(stat -L -c %y "$file")
   fi
 
@@ -1144,7 +1173,7 @@ function __chief_open_in_editor() {
     editor="$(__chief_get_default_editor)"
   fi
   before="$(cksum < "$file" 2>/dev/null)"
-  ${editor} "$file"
+  __chief_editor_run "$editor" "$file" || return 1
   after="$(cksum < "$file" 2>/dev/null)"
   [[ "$before" != "$after" ]]
 }
@@ -1287,7 +1316,10 @@ function __chief_shared_settings_refresh() {
   [[ -f "$file" && -w "$file" ]] || return 1
   skel="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || return 1
   tmp="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || { rm -f "$skel"; return 1; }
-  if __chief_shared_settings_skeleton > "$skel" && [[ -s "$skel" ]] &&
+  # mktemp already created these files. >| overwrites them when noclobber is on
+  # (oh-my-bash, and many WSL shells). A plain > stops here with
+  # "cannot overwrite existing file".
+  if __chief_shared_settings_skeleton >| "$skel" && [[ -s "$skel" ]] &&
      RENAMES="$(__chief_get_config_renames | tr '\n' ' ')" awk -F'\t' '
       # Shell blocks are counted on the code only: a comment ("" for none) is not a loop.
       function code(s) { if (s ~ /^[ \t]*#/) return ""; sub(/[ \t]#.*$/, "", s); return s }
@@ -1355,8 +1387,8 @@ function __chief_shared_settings_refresh() {
           for (i = 1; i <= no; i++) print other[i]
         }
       }
-    ' "$skel" "$file" > "$tmp" && bash -n "$tmp" 2>/dev/null; then
-    cmp -s "$tmp" "$file" || { cat "$tmp" > "$file" && rc=0; }
+    ' "$skel" "$file" >| "$tmp" && bash -n "$tmp" 2>/dev/null; then
+    cmp -s "$tmp" "$file" || { cat "$tmp" >| "$file" && rc=0; }
   fi
   rm -f "$tmp" "$skel"
   return $rc
@@ -1496,7 +1528,10 @@ function __chief_shared_config_edit() {
   __chief_shared_settings_refresh "$file" && [[ -z "$made" ]] && listed=true
   local before=""
   if ! $personal; then
-    before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "$file" "$before" 2>/dev/null
+    # command cp -f: mktemp already created $before. A cp -i alias (oh-my-bash's
+    # cp -iv) then asks to overwrite it, and 2>/dev/null hides the question, so
+    # chief.config shared waits forever.
+    before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "$file" "$before" 2>/dev/null
   fi
   if __chief_shared_edit "$file" "$made" "$gui"; then
     __chief_load_library >/dev/null 2>&1 && echo -e "${CHIEF_COLOR_GREEN}Settings reloaded.${CHIEF_NO_COLOR} (Prompt, ls-color and banner start-up settings need a new terminal.)"
@@ -3268,6 +3303,13 @@ function __chief_prompt_font_check() {
   [[ "${1:-}" == --no-ask ]] && ask=false
   if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config set prompt_style lean"
+    return 0
+  fi
+  # WSL draws the prompt in the Windows terminal (Windows Terminal, VS Code, Cursor).
+  # A font installed inside Linux does not show up there, and fc-list cannot see which
+  # face that client uses. blocks and classic still run; the arrows show as text.
+  # Do not offer to install or detect a font. See the known limitation in the docs.
+  if __chief_is_wsl; then
     return 0
   fi
   local cmd="" font="" termfont=""
@@ -5456,7 +5498,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Keep a private copy to see which settings the edit changed.
   local before rc=0
-  before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "${CHIEF_CONFIG}" "$before" 2>/dev/null
+  # command cp -f: see __chief_shared_config_edit. A cp -i alias hangs here the same way.
+  before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "${CHIEF_CONFIG}" "$before" 2>/dev/null
   # Third parameter is to reload entire library if config is modified.
   if __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload"; then
     echo -e "${CHIEF_COLOR_YELLOW}Terminal/session restart is required for some changes to take effect.${CHIEF_NO_COLOR}"
@@ -5699,6 +5742,11 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "  ${CHIEF_COLOR_CYAN}Variable:${CHIEF_NO_COLOR} ${config_var}"
     echo -e "  ${CHIEF_COLOR_CYAN}Change:${CHIEF_NO_COLOR}   ${previous_value} → ${config_value}"
     echo
+    if [[ ! -t 0 ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no terminal to confirm the change. Run it again with --yes, or from a terminal." >&2
+      [[ -n "$made" ]] && rm -rf -- "$made"
+      return 1
+    fi
     echo -en "${CHIEF_COLOR_YELLOW}Overwrite ${target_cfg}? (y/n [n]): ${CHIEF_NO_COLOR}"
     read -r confirm
     if [[ "${confirm}" != "y" && "${confirm}" != "Y" ]]; then
@@ -9419,7 +9467,12 @@ function __chief_complete_k8s_namespaces() {
   else
     return 0
   fi
-  out="$("$cli" get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || return 0
+  # An unreachable API used to make Tab wait with no limit. Two seconds, then no names.
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(timeout 2 "$cli" get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || return 0
+  else
+    out="$("$cli" get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || return 0
+  fi
   echo "$out" | tr '\n' ' '
 }
 
@@ -9435,6 +9488,20 @@ function __chief_complete_help_words() {
       inl && !/^  / { inl = 0 }')"
   fi
   echo "${!key}"
+}
+
+# Command-name completion for chief.* (and the alias prefix). Bash's own command
+# completion runs compgen -c, which stats every directory on PATH. On WSL that
+# includes /mnt/c (Windows), and one Tab takes tens of seconds. Function names
+# are already in this shell. Other command names still use Bash's completion.
+function __chief_complete_initial() {
+  local cur="${COMP_WORDS[COMP_CWORD]}" prefix
+  COMPREPLY=()
+  prefix="$(__chief_get_command_prefix)"
+  if [[ "$cur" != chief.* && ( -z "$prefix" || "$prefix" == chief. || "$cur" != "$prefix"* ) ]]; then
+    return 0
+  fi
+  COMPREPLY=($(compgen -A function -- "$cur"))
 }
 
 function __chief_complete() {
@@ -9564,6 +9631,7 @@ function __chief_complete_register() {
     while read -r spec; do
       [[ "$spec" == *" -F __chief_complete "* ]] && complete -r "${spec##* }" 2>/dev/null
     done < <(complete -p 2>/dev/null)
+    [[ "$(complete -p -I 2>/dev/null)" == *"__chief_complete_initial"* ]] && complete -r -I 2>/dev/null
     return 0
   fi
   # Options are read again after a reload, in case a command changed.
@@ -9582,6 +9650,14 @@ function __chief_complete_register() {
   for f in "${!__CHIEF_COMPLETE_CMD_@}"; do
     [[ -n "${!f}" ]] && complete -o default -F __chief_complete "${!f}"
   done
+  # WSL only: complete the command name from this shell's functions, not PATH.
+  # Leave a completion someone else set for the initial word alone.
+  if __chief_is_wsl; then
+    spec="$(complete -p -I 2>/dev/null || true)"
+    if [[ -z "$spec" || "$spec" == *"__chief_complete_initial"* ]]; then
+      complete -I -o bashdefault -F __chief_complete_initial
+    fi
+  fi
   return 0
 }
 
