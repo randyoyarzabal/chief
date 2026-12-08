@@ -9109,9 +9109,9 @@ ${CHIEF_COLOR_GREEN}Search Locations:${CHIEF_NO_COLOR}
     • ~/.chief_plugins/*.sh (default location)
     • ~/.local/share/chief/plugins/*.sh (XDG standard)
 
-${CHIEF_COLOR_BLUE}Search Patterns:${CHIEF_NO_COLOR}
-  Variables:  export VAR=, VAR=
-  Functions:  function name(), name()
+${CHIEF_COLOR_BLUE}Search Patterns:${CHIEF_NO_COLOR} (where a statement starts; not in comments or strings)
+  Variables:  VAR=, export VAR=, local VAR=, declare/readonly VAR=
+  Functions:  function name, name()
   Aliases:    alias name=
 
 ${CHIEF_COLOR_GREEN}Status Indicators:${CHIEF_NO_COLOR}
@@ -9193,12 +9193,19 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_CYAN}Checking ${#search_files[@]} files...${CHIEF_NO_COLOR}"
   echo
 
+  # A definition starts a shell statement: at the start of a line, or after ; & | ( or
+  # then/do/else. Text inside strings (help, echo) and comments doesn't count.
+  local esc def_re
+  esc="$(printf '%s' "$name" | sed 's/[][\\.*^$+?(){}|/]/\\&/g')"
+  def_re="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)"
+  def_re+="((export|local|readonly|declare([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+)?(${esc}\\+?=|function[[:space:]]+${esc}([[:space:]]|\\(|$)|${esc}[[:space:]]*\\(\\)|alias[[:space:]]+${esc}=)"
+
   # Search all files for definitions
   for file in "${search_files[@]}"; do
     if [[ -f "$file" && -r "$file" ]]; then
       local matches
       # Search for: export VAR=, VAR=, function VAR(), VAR(), alias VAR=
-      matches=$(grep -n -E "(^|[[:space:]])(export[[:space:]]+${name}[=[:space:]]|${name}[[:space:]]*=|function[[:space:]]+${name}[[:space:]]*\\(|${name}[[:space:]]*\\(|alias[[:space:]]+${name}=)" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
+      matches=$(grep -n -E "${def_re}" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
 
       if [[ -n "$matches" ]]; then
         found_files+=("$file")
