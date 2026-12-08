@@ -2429,7 +2429,7 @@ function __chief_edit_plugin() {
 function __chief_banner_indicator() {
   case "$1" in
     alias)
-      [[ -n ${CHIEF_CFG_ALIAS:-} ]] && printf '%s' "alias: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_ALIAS}${CHIEF_NO_COLOR}"
+      [[ -n ${CHIEF_CFG_ALIAS:-} ]] && printf '%s' "alias: ${CHIEF_COLOR_CYAN}$(__chief_lower "${CHIEF_CFG_ALIAS}").*${CHIEF_NO_COLOR} = chief.*"
       ;;
     plugins)
       # What's loaded (core + contrib + user) and what's turned off, then where user
@@ -2619,7 +2619,7 @@ function __chief.hints_text() {
     if __chief_true "${CHIEF_CFG_COMPLETION:-false}"; then
       tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands; Tab also completes options, settings, values and plugin names."
     elif (( ${BASH_VERSINFO[0]:-0} >= 4 )); then
-      tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands. Want Tab to fill in options, settings and plugin names too? ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR}"
+      tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands. Want Tab to fill in options, settings and plugin names too? ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set completion true${CHIEF_NO_COLOR}"
     fi
     # If plugins are not set to auto-update, display a message.
     if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES}"; then   
@@ -2635,7 +2635,7 @@ function __chief.hints_text() {
     fi
     # Chief's prompt in its default (legacy) style: say there are others.
     if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
+      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
     fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
@@ -2647,34 +2647,34 @@ function __chief.hints_text() {
         [[ "${update_branch}" == "main" ]] && other=dev
         echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_GREEN}${update_branch}${CHIEF_COLOR_CYAN} (auto: follows ${CHIEF_PATH}) | switch: ${CHIEF_COLOR_GREEN}git -C ${CHIEF_PATH} switch ${other}${CHIEF_NO_COLOR}"
       elif [[ "${update_branch}" == "dev" ]]; then
-        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_YELLOW}${update_branch}${CHIEF_COLOR_RED} (bleeding-edge)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}chief.config-set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_YELLOW}${update_branch}${CHIEF_COLOR_RED} (bleeding-edge)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
       elif [[ "${update_branch}" == "main" ]]; then
-        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_GREEN}${update_branch}${CHIEF_COLOR_CYAN} (stable) branch | ${CHIEF_COLOR_GREEN}chief.config-set update_branch dev${CHIEF_COLOR_CYAN} for latest features${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_GREEN}${update_branch}${CHIEF_COLOR_CYAN} (stable) branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set update_branch dev${CHIEF_COLOR_CYAN} for latest features${CHIEF_NO_COLOR}"
       else
-        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_CYAN}${update_branch}${CHIEF_COLOR_YELLOW} (custom)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}chief.config-set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_CYAN}${update_branch}${CHIEF_COLOR_YELLOW} (custom)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
       fi
     fi
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Essential Commands:${CHIEF_NO_COLOR}"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config${CHIEF_NO_COLOR} to edit configuration file | ${CHIEF_COLOR_GREEN}chief.config-set <option> <value>${CHIEF_NO_COLOR} to set config directly
-    - ${CHIEF_COLOR_GREEN}chief.config-update${CHIEF_NO_COLOR} to update config with new template options"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.help${CHIEF_NO_COLOR} for comprehensive help | ${CHIEF_COLOR_GREEN}chief.help --compact${CHIEF_NO_COLOR} for quick reference"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.whereis <name>${CHIEF_NO_COLOR} to find any function/alias location"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.secrets_*${CHIEF_NO_COLOR} to encrypt/decrypt secrets file (ansible-vault or gpg) | ${CHIEF_COLOR_GREEN}chief.vault_*${CHIEF_NO_COLOR} for HashiCorp Vault read/write"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR} to edit configuration file | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set <option> <value>${CHIEF_NO_COLOR} to set config directly
+    - ${CHIEF_COLOR_GREEN}${cmd_prefix}config-update${CHIEF_NO_COLOR} to update config with new template options"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}help${CHIEF_NO_COLOR} for comprehensive help | ${CHIEF_COLOR_GREEN}${cmd_prefix}help --compact${CHIEF_NO_COLOR} for quick reference"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}whereis <name>${CHIEF_NO_COLOR} to find any function/alias location"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets_*${CHIEF_NO_COLOR} to encrypt/decrypt secrets file (ansible-vault or gpg) | ${CHIEF_COLOR_GREEN}${cmd_prefix}vault_*${CHIEF_NO_COLOR} for HashiCorp Vault read/write"
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Quick Customization:${CHIEF_NO_COLOR}"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}chief.git_legend${CHIEF_NO_COLOR} for colors"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set short_path true${CHIEF_NO_COLOR} for compact directory paths"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config --list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}${cmd_prefix}git_legend${CHIEF_NO_COLOR} for colors"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set short_path true${CHIEF_NO_COLOR} for compact directory paths"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config --list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Plugin Management:${CHIEF_NO_COLOR}"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.plugin [name]${CHIEF_NO_COLOR} to create/edit plugins | ${CHIEF_COLOR_GREEN}chief.plugin -?${CHIEF_NO_COLOR} to list"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.plugin status${CHIEF_NO_COLOR} to see enabled/disabled plugins"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.plugin root${CHIEF_NO_COLOR} to navigate to plugins directory"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin [name]${CHIEF_NO_COLOR} to create/edit plugins | ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin -?${CHIEF_NO_COLOR} to list"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin status${CHIEF_NO_COLOR} to see enabled/disabled plugins"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin root${CHIEF_NO_COLOR} to navigate to plugins directory"
     local _core_dis _user_dis _c_fmt _u_fmt
     _core_dis="$(__chief_plugin_normalize_disabled_list "${CHIEF_CFG_PLUGINS_DISABLED_CORE:-}")"
     _user_dis="$(__chief_plugin_normalize_disabled_list "${CHIEF_CFG_PLUGINS_DISABLED_USER:-}")"
@@ -2685,7 +2685,7 @@ function __chief.hints_text() {
     fi
     echo ""
     if [[ ${1} != '--verbose' ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}** Run ${CHIEF_COLOR_GREEN}chief.config-set hints=false${CHIEF_COLOR_CYAN} to disable these hints. **${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_CYAN}** Run ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set hints=false${CHIEF_COLOR_CYAN} to disable these hints. **${CHIEF_NO_COLOR}"
       echo ""
     fi
   else

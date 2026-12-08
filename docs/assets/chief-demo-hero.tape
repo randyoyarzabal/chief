@@ -1,6 +1,6 @@
-# README clip: what Chief is for. Start-up with the banner and the shared secrets loaded,
+# README clip: what Chief is for. Start-up with the banner, the shared secrets loaded and the hints,
 # the secrets file encrypted on disk, then edited (decrypted copy, encrypted again on save), a plugin's commands under its
-# own namespace, chief.whereis, and chief.git_commit pushing the plugins repo.
+# own namespace, c.whereis and c.git_commit (the c.* alias), and c.hints.
 # Everything is throwaway (/tmp/riley): made-up secrets, plugin and remote.
 # Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here). Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-hero.tape
@@ -11,7 +11,7 @@ Set Shell bash
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 14
 Set Columns 100
-Set Rows 22
+Set Rows 35
 Set Padding 18
 Set TypingSpeed 45ms
 Set Framerate 24
@@ -30,13 +30,17 @@ Sleep 1s
 Show
 
 Sleep 2s
+Type@30ms "# start-up: the banner; shared secrets loaded; c.* is your alias for chief.*"
+Enter
+Sleep 2.5s
 Type "head -4 ~/plugins/.chief_shared-secrets   # encrypted at rest"
 Enter
-Sleep 1.8s
+Sleep 3s
 Type "echo $DEPLOY_TOKEN   # decrypted in your shell"
 Enter
-Sleep 1.5s
+Sleep 2.5s
 Type "chief.secrets_file-edit --shared"
+Type@30ms "   # edit, encrypt again, share"
 Enter
 Sleep 1.5s
 Type "Go"
@@ -50,22 +54,37 @@ Sleep 800ms
 Type "y"
 Enter
 Wait+Screen@15s /pushed|Pushed|main -> main|completed/
-Sleep 2s
+Sleep 3.5s
 Type "clear"
 Enter
+Sleep 500ms
+Type@30ms "# your plugins: each command under its own namespace"
+Enter
+Sleep 600ms
 Type "ship."
 Sleep 300ms
 Tab@200ms 2
-Sleep 1.8s
+Sleep 2.5s
 Type "st"
 Tab
-Enter
-Sleep 1.5s
-Type "chief.whereis ship.deploy"
+Type@30ms "   # run one"
 Enter
 Sleep 2.5s
-Type "clear"
-Enter
-Type "cd ~/plugins && chief.git_commit 'Add ship.promote'"
+Type "c.whereis ship.deploy"
+Type@30ms "   # where is it defined?"
 Enter
 Sleep 3.5s
+Type "clear"
+Enter
+Sleep 500ms
+Type "cd ~/plugins && c.git_commit 'Add ship.promote'"
+Type@30ms "   # pull, commit, push"
+Enter
+Sleep 4s
+Type "clear"
+Enter
+Sleep 500ms
+Type "c.hints --no-banner"
+Type@30ms "   # and much more"
+Enter
+Sleep 7s

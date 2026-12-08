@@ -204,7 +204,7 @@ chief.config-set banner_style compact                   # smaller logo
 
 | Indicator | Example | Shows |
 |-----------|---------|-------|
-| `alias` | `alias: cf` | Your `CHIEF_CFG_ALIAS` (only when set) |
+| `alias` | `alias: cf.* = chief.*` | Your `CHIEF_CFG_ALIAS` and what it stands for (only when set) |
 | `plugins` | `plugins: 22 on, 4 off · git, manual update` | Plugins loaded and turned off (core, contrib, user), and where user plugins come from |
 | `tracking` | `tracking: dev (bleeding-edge, auto)` | The branch Chief updates from |
 | `secrets` | `secrets: loaded, silent` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (loaded with `--quiet`), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets_file-load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
