@@ -464,6 +464,8 @@ To see what's in effect and where each value comes from, run `chief.config list`
 
 `.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.config profile` and `chief.config profile --personal`.
 
+- **Syntax is checked before the file is kept.** On save, and again before a commit, Chief runs `bash -n`. A syntax error (an empty `if`, a missing `fi`) is printed, the previous copy is put back, and nothing is committed. The same check runs at start-up for this host's config, the shared and personal settings, and both profiles: a file that does not parse is skipped, with the error, and the rest of Chief still starts. An `if` body needs a command; a comment alone is not one (`:` is a command that does nothing).
+
 - They run **once per shell, before plugins load**, so plugins see their exports (for example variables a plugin reads while loading). `chief.reload` doesn't re-run them.
 - Order: shared, then yours, then each host's `~/.bash_profile`. Lines after `source …/chief.sh` there can override both.
 - **Commands that should run after the banner** are not ready in the profile. The profile runs before plugins load and before the banner, so a plugin command or anything that prints (a forecast, a status line) would show up first. Queue it with `chief.on_startup`. Chief runs that queue once, at the end of start-up, after the banner, SSH keys, and the update checks. `chief.reload` does not run it again. An `if` around the call decides whether to queue it. One argument is shell code. Several arguments are one command.

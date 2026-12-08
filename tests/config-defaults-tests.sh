@@ -413,6 +413,32 @@ rm -f "$SRF"
 out="$(lib_eval 'set -o noclobber; f=$(mktemp); printf "# H\nCHIEF_CFG_HINTS=false\n" >| "$f"; __chief_shared_settings_refresh "$f"; echo rc=$?; grep -c "cannot overwrite" <<<"$(__chief_shared_settings_refresh "$f" 2>&1)"; rm -f "$f"')"
 pass_fail "shared refresh: noclobber does not refuse the temp file" "$( [[ "$out" == *"rc=0"* && "$out" != *cannot\ overwrite* ]]; echo $?)" "$out"
 
+# A syntax error must not be sourced, and a bad edit must not replace a good file.
+out="$(lib_eval '
+  d=$(mktemp -d); mkdir -p "$d/users/me"
+  printf "if true; then\n  # comment only\nfi\n" > "$d/.chief_shared-profile.sh"
+  printf "export FROM_PERSONAL=1\n" > "$d/users/me/profile.sh"
+  printf "if true; then\nfi\n" > "$d/.chief_shared-config.sh"
+  printf "CHIEF_CFG_HINTS=false\n" > "$d/users/me/config.sh"
+  CHIEF_CFG_PLUGINS_TYPE=local CHIEF_CFG_PLUGINS_PATH="$d" CHIEF_CFG_USER=me CHIEF_CFG_HINTS=true
+  unset __CHIEF_PROFILE_RAN FROM_PERSONAL
+  __chief_run_shared_profile
+  echo "profile_layers=${CHIEF_PROFILE_LAYERS-} personal=${FROM_PERSONAL-}"
+  __chief_apply_layered_config
+  echo "config_layers=${CHIEF_CONFIG_LAYERS-} hints=${CHIEF_CFG_HINTS-}"
+  good=$(mktemp); bad=$(mktemp); prev=$(mktemp)
+  printf "export OK=1\n" >| "$good"; printf "export OK=1\n" >| "$prev"; printf "if true; then\nfi\n" >| "$bad"
+  __chief_shell_syntax "$good"; echo "good_rc=$?"
+  __chief_shell_syntax "$bad"; echo "bad_rc=$?"
+  command cp -f "$prev" "$bad"
+  echo "restored=$(grep -c "^export OK=1$" "$bad")"
+  rm -rf "$d" "$good" "$bad" "$prev"
+')"
+pass_fail "syntax: a broken shared profile and config are skipped; the other layer still runs" \
+  "$( [[ "$out" == *"syntax error"* && "$out" == *"profile_layers=personal"* && "$out" == *"personal=1"* \
+      && "$out" == *"config_layers=local personal"* && "$out" == *"hints=false"* \
+      && "$out" == *"good_rc=0"* && "$out" == *"bad_rc=1"* && "$out" == *"restored=1"* ]]; echo $?)" "$out"
+
 # Tab completion (CHIEF_CFG_COMPLETION): off by default; when on, chief.* commands complete.
 comp() { # <settings> <words...> -> COMPREPLY after __chief_complete
     local w q=""

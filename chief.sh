@@ -63,7 +63,18 @@ if [[ ! -f ${CHIEF_CONFIG} ]]; then
     echo "Chief: no config file at ${CHIEF_CONFIG}; using the defaults."
   fi
 fi
-[[ -f ${CHIEF_CONFIG} ]] && source "${CHIEF_CONFIG}"
+# A syntax error must not be sourced: bash would print it and skip the whole file, and the
+# next start-up would do the same. Say so, and keep going with the defaults.
+if [[ -f ${CHIEF_CONFIG} ]]; then
+  if __chief_cfg_err="$(bash -n "${CHIEF_CONFIG}" 2>&1)"; then
+    source "${CHIEF_CONFIG}"
+  else
+    echo "Error: ${CHIEF_CONFIG} has a shell syntax error, so it was not loaded:" >&2
+    printf '%s\n' "$__chief_cfg_err" >&2
+    echo "Fix it with chief.config, then open a new terminal." >&2
+  fi
+  unset __chief_cfg_err
+fi
 source ${CHIEF_LIBRARY}
 
 ########################################################################

@@ -166,7 +166,9 @@ function __chief_load_library() {
   # At start-up chief.sh has just sourced the config and this library: don't read them again.
   if [[ -z ${__CHIEF_STARTUP:-} ]]; then
     unset CHIEF_CFG_ALIAS
-    [[ -f ${CHIEF_CONFIG} ]] && __chief_load_file "${CHIEF_CONFIG}"
+    if [[ -f ${CHIEF_CONFIG} ]] && __chief_source_if_valid "${CHIEF_CONFIG}" "this host's config ($(__chief_tilde "${CHIEF_CONFIG}"))"; then
+      [[ -n ${__CHIEF_ALIAS_DEFER:-} ]] || __chief_alias_apply
+    fi
     __chief_load_file ${CHIEF_LIBRARY}
   fi
 
@@ -650,9 +652,12 @@ function __chief_edit_file() {
         return 0
         ;;
       reload)
+        # Don't load a file that doesn't parse. Caller puts the previous copy back (return 2).
+        __chief_shell_syntax "$file" || return 2
         __chief_load_library --verbose
         ;;
       *)
+        __chief_shell_syntax "$file" || return 2
         __chief_load_file "${file}"
         ;;
     esac
@@ -879,6 +884,32 @@ function __chief_apply_template_defaults() {
   done < "$tpl"
 }
 
+# 0 when <file> is valid Bash. On failure, prints bash's message and returns 1.
+# <label> is the name in the error (the file's path when omitted).
+# Usage: __chief_shell_syntax <file> [label]
+function __chief_shell_syntax() {
+  local file="$1" label="${2:-}" err
+  [[ -f "$file" ]] || return 0
+  err="$(bash -n "$file" 2>&1)" && return 0
+  [[ -n "$label" ]] || label="$(__chief_tilde "$file")"
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${label} has a shell syntax error:" >&2
+  printf '%s\n' "$err" >&2
+  return 1
+}
+
+# Source <file> only when it parses. A syntax error is reported and the file is skipped,
+# so one broken config or profile does not run and does not stop the rest of start-up.
+# Usage: __chief_source_if_valid <file> <what>
+function __chief_source_if_valid() {
+  local file="$1" what="$2"
+  [[ -f "$file" ]] || return 0
+  if ! __chief_shell_syntax "$file" "$what"; then
+    echo -e "  Not loaded. Fix the syntax, then open a new terminal." >&2
+    return 1
+  fi
+  source "$file"
+}
+
 # Layer settings on top of this host's config: shared (.chief_shared-config.sh), then yours
 # (users/<user>/config.sh). Later layers win; host exceptions go inside them with chief.host_is.
 # Records the layers used in CHIEF_CONFIG_LAYERS (e.g. "local shared personal").
@@ -896,14 +927,16 @@ function __chief_apply_layered_config() {
     keep[$var]="${!var-__chief_unset__}"
   done
   if [[ -f "$dir/.chief_shared-config.sh" ]]; then
-    source "$dir/.chief_shared-config.sh"
-    __chief_restore_local_only keep
-    layers+=" shared"
+    if __chief_source_if_valid "$dir/.chief_shared-config.sh" "shared settings ($(__chief_tilde "$dir/.chief_shared-config.sh"))"; then
+      __chief_restore_local_only keep
+      layers+=" shared"
+    fi
   fi
   if [[ -n "$user_dir" && -f "$user_dir/config.sh" ]]; then
-    source "$user_dir/config.sh"
-    __chief_restore_local_only keep
-    layers+=" personal"
+    if __chief_source_if_valid "$user_dir/config.sh" "your settings ($(__chief_tilde "$user_dir/config.sh"))"; then
+      __chief_restore_local_only keep
+      layers+=" personal"
+    fi
   fi
   CHIEF_CONFIG_LAYERS="$layers"
 }
@@ -931,13 +964,15 @@ function __chief_run_shared_profile() {
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" ]] || return 0
   if [[ -f "$dir/.chief_shared-profile.sh" ]]; then
-    source "$dir/.chief_shared-profile.sh"
-    ran+=" shared"
+    if __chief_source_if_valid "$dir/.chief_shared-profile.sh" "shared profile ($(__chief_tilde "$dir/.chief_shared-profile.sh"))"; then
+      ran+=" shared"
+    fi
   fi
   user_dir="$(__chief_user_dir)"
   if [[ -n "$user_dir" && -f "$user_dir/profile.sh" ]]; then
-    source "$user_dir/profile.sh"
-    ran+=" personal"
+    if __chief_source_if_valid "$user_dir/profile.sh" "your profile ($(__chief_tilde "$user_dir/profile.sh"))"; then
+      ran+=" personal"
+    fi
   fi
   CHIEF_PROFILE_LAYERS="${ran# }"
 }
@@ -1108,6 +1143,11 @@ function __chief_confirm() {
 function __chief_repo_offer_commit() {
   local file="$1" msg="$2" edited="${3:-true}" top rel share
   top="$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  # A syntax error must not be committed: the next start-up on every host would skip the file.
+  if ! __chief_shell_syntax "$file"; then
+    echo -e "${CHIEF_COLOR_BLUE}Not committed.${CHIEF_NO_COLOR} Fix the syntax, then save again." >&2
+    return 1
+  fi
   if [[ -z "$(git -C "$top" status --porcelain -- "$file" 2>/dev/null)" ]]; then
     echo -e "${CHIEF_COLOR_BLUE}No changes to share.${CHIEF_NO_COLOR}"
     return 0
@@ -1430,8 +1470,9 @@ function __chief_shared_profile_edit() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit .chief_shared-profile.sh in the plugins repo: start-up code for every host
 that uses the repo. Closing the editor with no changes asks nothing. A save
-offers to commit and push. --personal edits users/\$CHIEF_CFG_USER/profile.sh
-instead: your start-up code on every host.
+offers to commit and push. A syntax error (an empty if, a missing fi) is reported,
+the previous copy is put back, and nothing is committed or run at start-up.
+--personal edits users/\$CHIEF_CFG_USER/profile.sh instead: your start-up code on every host.
 
 ${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
   (default)   .chief_shared-profile.sh
@@ -1463,13 +1504,29 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; __chief_help_print "${USAGE}"; return 1 ;;
     esac
   done
-  local out made edited=true
+  local out made edited=true before=""
   out="$(__chief_shared_file .chief_shared-profile.sh profile.sh "$personal" profile)" || return 1
   { IFS= read -r file; IFS= read -r made; } <<< "$out"
+  # command cp -f: mktemp already created the copy. A cp -i alias would ask to overwrite it.
+  [[ -f "$file" ]] && before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "$file" "$before" 2>/dev/null
   if ! __chief_shared_edit "$file" "$made" "$gui"; then
-    [[ -n "$made" ]] && return 0
+    [[ -n "$made" ]] && { rm -f "$before"; return 0; }
     edited=false
   fi
+  if ! __chief_shell_syntax "$file"; then
+    if [[ "$edited" == true && -n "$made" ]]; then
+      if [[ "$made" == "$file" ]]; then rm -f -- "$file"; else rm -rf -- "$made"; fi
+      echo -e "${CHIEF_COLOR_BLUE}Not kept.${CHIEF_NO_COLOR} Nothing was committed, and it will not run at start-up." >&2
+    elif [[ "$edited" == true && -n "$before" && -f "$before" ]]; then
+      command cp -f "$before" "$file"
+      echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. Nothing was committed, and it will not run at start-up." >&2
+    else
+      echo -e "${CHIEF_COLOR_BLUE}Not committed or loaded.${CHIEF_NO_COLOR} Fix the syntax, then save again." >&2
+    fi
+    rm -f "$before"
+    return 1
+  fi
+  rm -f "$before"
   __chief_repo_offer_commit "$file" "profile: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) profile" "$edited"
   $edited && echo -e "${CHIEF_COLOR_BLUE}Applies at start-up:${CHIEF_NO_COLOR} open a new terminal to use it (chief.reload doesn't re-run profiles)."
 }
@@ -1481,7 +1538,8 @@ function __chief_shared_config_command() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit .chief_shared-config.sh in the plugins repo: Chief settings for every host
 that uses the repo. Closing the editor with no changes asks nothing. A save
-offers to commit and push. --personal edits users/\$CHIEF_CFG_USER/config.sh
+offers to commit and push. A syntax error is reported, the previous copy is put
+back, and nothing is committed or loaded. --personal edits users/\$CHIEF_CFG_USER/config.sh
 instead: your settings on every host. This host's own config stays chief.config.
 
 ${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
@@ -1527,26 +1585,39 @@ function __chief_shared_config_edit() {
   local listed=false
   __chief_shared_settings_refresh "$file" && [[ -z "$made" ]] && listed=true
   local before=""
-  if ! $personal; then
-    # command cp -f: mktemp already created $before. A cp -i alias (oh-my-bash's
-    # cp -iv) then asks to overwrite it, and 2>/dev/null hides the question, so
-    # chief.config shared waits forever.
-    before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "$file" "$before" 2>/dev/null
-  fi
+  # command cp -f: mktemp already created $before. A cp -i alias (oh-my-bash's
+  # cp -iv) then asks to overwrite it, and 2>/dev/null hides the question, so
+  # chief.config shared waits forever.
+  [[ -f "$file" ]] && before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "$file" "$before" 2>/dev/null
   if __chief_shared_edit "$file" "$made" "$gui"; then
+    if ! __chief_shell_syntax "$file"; then
+      if [[ -n "$made" ]]; then
+        if [[ "$made" == "$file" ]]; then rm -f -- "$file"; else rm -rf -- "$made"; fi
+        echo -e "${CHIEF_COLOR_BLUE}Not kept.${CHIEF_NO_COLOR} Nothing was committed, and it will not be loaded." >&2
+      elif [[ -n "$before" && -f "$before" ]]; then
+        command cp -f "$before" "$file"
+        echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. Nothing was committed, and it will not be loaded." >&2
+      fi
+      rm -f "$before"
+      return 1
+    fi
     __chief_load_library >/dev/null 2>&1 && echo -e "${CHIEF_COLOR_GREEN}Settings reloaded.${CHIEF_NO_COLOR} (Prompt, ls-color and banner start-up settings need a new terminal.)"
-    [[ -n "$before" ]] && __chief_config_override_warn shared "$file" "$before"
-    [[ -n "$before" ]] && rm -f "$before"
+    ! $personal && [[ -n "$before" ]] && __chief_config_override_warn shared "$file" "$before"
   else
-    [[ -n "$before" ]] && rm -f "$before"
-    [[ -n "$made" ]] && return 0
+    [[ -n "$made" ]] && { rm -f "$before"; return 0; }
     edited=false
+    if ! __chief_shell_syntax "$file"; then
+      echo -e "${CHIEF_COLOR_BLUE}Not committed or loaded.${CHIEF_NO_COLOR} Fix the syntax, then save again." >&2
+      rm -f "$before"
+      return 1
+    fi
     # No edits, but Chief put the settings in the template's order: that's a change to share.
     if $listed; then
       echo -e "${CHIEF_COLOR_BLUE}Chief updated${CHIEF_NO_COLOR} $(__chief_tilde "$file"): settings in the template's order."
       edited=true
     fi
   fi
+  rm -f "$before"
   __chief_repo_offer_commit "$file" "config: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) settings" "$edited"
 }
 
@@ -5497,14 +5568,21 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   # Keep a private copy to see which settings the edit changed.
-  local before rc=0
+  local before rc=0 edit_rc=0
   # command cp -f: see __chief_shared_config_edit. A cp -i alias hangs here the same way.
   before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "${CHIEF_CONFIG}" "$before" 2>/dev/null
   # Third parameter is to reload entire library if config is modified.
-  if __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload"; then
+  # 2: the file changed but does not parse. Put the previous copy back; don't load it.
+  __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload"
+  edit_rc=$?
+  if [[ $edit_rc -eq 0 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Terminal/session restart is required for some changes to take effect.${CHIEF_NO_COLOR}"
     [[ -n "$before" ]] && __chief_config_override_warn local "${CHIEF_CONFIG}" "$before"
     [[ -n "$before" ]] && __chief_config_changed_vars "$before" "${CHIEF_CONFIG}" | grep -qx CHIEF_CFG_PROMPT_STYLE && __chief_prompt_style_note
+  elif [[ $edit_rc -eq 2 && -n "$before" && -f "$before" ]]; then
+    command cp -f "$before" "${CHIEF_CONFIG}"
+    echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. It was not loaded." >&2
+    rc=1
   else
     rc=1
   fi
@@ -5772,7 +5850,15 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   # Update or add the configuration
   echo -e "${CHIEF_COLOR_BLUE}Updating configuration file...${CHIEF_NO_COLOR}"
-  
+
+  # Don't write into a file that already doesn't parse: the new line would be saved on top
+  # of the error, and a shared file would be one commit away from breaking every host.
+  if [[ -f "${target_cfg}" ]] && ! __chief_shell_syntax "${target_cfg}"; then
+    echo -e "${CHIEF_COLOR_BLUE}Not changed.${CHIEF_NO_COLOR} Fix the syntax, then set it again." >&2
+    [[ -n "$made" ]] && rm -rf -- "$made"
+    return 1
+  fi
+
   if [[ -n "$layer" ]]; then
     # Replace the line in effect, or add one; the refresh then puts it in the template's place.
     local tmp_l
