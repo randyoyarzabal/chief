@@ -9051,11 +9051,11 @@ function __chief_whereis_partial() {
   shift
   local -a files=("$@")   # the files chief.whereis searches: aliases and variables are found there
   local -a funcs=() aliases=() vars=()
-  mapfile -t funcs < <(compgen -A function | grep -F -- "$part" | grep -v '^_' | sort)
-  mapfile -t aliases < <(compgen -a | grep -F -- "$part" | sort)
-  mapfile -t vars < <(compgen -v | grep -F -- "$part" | grep -v '^_' | sort)
+  mapfile -t funcs < <(compgen -A function | grep -iF -- "$part" | grep -v '^_' | sort)
+  mapfile -t aliases < <(compgen -a | grep -iF -- "$part" | sort)
+  mapfile -t vars < <(compgen -v | grep -iF -- "$part" | grep -v '^_' | sort)
   (( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} )) || return 1
-  echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}':${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}' (any case):${CHIEF_NO_COLOR}"
   if (( ${#funcs[@]} )); then
     local had_extdebug=false
     shopt -q extdebug && had_extdebug=true
@@ -9107,11 +9107,12 @@ function chief.whereis() {
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Find where environment variables, functions, and aliases are defined across your system and Chief configuration.
-Know only part of a name? When nothing by that exact name is loaded, it lists the loaded functions,
-aliases and variables whose names contain it, and where each one is defined.
+An exact name is case-sensitive, as in Bash. Know only part of a name? When nothing by that exact
+name is loaded, it lists the loaded functions, aliases and variables whose names contain it, in any
+case, and where each one is defined.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  name    A name, or part of one (functions, variables, aliases)
+  name    A name (case-sensitive), or part of one (any case)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -9147,7 +9148,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.whereis git_update     # Find git_update function  
   chief.whereis ll             # Find ll alias
   chief.whereis JAVA_HOME      # Find Java environment
-  chief.whereis stay           # Every loaded name containing \"stay\" (e.g. df.screen_stay-on)
+  chief.whereis git_           # Every loaded name containing git_ (chief.git_commit, ...)
+  chief.whereis cfg_plugins    # Part of a name, any case: CHIEF_CFG_PLUGINS_PATH, ...
 
 ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Shows exact file locations and line numbers
