@@ -60,7 +60,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <h2>Install</h2>
 <p>One command installs Chief. It downloads the installer and runs it.</p>
 <pre><code>bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"</code></pre>
-<p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=8" alt="Quick install from the plain shell, before Chief is loaded"></p>
+<p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=9" alt="Quick install from the plain shell, before Chief is loaded"></p>
 <div class="chief-note">
 <p class="chief-note-label">Note. Optional, not part of this demo.</p>
 <p>Add <code>--repo</code> and <code>--user</code> on that same install when you already have a plugins repo. Use <code>refs/heads/dev</code> for the development branch. Without git, copy Chief over and run <code>./tools/install.sh --local</code>. Destructive commands take <code>-n</code> to preview. <code>chief.uninstall</code> removes Chief and leaves the rest of the shell.</p>
