@@ -8440,7 +8440,7 @@ function chief.complete() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
 command offers these words. Options (--name) the command shows in its help, or matches
-in a case statement, complete too for chief.* commands. Needs Bash 4 or later.
+in a case statement, complete too. Needs Bash 4 or later.
 A config/profile helper for plugin files: call it after the function, not at the prompt.
 It still applies after chief.reload.
 Completion is off until you turn it on: chief.config set completion true
