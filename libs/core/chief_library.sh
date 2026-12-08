@@ -4941,8 +4941,8 @@ Settings layer: this host < shared < personal. Each command has its own -? help.
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   (none)                 Edit this host's config
   set <name> <value>     Change one setting
-  update                 Add new settings from the template to this host's config
-  list                   Every setting, its value in effect and the layer it came from
+  update                 Add new settings from the template
+  list                   Every setting, its value and the layer it comes from
   shared [--personal]    .chief_shared-config.sh: Chief settings for every host
   profile [--personal]   .chief_shared-profile.sh: start-up code for every host
                          (--personal: your copy under users/\$CHIEF_CFG_USER/)
