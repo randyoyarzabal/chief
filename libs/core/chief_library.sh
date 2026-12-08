@@ -2554,9 +2554,14 @@ function __chief.banner {
 # or an update from another terminal)? Compare the loaded version with the VERSION file on
 # disk and, if they differ, say how to catch up. Shown under the banner (chief.help,
 # chief.status, start-up); silent when they match.
+# The version in Chief's VERSION file on disk (may differ from $CHIEF_VERSION, the loaded one).
+function __chief_version_on_disk() {
+  grep -o 'CHIEF_VERSION="[^"]*"' "${CHIEF_PATH}/VERSION" 2>/dev/null | head -1 | cut -d'"' -f2
+}
+
 function __chief_stale_hint() {
   local on_disk
-  on_disk="$(grep -o 'CHIEF_VERSION="[^"]*"' "${CHIEF_PATH}/VERSION" 2>/dev/null | head -1 | cut -d'"' -f2)"
+  on_disk="$(__chief_version_on_disk)"
   [[ -n "$on_disk" && -n "${CHIEF_VERSION:-}" && "$on_disk" != "$CHIEF_VERSION" ]] || return 0
   echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${CHIEF_PATH} is now ${on_disk}, but this shell loaded ${CHIEF_VERSION}. Run: ${CHIEF_COLOR_GREEN}chief.reload${CHIEF_NO_COLOR}"
 }
@@ -4816,7 +4821,15 @@ You can also manually update by running git pull in the Chief directory.
     fi
   else
     if ! $startup; then
-      echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
+      # Up to date on disk, but this shell may have loaded an older version (updated
+      # from another terminal): name the installed version, not the loaded one.
+      local on_disk
+      on_disk="$(__chief_version_on_disk)"
+      if [[ -n "$on_disk" && "$on_disk" != "${CHIEF_VERSION:-}" ]]; then
+        echo -e "${CHIEF_COLOR_YELLOW}Chief is up to date [${on_disk}], but this shell still runs ${CHIEF_VERSION}. Run: ${CHIEF_COLOR_GREEN}chief.reload${CHIEF_NO_COLOR}"
+      else
+        echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
+      fi
     fi
   fi
 }
