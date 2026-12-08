@@ -41,9 +41,9 @@ Planned work for Chief, not yet scheduled. Open items are `- [ ]`; when one ship
     terminal, `NO_COLOR` is set, or `CHIEF_STEPS_PLAIN=1`. Things to solve:
     - Reloading re-sources `chief_library.sh`, which resets the `__CHIEF_STEPS_*` state at top level.
       Begin the steps after the library is reloaded, or keep the state across the re-source.
-    - `ssh-add` and the secrets password (gpg, keychain) may prompt. Don't run those through
-      `__chief_steps_exec`, which captures output: end the spinner line before a prompt can appear,
-      then resume.
+    - `ssh-add` (a key with a passphrase, see below) and the secrets password (gpg, keychain) may
+      prompt. Don't run those through `__chief_steps_exec`, which captures output: end the spinner
+      line before a prompt can appear, then resume.
     - Start-up must stay fast and quiet. Only use the spinner where a step can take noticeable time
       (ssh keys, secrets, a git plugin pull), and keep the default screen as short as the mock-up.
 
@@ -62,6 +62,22 @@ Planned work for Chief, not yet scheduled. Open items are `- [ ]`; when one ship
   - **Problems stand out:** a warning (key limit, a plugin that failed to load, a legacy key name) is
     one yellow `__chief_steps_note` line under its step, with the command that fixes it; a failed
     step is ✗ with its hint. Everything else stays plain.
+  - **Keys with a passphrase.** Not every key is passwordless, and today the loader just runs
+    `ssh-add` on each one: an encrypted key prompts in the middle of the screen. In verbose mode a
+    failed key is tried a second time to show the error, which prompts again. "Already loaded" only
+    means "this run", not "already in the agent". Instead, before adding, sort each key:
+    - **Already in the agent:** ↷, no prompt. Compare fingerprints (`ssh-keygen -lf` on the key's
+      `.pub`, or on the key itself when it has no passphrase) with `ssh-add -l`.
+    - **No passphrase** (`ssh-keygen -y -P "" -f <key>` succeeds without prompting): add it under the
+      spinner.
+    - **Passphrase in the macOS keychain:** `ssh-add --apple-load-keychain` adds those without a
+      prompt. Try it first; `--apple-use-keychain` stores the passphrase the first time one is typed.
+    - **Passphrase needed, terminal attached:** stop the spinner, let `ssh-add` ask once (naming the
+      key), then resume. A wrong passphrase is ✗ with "run `chief.ssh_load-keys` to try again". It
+      doesn't loop, and it's not run a second time.
+    - **Passphrase needed, no terminal** (start-up in a non-interactive or piped shell, or
+      `SSH_ASKPASS` not set): never prompt. Mark it ↷ "needs a passphrase: run `chief.ssh_load-keys`".
+    - The summary counts them apart: "2 added · 1 already loaded · 1 needs a passphrase".
   - **Legacy key names:** say when a key uses the old `.private` name and how to rename it to `.key`.
     The key-limit hint's "Your keys:" line lists only `*.key`, so a `.private` key is loaded but never
     named there.
