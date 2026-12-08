@@ -3412,7 +3412,7 @@ function __chief_prompt_styled() {
       done
       if [[ "$raw" == *'\A'* ]]; then local now; printf -v now '%(%H:%M)T' -1; raw="${raw//'\A'/"$now"}"; fi
       __CHIEF_RP_RAW="$raw" __CHIEF_RP_W=$w_r
-      [[ -n "${__CHIEF_RP_KEYS:-}" ]] || __chief_prompt_right_keys
+      [[ "${__CHIEF_RP_KEYS:-}" == 2 ]] || __chief_prompt_right_keys
     fi
     PS1="${left} ${prompt_char}"
   fi
@@ -3458,22 +3458,27 @@ function __chief_prompt_right_hook() {
 }
 
 # Keeps the right side through keys that swap in a history line (up and down arrows, C-p,
-# C-n, vi's j and k, history search, and whatever else is bound to a history command). Each
-# such key becomes a macro: the same command, then __chief_prompt_right_hook (bind -x, which
+# C-n, vi's j and k, history search, and whatever else is bound to a history command) and keys
+# that shorten the line (Backspace, C-u, C-k): readline clears to the end of the line after
+# those, which erased it. Word kills (C-w, M-Backspace) are left alone so that repeated ones
+# still collect into one yank. Each such key becomes a macro: the same command, then __chief_prompt_right_hook (bind -x, which
 # sees the new line), then a command that makes readline read the mode string again, then a
-# redraw. Runs once per shell, from the prompt, the first time there is a right side; it
+# redraw. Runs from the prompt the first time there is a right side (again after an upgrade); it
 # first records the user's show-mode-in-prompt and mode strings, which __chief_prompt_right_set
 # keeps (after the right side) or puts back.
 function __chief_prompt_right_keys() {
   [[ $- == *i* ]] || return 0
-  declare -gA __CHIEF_RP_ORIG=([show]=off [emacs]='' [vi-ins]='' [vi-cmd]='')
   local km line seq fn priv reset name val hook='\e[9100~' redraw='\e[9109~'
-  while read -r _ name val; do
-    case "$name" in
-      show-mode-in-prompt) __CHIEF_RP_ORIG[show]="$val" ;;
-      emacs-mode-string|vi-ins-mode-string|vi-cmd-mode-string) __CHIEF_RP_ORIG[${name%-mode-string}]="$val" ;;
-    esac
-  done < <(bind -v 2>/dev/null)
+  # The user's own settings, once per shell (on chief.reload these are already Chief's).
+  if ! declare -p __CHIEF_RP_ORIG &>/dev/null; then
+    declare -gA __CHIEF_RP_ORIG=([show]=off [emacs]='' [vi-ins]='' [vi-cmd]='')
+    while read -r _ name val; do
+      case "$name" in
+        show-mode-in-prompt) __CHIEF_RP_ORIG[show]="$val" ;;
+        emacs-mode-string|vi-ins-mode-string|vi-cmd-mode-string) __CHIEF_RP_ORIG[${name%-mode-string}]="$val" ;;
+      esac
+    done < <(bind -v 2>/dev/null)
+  fi
   for km in emacs vi-insert vi-command; do
     case "$km" in
       emacs) reset='\e[9110~'; bind -m "$km" "\"${reset}\": emacs-editing-mode" ;;
@@ -3494,6 +3499,11 @@ function __chief_prompt_right_keys() {
         history-substring-search-forward) priv='\e[9106~' ;;
         beginning-of-history) priv='\e[9107~' ;;
         end-of-history) priv='\e[9108~' ;;
+        backward-delete-char) priv='\e[9120~' ;;
+        unix-line-discard) priv='\e[9121~' ;;
+        kill-whole-line) priv='\e[9122~' ;;
+        kill-line) priv='\e[9123~' ;;
+        backward-kill-line) priv='\e[9124~' ;;
         *) continue ;;
       esac
       [[ "$seq" == '\e[91'[0-9][0-9]'~' ]] && continue
@@ -3506,7 +3516,7 @@ function __chief_prompt_right_keys() {
       bind -m "$km" "\"${BASH_REMATCH[1]}\": \"${BASH_REMATCH[2]}${hook}${reset}${redraw}\""
     done < <(bind -m "$km" -s 2>/dev/null)
   done
-  __CHIEF_RP_KEYS=1
+  __CHIEF_RP_KEYS=2
 }
 
 function __chief_check_for_updates (){
