@@ -32,10 +32,8 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "# Can't remember a name? Search for it"
-Enter
-Sleep 800ms
 Type "chief.help --search secret"
+Type@30ms "   # can't remember a name?"
 Enter
 Sleep 3s
 Type "# Tab lists a command's subcommands"
@@ -51,9 +49,7 @@ Sleep 500ms
 Type "clear"
 Enter
 Sleep 500ms
-Type "# Every command explains itself with -? or --help"
-Enter
-Sleep 800ms
 Type "chief.shared -?"
+Type@30ms "   # every command explains itself (-? or --help)"
 Enter
 Sleep 8s

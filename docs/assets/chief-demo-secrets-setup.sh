@@ -29,9 +29,12 @@ unset ANSIBLE_VAULT_PASSWORD_FILE
 unset CHIEF_SECRETS_FILE
 
 __chief_demo_secrets_encrypt "$HOME/plugins/.chief_shared-secrets" 'export DEPLOY_TOKEN=demo-token-1234'
-# The password file only built the demo file. Loads must ask, as on a real host.
-rm -f "$CHIEF_SECRETS_PASSWORD_FILE"
-unset CHIEF_SECRETS_PASSWORD_FILE
+# The Secrets clip (CHIEF_DEMO_SECRETS_ASK=1) shows the password prompt, so the
+# password file only built the demo file there. The hero and indicators clips keep it.
+if [[ "${CHIEF_DEMO_SECRETS_ASK:-}" == 1 ]]; then
+  rm -f "$CHIEF_SECRETS_PASSWORD_FILE"
+  unset CHIEF_SECRETS_PASSWORD_FILE
+fi
 
 export CHIEF_CFG_PLUGINS_TYPE=local
 export CHIEF_CFG_PLUGINS_PATH="$HOME/plugins"

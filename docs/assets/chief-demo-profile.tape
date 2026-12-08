@@ -31,10 +31,8 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "# Shared profile: start-up code for every host that uses the repo"
-Enter
-Sleep 800ms
 Type "chief.shared profile"
+Type@30ms "   # start-up code for every host"
 Enter
 Sleep 5s
 Type "# Directives pick the hosts. This is riley on devbox:"
@@ -49,9 +47,7 @@ Sleep 2.5s
 Type "clear"
 Enter
 Sleep 500ms
-Type "# Shared config: Chief settings for every host"
-Enter
-Sleep 800ms
 Type "chief.shared config"
+Type@30ms "   # Chief settings for every host"
 Enter
 Sleep 7s

@@ -11,7 +11,7 @@ Set Shell bash
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 14
 Set Columns 100
-Set Rows 35
+Set Rows 18
 Set Padding 18
 Set TypingSpeed 45ms
 Set Framerate 24
@@ -39,6 +39,9 @@ Sleep 3s
 Type "echo $DEPLOY_TOKEN   # decrypted in your shell"
 Enter
 Sleep 2.5s
+Type "clear"
+Enter
+Sleep 500ms
 Type "chief.secrets_file-edit --shared"
 Type@30ms "   # edit, encrypt again, share"
 Enter
@@ -70,6 +73,9 @@ Tab
 Type@30ms "   # run one"
 Enter
 Sleep 2.5s
+Type "clear"
+Enter
+Sleep 500ms
 Type "chief.whereis ship.deploy"
 Type@30ms "   # where is it defined?"
 Enter

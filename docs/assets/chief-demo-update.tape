@@ -31,13 +31,12 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "# Turn on the start-up update checks"
-Enter
-Sleep 800ms
 Type "chief.config-set check_updates true"
+Type@30ms "   # check for Chief at start-up"
 Enter
 Sleep 1.5s
 Type "chief.config-set plugins_check_updates true"
+Type@30ms "   # and for shared plugins"
 Enter
 Sleep 1.5s
 Type "# Open a new terminal: Chief checks and asks before it pulls"

@@ -75,7 +75,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=8" alt="Chief banner in the full style, chief.config-set banner_style compact, then the compact banner"></p>
 <p>Pick the status items: alias, plugins, tracking (the branch Chief updates from) and secrets, which says whether your secrets file is loaded in this shell.</p>
 <pre><code>chief.config-set banner_indicators "alias plugins secrets"</code></pre>
-<p><img src="{{ '/assets/chief-demo-indicators.gif' | relative_url }}?v=1" alt="The compact banner gains a secrets indicator: not loaded, then loaded after chief.secrets_file-load"></p>
+<p><img src="{{ '/assets/chief-demo-indicators.gif' | relative_url }}?v=2" alt="The compact banner gains a secrets indicator: not loaded, then loaded after chief.secrets_file-load"></p>
 <div class="chief-note">
 <p class="chief-note-label">Hide the banner when a terminal starts.</p>
 <pre><code>chief.config-set banner false</code></pre>
@@ -112,7 +112,7 @@ chief.config-set prompt false</code></pre>
 <p>Turn on the start-up checks once. Each new terminal then looks for Chief and shared plugin updates after the banner, says when it finds one, and asks before it pulls. A checkout that is already current stays quiet.</p>
 <pre><code>chief.config-set check_updates true
 chief.config-set plugins_check_updates true</code></pre>
-<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=8" alt="Turning on the start-up checks, then a new terminal finding plugin and Chief updates and asking before each pull"></p>
+<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=9" alt="Turning on the start-up checks, then a new terminal finding plugin and Chief updates and asking before each pull"></p>
 <div class="chief-note">
 <p class="chief-note-label">Optional: check and update by hand, any time.</p>
 <pre><code>chief.update
@@ -136,7 +136,7 @@ chief.plugin disable core.aws</code></pre>
 <pre><code>chief.help --search secret
 chief.plugin [Tab][Tab]
 chief.shared -?</code></pre>
-<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=9" alt="chief.help --search, Tab completion of chief.plugin subcommands, and the help for chief.shared"></p>
+<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=10" alt="chief.help --search, Tab completion of chief.plugin subcommands, and the help for chief.shared"></p>
 </div>
 <div class="chief-panel chief-panel-commands">
 <h2>Commands</h2>
@@ -152,7 +152,7 @@ chief.secrets_file-load</code></pre>
 <p>The first load asks for the password. Save it once in the macOS Keychain or Linux keyring, and later loads do not ask. <code>chief.secrets_password-status</code> shows where the password comes from and what this shell loaded.</p>
 <pre><code>chief.secrets_password-save
 chief.secrets_password-status</code></pre>
-<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=12" alt="Loading secrets asks for the password, saving it, checking status, then loading again with no prompt"></p>
+<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=13" alt="Loading secrets asks for the password, saving it, checking status, then loading again with no prompt"></p>
 <div class="chief-note">
 <p class="chief-note-label">Edit a different secrets file, or load secrets when a terminal starts.</p>
 <pre><code>chief.secrets_file-edit --personal
@@ -170,7 +170,7 @@ chief.config-set secrets_load true</code></pre>
 <p>Built-in directives such as <code>chief.host_is</code> make a block run only on some hosts or logins, so one shared file can still differ per machine. A save offers to commit and push.</p>
 <pre><code>chief.shared profile
 chief.shared config</code></pre>
-<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=13" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
+<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=14" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
 <p class="chief-note-label">Runs only on my-laptop, or on a host whose name matches build-*. A name with no @ is a host. * is a wildcard.</p>
 <pre><code>if chief.host_is my-laptop 'build-*'; then
   alias k=kubectl

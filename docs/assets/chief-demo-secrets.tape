@@ -17,6 +17,7 @@ Set Framerate 24
 Set Theme { "name": "Chief Dark", "background": "#1c1c1c", "foreground": "#e8e6e3", "black": "#1c1c1c", "red": "#e06c75", "green": "#98c379", "yellow": "#d19a66", "blue": "#61afef", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#e8e6e3", "brightBlack": "#5c6370", "brightRed": "#ff6b6b", "brightGreen": "#b6e890", "brightYellow": "#ffe066", "brightBlue": "#79b8ff", "brightMagenta": "#d2a8ff", "brightCyan": "#7fdbda", "brightWhite": "#ffffff" }
 Env TERM "xterm-256color"
 Env LANG "en_US.UTF-8"
+Env CHIEF_DEMO_SECRETS_ASK "1"
 
 Hide
 Type@10ms "source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-shell.sh --setup"
@@ -31,30 +32,25 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "# Load the secrets: Chief asks for the password"
-Enter
-Sleep 800ms
 Type "chief.secrets_file-load"
+Type@30ms "   # asks for the password"
 Enter
 Sleep 1.5s
 Type@80ms "demo-pass"
 Enter
 Sleep 2.5s
-Type "# Save the password once, in the macOS Keychain or Linux keyring"
-Enter
-Sleep 800ms
 Type "chief.secrets_password-save"
+Type@30ms "   # once: macOS Keychain or Linux keyring"
 Enter
 Sleep 1.5s
 Type@80ms "demo-pass"
 Enter
 Sleep 2.5s
 Type "chief.secrets_password-status"
+Type@30ms "   # where the password comes from"
 Enter
 Sleep 3s
-Type "# Load again: no password prompt"
-Enter
-Sleep 800ms
 Type "chief.secrets_file-load"
+Type@30ms "   # no password prompt now"
 Enter
 Sleep 8s
