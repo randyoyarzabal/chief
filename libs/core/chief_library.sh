@@ -3214,8 +3214,9 @@ for raw in re.findall(rb"[\x20-\x7e]{6,}", bytes(font)):
 ' 2>/dev/null
       ;;
     iTerm.app)
+      # "Normal Font" = "MesloLGMNF-Regular 14";  — the face is the fourth quote field.
       defaults read com.googlecode.iterm2 2>/dev/null \
-        | awk -F'"' '/Normal Font/ { print $2; exit }'
+        | awk -F'"' '/Normal Font/ { print $4; exit }'
       ;;
     vscode)
       local f settings
