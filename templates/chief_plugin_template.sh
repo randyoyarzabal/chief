@@ -1,46 +1,54 @@
 #!/usr/bin/env bash
-# Chief plugin name: $CHIEF_PLUGIN_NAME
+# Chief plugin: $CHIEF_PLUGIN_NAME
 ###################################################################################################
-# THIS IS A TEMPLATE FOR THE CHIEF UTILITY LIBRARY. 
-# You can edit this template defined in $CHIEF_CFG_PLUGIN_TEMPLATE
-# The variable $CHIEF_PLUGIN_NAME will be replaced with the name of the plugin upon creation.
-# 
-# Here are sample alias and function definitions for the plugin.
-# It is helpful to name your function and aliases with a prefix that includes the plugin name
-# to avoid conflicts with other plugins or the core Chief library. 
-# It is also easy to find later with the command: <plugin name>.[tab]
-#
-# This template is meant to be used as a starting point for your own Chief utility library plugin.
-# FEEL FREE TO REMOVE THIS HEADER UPON CREATION OF YOUR PLUGIN.
+# A starting point: keep, change or delete anything here, this header too.
+# Edit: chief.plugin $CHIEF_PLUGIN_NAME    Reload: chief.reload    Try: $CHIEF_PLUGIN_NAME.<Tab>
+# How to write a plugin (conventions, help, completion, helpers): chief.plugin help
 ###################################################################################################
 
-# This file will be loaded as a plugin and can be edited with: 
-# $>chief.plugin $CHIEF_PLUGIN_NAME
-# Once created, try the command: 
-# $>$CHIEF_PLUGIN_NAME.[tab]
-
-# Block interactive execution
+# Sourced, never run.
 if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
-  echo "Error: $0 (Chief plugin) must be sourced; not executed interactively."
+  echo "Error: $0 (Chief plugin) must be sourced, not run." >&2
   exit 1
 fi
 
-echo "Chief plugin: $CHIEF_PLUGIN_NAME loaded."
+# Sample alias.
+alias $CHIEF_PLUGIN_NAME.weather='curl -s --connect-timeout 3 -m 5 "https://wttr.in/?0"'
 
-# Sample alias 
-alias $CHIEF_PLUGIN_NAME.weather='curl -s --connect-timeout 3 -m 5 http://wttr.in/Sitka,AK?0/u'
+# Sample command, with Chief's color-coded help.
+function $CHIEF_PLUGIN_NAME.greet() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [morning|evening] [--loud]
 
-# Sample function
-function $CHIEF_PLUGIN_NAME.function1() {
-  local USAGE="Usage: $FUNCNAME
-This is a sample plugin function for the Chief utility library.
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Say hello. A sample command: change it to do something useful.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --loud        Say it in capitals
+  -?, --help    Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME morning --loud
 "
-  if [[ $1 == "-?" ]]; then
-    echo "${USAGE}"
-    return
-  fi
-
-  echo "This is a sample plugin function for the Chief utility library."
-  echo "PS: If you like the weather alias, see options at: https://github.com/chubin/wttr.in"
+  local when="day" loud=false
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -\? | --help) __chief_help_print "${USAGE}"; return 0 ;;
+      --loud) loud=true ;;
+      morning | evening) when=$1 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown argument: $1 ($FUNCNAME -? for help)" >&2; return 1 ;;
+    esac
+    shift
+  done
+  local msg="Good ${when}!"
+  $loud && msg=${msg^^}
+  echo "$msg"
 }
+# Tab completion: the words Tab offers after the command (--options complete by themselves).
+chief.complete $CHIEF_PLUGIN_NAME.greet morning evening
 
+# The plugin's command list.
+function $CHIEF_PLUGIN_NAME.help() {
+  echo -e "${CHIEF_COLOR_GREEN}$CHIEF_PLUGIN_NAME commands${CHIEF_NO_COLOR} (each has -? for details):"
+  compgen -A function $CHIEF_PLUGIN_NAME. | grep -vx "$CHIEF_PLUGIN_NAME.help" | sed 's/^/  /'
+  compgen -a $CHIEF_PLUGIN_NAME. | sed 's/^/  /'
+}

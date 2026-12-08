@@ -48,7 +48,7 @@ Use the contrib prefix now: `<name>.<verb>`, the same prefix as `ddc.` in `libs/
 Rules:
 
 1. The file sources cleanly when its tool is missing. The command prints one error and returns 1. Sourcing the file must not return an error. `tests/plugin-tests.sh` fails a shipped plugin whose source fails.
-2. No output while the file is being sourced. The template's "plugin loaded" line is for a brand-new personal plugin. Remove it before the plugin is shared or shipped. Every new shell would print it.
+2. No output while the file is being sourced. Every new shell would print it.
 3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
 4. `<name>.setup` does onboarding in one command and is safe to run twice. It installs what it can and says the one next step when it cannot (for example `xcode-select --install`, then run `<name>.setup` again).
 5. Help uses the color-coded block below. `<name>.help` lists the commands. `<name>.<command> -?` and `--help` print that command's usage.
@@ -60,7 +60,7 @@ Rules:
 11. The plugin's own help is its documentation while it is a user plugin. Do not add it to Chief's README, website, or changelog until it is actually in this repo.
 12. If the plugin runs another program, follow [Backend tools](#backend-tools). The file still sources when that program is missing.
 
-`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. Edit the skeleton to match the rules above when the plugin should be able to move later. The template help is plain text. Replace it with the color-coded block below before the plugin is shared.
+`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. The template already follows the rules above: color-coded help, `<name>.help`, a `chief.complete` line, and no output while it loads. `chief.plugin help` is the short version of these rules for plugin authors; keep it in step with this section.
 
 ## Share a user plugin
 
