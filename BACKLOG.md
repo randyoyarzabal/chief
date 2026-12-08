@@ -4,9 +4,10 @@ Planned work for Chief, not yet scheduled. Open items are `- [ ]`; when one ship
 `release-notes/vX.Y.Z-dev.md` and remove it here.
 
 - [ ] **Finish the core `k8s` plugin** (rename from `openshift` / `chief.oc_*` → `chief.k8s_*` shipped
-  in v3.3.2-dev, with `chief.oc_*` wrappers that warn once). Still open:
-  - Make every command work with `kubectl` against any cluster; drop or isolate OpenShift-only flows;
-    prefer `kubectl` when both are present.
+  in v3.3.2-dev, with `chief.oc_*` wrappers that warn once; portable `chief.k8s_ctx` / `use` /
+  `current` / `ns` / `pods` / `k` also shipped). Still open:
+  - Make remaining OpenShift-oriented commands work with `kubectl` against any cluster; drop or
+    isolate OpenShift-only flows; prefer `kubectl` when both are present.
   - **Leave no related GitHub issue open.** Search open issues (`openshift`, `oc_`, `kubectl`, `k8s`,
     `kubernetes`) and settle each: build it, or close it with the reason and a link to the release.
     - #58 "Add Openshift functions": debug pod, stale-resource check → `k8s`; agent-based install is

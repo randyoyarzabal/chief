@@ -9205,6 +9205,34 @@ function __chief_complete_git() {
   echo "$out" | tr '\n' ' '
 }
 
+# kubeconfig context names (kubectl, else oc). No network beyond local config read.
+function __chief_complete_k8s_contexts() {
+  local cli out=""
+  if command -v kubectl >/dev/null 2>&1; then
+    cli=kubectl
+  elif command -v oc >/dev/null 2>&1; then
+    cli=oc
+  else
+    return 0
+  fi
+  out="$("$cli" config get-contexts -o name 2>/dev/null)" || return 0
+  echo "$out" | tr '\n' ' '
+}
+
+# Namespaces in the current context. Needs a reachable API; quiet on failure.
+function __chief_complete_k8s_namespaces() {
+  local cli out=""
+  if command -v kubectl >/dev/null 2>&1; then
+    cli=kubectl
+  elif command -v oc >/dev/null 2>&1; then
+    cli=oc
+  else
+    return 0
+  fi
+  out="$("$cli" get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || return 0
+  echo "$out" | tr '\n' ' '
+}
+
 # word of each indented line), read once per session. For the command's first argument.
 function __chief_complete_help_words() {
   local cmd="$1" key
@@ -9302,6 +9330,14 @@ function __chief_complete() {
         (( ${#args[@]} < 2 )) && words="$(__chief_complete_git branches)" ;;
       chief.git_delete-tag)
         (( ${#args[@]} == 0 )) && words="$(__chief_complete_git tags)" ;;
+      chief.k8s_use|chief.k8s_ctx)
+        if [[ "${COMP_WORDS[COMP_CWORD-1]:-}" == -n || "${COMP_WORDS[COMP_CWORD-1]:-}" == --namespace ]]; then
+          words="$(__chief_complete_k8s_namespaces)"
+        elif (( ${#args[@]} == 0 )); then
+          words="$(__chief_complete_k8s_contexts)"
+        fi ;;
+      chief.k8s_ns)
+        (( ${#args[@]} == 0 )) && words="list $(__chief_complete_k8s_namespaces)" ;;
       chief.plugin)
         case ${#args[@]} in
           0) words="enable disable status list init delete link unlink pack install repo update root dev-help $(__chief_complete_user_plugins)" ;;

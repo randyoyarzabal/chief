@@ -17,8 +17,8 @@
 
 # Chief Plugin File: k8s_chief-plugin.sh
 # Author: Randy E. Oyarzabal
-# Kubernetes and OpenShift helpers (chief.k8s_*). Formerly the openshift plugin (chief.k8s_*).
-# OpenShift-only flows still call oc when needed; portable ones prefer kubectl when present.
+# Kubernetes and OpenShift helpers (chief.k8s_*). Formerly the openshift plugin (chief.oc_*).
+# Portable commands prefer kubectl (oc as fallback). OpenShift-only flows still call oc.
 
 # Block interactive execution
 if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
@@ -27,6 +27,325 @@ if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
 fi
 
 # Note: Uses __chief_print_* functions from Chief core library for consistent messaging
+
+########################################################################
+# Portable kubectl helpers (any cluster: lab, kind, minikube, …)
+########################################################################
+
+# Prefer kubectl; fall back to oc (same config subcommands for context/namespace).
+function __chief_k8s_cli() {
+  if command -v kubectl >/dev/null 2>&1; then
+    echo kubectl
+  elif command -v oc >/dev/null 2>&1; then
+    echo oc
+  else
+    return 1
+  fi
+}
+
+function __chief_k8s_need_cli() {
+  if __chief_k8s_cli >/dev/null; then
+    return 0
+  fi
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} kubectl (or oc) is not installed." >&2
+  echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} install kubectl, or enable this plugin after installing the CLI: chief.plugin enable core.k8s" >&2
+  return 1
+}
+
+# Tag contexts that look like a local cluster (by name only; no network).
+function __chief_k8s_ctx_tag() {
+  local name="$1"
+  case "$name" in
+    kind-*|kind|minikube|k3d-*|k3s-*|docker-desktop|orbstack|microk8s*) echo local ;;
+    *) echo "" ;;
+  esac
+}
+
+# Resolve <name> to one kubeconfig context: exact match, else unique substring.
+# Prints the context name. Returns 1 when none or several match.
+function __chief_k8s_resolve_ctx() {
+  local want="$1" cli contexts exact="" matches=() c
+  cli="$(__chief_k8s_cli)" || return 1
+  [[ -n "$want" ]] || return 1
+  contexts="$("$cli" config get-contexts -o name 2>/dev/null)" || return 1
+  while IFS= read -r c; do
+    [[ -n "$c" ]] || continue
+    [[ "$c" == "$want" ]] && { echo "$c"; return 0; }
+    [[ "$c" == *"$want"* ]] && matches+=("$c")
+  done <<<"$contexts"
+  if (( ${#matches[@]} == 1 )); then
+    echo "${matches[0]}"
+    return 0
+  fi
+  if (( ${#matches[@]} == 0 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no context matching '${want}'. Try: chief.k8s_ctx" >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} several contexts match '${want}':" >&2
+  printf '  %s\n' "${matches[@]}" >&2
+  echo -e "Name one exactly, or use: ${CHIEF_COLOR_CYAN}chief.k8s_ctx${CHIEF_NO_COLOR}" >&2
+  return 1
+}
+
+function chief.k8s_ctx() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [filter]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+List kubeconfig contexts (kubectl config get-contexts). With a filter, only names that
+contain that text. Marks contexts that look local (kind, minikube, k3d, docker-desktop,
+orbstack, microk8s) so you can tell a laptop cluster from a lab one. Does not change the
+current context; use chief.k8s_use for that.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  filter        Optional substring to limit the list (e.g. kind, reonet, minikube)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  $FUNCNAME kind
+  $FUNCNAME minikube
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli filter="${1:-}" cur line name tag
+  cli="$(__chief_k8s_cli)"
+  cur="$("$cli" config current-context 2>/dev/null)" || cur=""
+  # Header + rows from get-contexts; filter by name when asked.
+  local header=true
+  while IFS= read -r line; do
+    if $header; then
+      echo "$line"
+      header=false
+      continue
+    fi
+    # NAME is column 2 when CURRENT is "*", else column 1.
+    if [[ "$line" == \** ]]; then
+      name="$(awk '{print $2}' <<<"$line")"
+    else
+      name="$(awk '{print $1}' <<<"$line")"
+    fi
+    [[ -n "$filter" && "$name" != *"$filter"* ]] && continue
+    tag="$(__chief_k8s_ctx_tag "$name")"
+    if [[ -n "$tag" ]]; then
+      echo -e "${line}  ${CHIEF_COLOR_CYAN}(${tag})${CHIEF_NO_COLOR}"
+    else
+      echo "$line"
+    fi
+  done < <("$cli" config get-contexts 2>/dev/null)
+  if [[ -n "$cur" ]]; then
+    tag="$(__chief_k8s_ctx_tag "$cur")"
+    if [[ -n "$tag" ]]; then
+      echo -e "${CHIEF_COLOR_BLUE}Current:${CHIEF_NO_COLOR} ${cur} (${CHIEF_COLOR_CYAN}${tag}${CHIEF_NO_COLOR})"
+    else
+      echo -e "${CHIEF_COLOR_BLUE}Current:${CHIEF_NO_COLOR} ${cur}"
+    fi
+  fi
+}
+
+function chief.k8s_use() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <context|substring> [-n|--namespace <ns>]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Switch the current kubeconfig context (kubectl config use-context). A unique substring
+is enough (e.g. kind for kind-kind, or a lab name). Optionally set the namespace on that
+context in the same command. chief.k8s_ctx lists names; local clusters are tagged.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  context       Context name, or a substring that matches exactly one context
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -n, --namespace <ns>   Set this namespace on the context after switching
+  -?, --help             Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME kind-kind
+  $FUNCNAME kind -n default
+  $FUNCNAME minikube
+  $FUNCNAME reonet-admin -n flux-system
+"
+  local ctx="" ns=""
+  while (( $# )); do
+    case "$1" in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      -n|--namespace)
+        [[ -n "${2:-}" ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} -n needs a namespace." >&2; return 1; }
+        ns="$2"; shift 2 ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        return 1 ;;
+      *)
+        if [[ -z "$ctx" ]]; then ctx="$1"; else
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2
+          return 1
+        fi
+        shift ;;
+    esac
+  done
+  if [[ -z "$ctx" ]]; then
+    __chief_help_print "${USAGE}"
+    return 1
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli resolved
+  cli="$(__chief_k8s_cli)"
+  resolved="$(__chief_k8s_resolve_ctx "$ctx")" || return 1
+  "$cli" config use-context "$resolved" || return 1
+  if [[ -n "$ns" ]]; then
+    "$cli" config set-context --current --namespace="$ns" || return 1
+  fi
+  chief.k8s_current
+}
+
+function chief.k8s_current() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Show where kubectl is pointed: context, namespace, cluster, and user. Tags local
+contexts (kind, minikube, k3d, …). Same facts as a long kubectl config view --minify.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli ctx ns cluster user tag
+  cli="$(__chief_k8s_cli)"
+  ctx="$("$cli" config current-context 2>/dev/null)" || {
+    echo -e "${CHIEF_COLOR_YELLOW}No current context.${CHIEF_NO_COLOR} Try: chief.k8s_ctx" >&2
+    return 1
+  }
+  ns="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.namespace}' 2>/dev/null)"
+  cluster="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.cluster}' 2>/dev/null)"
+  user="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.user}' 2>/dev/null)"
+  [[ -z "$ns" ]] && ns="default"
+  tag="$(__chief_k8s_ctx_tag "$ctx")"
+  echo -e "${CHIEF_COLOR_BLUE}Context:${CHIEF_NO_COLOR}   ${ctx}${tag:+ (${CHIEF_COLOR_CYAN}${tag}${CHIEF_NO_COLOR})}"
+  echo -e "${CHIEF_COLOR_BLUE}Namespace:${CHIEF_NO_COLOR} ${ns}"
+  echo -e "${CHIEF_COLOR_BLUE}Cluster:${CHIEF_NO_COLOR}   ${cluster}"
+  echo -e "${CHIEF_COLOR_BLUE}User:${CHIEF_NO_COLOR}      ${user}"
+  echo -e "${CHIEF_COLOR_BLUE}Kubeconfig:${CHIEF_NO_COLOR} ${KUBECONFIG:-~/.kube/config}"
+}
+
+function chief.k8s_ns() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [<namespace>|list]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Get or set the namespace on the current kubeconfig context (kubectl config set-context
+--current --namespace). With no argument, print the current namespace. With list (or -l),
+list namespaces in the cluster. Does not create a namespace.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  namespace      Set this namespace on the current context
+  list, -l       List namespaces (kubectl get ns)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help     Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  $FUNCNAME default
+  $FUNCNAME flux-system
+  $FUNCNAME list
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli ns
+  cli="$(__chief_k8s_cli)"
+  if [[ -z "${1:-}" ]]; then
+    ns="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.namespace}' 2>/dev/null)"
+    echo "${ns:-default}"
+    return 0
+  fi
+  if [[ "$1" == list || "$1" == -l || "$1" == --list ]]; then
+    "$cli" get namespace
+    return
+  fi
+  "$cli" config set-context --current --namespace="$1" || return 1
+  local ctx
+  ctx="$("$cli" config current-context 2>/dev/null)"
+  echo -e "${CHIEF_COLOR_GREEN}Set${CHIEF_NO_COLOR} namespace ${CHIEF_COLOR_CYAN}$1${CHIEF_NO_COLOR} on context ${CHIEF_COLOR_CYAN}${ctx}${CHIEF_NO_COLOR}"
+}
+
+function chief.k8s_pods() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [-A|--all-namespaces] [-n <ns>] [kubectl get pods args...]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+List pods in the current context's namespace, or all namespaces with -A. Thin wrapper
+around kubectl get pods so you don't re-type -n every time.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -A, --all-namespaces   All namespaces
+  -n, --namespace <ns>   This namespace (overrides the context default)
+  -?, --help             Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  $FUNCNAME -A
+  $FUNCNAME -n kube-system
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli; cli="$(__chief_k8s_cli)"
+  "$cli" get pods "$@"
+}
+
+function chief.k8s_k() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [kubectl args...]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Run kubectl (or oc if kubectl is missing) with the current kubeconfig. Same as typing
+kubectl, with a check that the CLI is installed.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help (kubectl's own help: $FUNCNAME --help via kubectl)
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME get nodes
+  $FUNCNAME apply -f deploy.yaml
+"
+  if [[ ${1:-} == "-?" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli; cli="$(__chief_k8s_cli)"
+  "$cli" "$@"
+}
 
 # Helper function to check OpenShift login status and display cluster info
 __chief_k8s_check_login() {
