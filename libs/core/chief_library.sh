@@ -7853,7 +7853,7 @@ function chief.plugin() {
        $FUNCNAME repo <git-url>        Adopt a shared plugins repo on this host
        $FUNCNAME update [--force]      Update and reload remote plugins
        $FUNCNAME root                  Change to the plugins directory
-       $FUNCNAME dev-help              How to write a plugin (the same as chief.help plugin-dev)
+       $FUNCNAME dev-help              Alias of chief.help plugin-dev
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit a Chief plugin file with automatic reload on changes.
