@@ -3388,6 +3388,7 @@ function __chief_prompt_styled() {
     if ((rc == 0)); then charc="\\[${e}[38;5;76m\\]"; else charc="\\[${e}[38;5;160m\\]"; fi
   fi
   local prompt_char="${charc}${char}${rst} "
+  __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=0
   if $multi; then
     if ((n > 0)) && ((w_l + w_r + 1 <= cols)); then
       PS1="${left}$(printf '%*s' $((cols - w_l - w_r)) '')${rside}\n${prompt_char}"
@@ -3395,50 +3396,92 @@ function __chief_prompt_styled() {
       PS1="${left}\n${prompt_char}"
     fi
   else
-    # The right side is not part of PS1: readline never reprints the prompt when it swaps in
-    # a history line, and clears to the end of the line when the new one is shorter, so a
-    # right side inside PS1 vanished (or left pieces) on up-arrow. It is drawn instead by
-    # __chief_prompt_right_draw: once as the prompt is shown (the $(...) below, which prints
-    # nothing into PS1), and again after every history key (__chief_prompt_right_keys).
-    # Typing over it hides it until the next prompt or history key.
-    __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=$((w_l + 1 + ${#char} + 1))
+    # The right side is not part of PS1. Readline never reprints PS1 when it swaps in a
+    # history line, and clears to the end of the line when the new one is shorter, so a right
+    # side inside PS1 vanished (or left pieces) on up-arrow. It goes in readline's mode string
+    # instead (show-mode-in-prompt), which readline prints in front of the prompt on every full
+    # redraw (completion lists, C-l) and which a key binding can change: after each history
+    # key it is set again for the recalled line, and left empty when that line would reach it
+    # (__chief_prompt_right_keys). Typing over it hides it until the next prompt or history key.
+    __CHIEF_RP_LW=$((w_l + 1 + ${#char} + 1))
     if ((n > 0)); then
-      # Text only: the \[ \] markers are for readline, and this goes straight to the terminal.
-      # The texts are put in with printf %s, never run.
+      # Text only: the \[ \] markers are PS1's, and the mode string has its own.
       local lb='\[' rb='\]' raw ix; raw="${rside//"$lb"/}"; raw="${raw//"$rb"/}"
       for ((ix = ${#__CHIEF_PS[@]} - 1; ix >= 0; ix--)); do
         raw="${raw//"\${__CHIEF_PS[$ix]}"/"${__CHIEF_PS[ix]}"}"
       done
       if [[ "$raw" == *'\A'* ]]; then local now; printf -v now '%(%H:%M)T' -1; raw="${raw//'\A'/"$now"}"; fi
       __CHIEF_RP_RAW="$raw" __CHIEF_RP_W=$w_r
+      [[ -n "${__CHIEF_RP_KEYS:-}" ]] || __chief_prompt_right_keys
     fi
-    PS1="\$(__chief_prompt_right_draw)${left} ${prompt_char}"
+    PS1="${left} ${prompt_char}"
   fi
+  __chief_prompt_right_set
 }
 
-# Draws the single-line prompt's right side at the right edge of the cursor's line, then
-# puts the cursor back. Only when it fits beside the prompt and what is typed (READLINE_LINE,
-# when called from a key binding), with a space between; otherwise it stays hidden.
-# Writes to stderr (the terminal readline draws on) and nothing to stdout.
-function __chief_prompt_right_draw() {
-  [[ -n "${__CHIEF_RP_RAW:-}" ]] || return 0
-  local cols="${COLUMNS:-80}" line="${READLINE_LINE:-}"
-  line="${line%%$'\n'*}"
-  ((__CHIEF_RP_LW + ${#line} + 1 + __CHIEF_RP_W < cols)) || return 0
-  printf '\e7\e[%sG\e[%sD%s\e8' "$cols" "$((__CHIEF_RP_W - 1))" "$__CHIEF_RP_RAW" >&2
+# A value for "bind 'set <name> <value>'", in __CHIEF_RL_Q: quoted, with \ and " escaped.
+function __chief_rl_quote() {
+  local s="${1//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  __CHIEF_RL_Q="\"${s//$'\n'/ }\""
 }
 
-# Puts the right side back after keys that swap in a history line (up and down arrows,
-# C-p, C-n, vi's j and k, and whatever else is bound to a history command). Each such key
-# becomes a macro: the same command, then a bind -x hook. Bash clears the line before the
-# hook and redraws the prompt and line after it, so the right side is drawn fresh each time,
-# or left out when the recalled command reaches it. Safe to run again (chief.reload): a key
-# that is already a macro is not a command, so it is left alone.
+# Sets readline's mode strings to the single-line prompt's right side: drawn at the right
+# edge, then the cursor goes back. Only when it fits beside the prompt and READLINE_LINE (the
+# line on screen, when a key binding calls this), with a space between. With no right side
+# (another style, the two-line layout, or it is off) the user's own settings are put back.
+function __chief_prompt_right_set() {
+  [[ -n "${__CHIEF_RP_KEYS:-}" ]] || return 0
+  local km show="${__CHIEF_RP_ORIG[show]}" block=""
+  if [[ -n "${__CHIEF_RP_RAW:-}" ]]; then
+    show=on
+    local cols="${COLUMNS:-80}" line="${READLINE_LINE:-}"
+    line="${line%%$'\n'*}"
+    if ((__CHIEF_RP_LW + ${#line} + 1 + __CHIEF_RP_W < cols)); then
+      block=$'\1\e7\e['"${cols}G"$'\e['"$((__CHIEF_RP_W - 1))D${__CHIEF_RP_RAW}"$'\e8\2'
+    fi
+  fi
+  for km in emacs vi-ins vi-cmd; do
+    if [[ -n "${__CHIEF_RP_RAW:-}" && "${__CHIEF_RP_ORIG[show]}" != on ]]; then
+      __chief_rl_quote "${block:-$'\1\2'}"
+    else
+      __chief_rl_quote "${block}${__CHIEF_RP_ORIG[$km]}"
+    fi
+    bind "set ${km}-mode-string ${__CHIEF_RL_Q}"
+  done
+  bind "set show-mode-in-prompt ${show}"
+}
+
+# Runs after a history key (see __chief_prompt_right_keys): the right side for the new line.
+function __chief_prompt_right_hook() {
+  __chief_prompt_right_set
+}
+
+# Keeps the right side through keys that swap in a history line (up and down arrows, C-p,
+# C-n, vi's j and k, history search, and whatever else is bound to a history command). Each
+# such key becomes a macro: the same command, then __chief_prompt_right_hook (bind -x, which
+# sees the new line), then a command that makes readline read the mode string again, then a
+# redraw. Runs once per shell, from the prompt, the first time there is a right side; it
+# first records the user's show-mode-in-prompt and mode strings, which __chief_prompt_right_set
+# keeps (after the right side) or puts back.
 function __chief_prompt_right_keys() {
   [[ $- == *i* ]] || return 0
-  local km line seq fn priv hook='\e[9100~'
+  declare -gA __CHIEF_RP_ORIG=([show]=off [emacs]='' [vi-ins]='' [vi-cmd]='')
+  local km line seq fn priv reset name val hook='\e[9100~' redraw='\e[9109~'
+  while read -r _ name val; do
+    case "$name" in
+      show-mode-in-prompt) __CHIEF_RP_ORIG[show]="$val" ;;
+      emacs-mode-string|vi-ins-mode-string|vi-cmd-mode-string) __CHIEF_RP_ORIG[${name%-mode-string}]="$val" ;;
+    esac
+  done < <(bind -v 2>/dev/null)
   for km in emacs vi-insert vi-command; do
-    bind -m "$km" -x "\"${hook}\": __chief_prompt_right_draw" 2>/dev/null || continue
+    case "$km" in
+      emacs) reset='\e[9110~'; bind -m "$km" "\"${reset}\": emacs-editing-mode" ;;
+      vi-insert) reset='\e[9111~'; bind -m "$km" "\"${reset}\": vi-insertion-mode" ;;
+      vi-command) reset='\e[9112~'; bind -m "$km" "\"${reset}\": vi-movement-mode" ;;
+    esac
+    bind -m "$km" "\"${redraw}\": redraw-current-line"
+    bind -m "$km" -x "\"${hook}\": __chief_prompt_right_hook"
     while IFS= read -r line; do
       [[ "$line" =~ ^\"(.+)\":\ ([a-z-]+)$ ]] || continue
       seq="${BASH_REMATCH[1]}" fn="${BASH_REMATCH[2]}"
@@ -3455,9 +3498,15 @@ function __chief_prompt_right_keys() {
       esac
       [[ "$seq" == '\e[91'[0-9][0-9]'~' ]] && continue
       bind -m "$km" "\"${priv}\": ${fn}"
-      bind -m "$km" "\"${seq}\": \"${priv}${hook}\""
+      bind -m "$km" "\"${seq}\": \"${priv}${hook}${reset}${redraw}\""
     done < <(bind -m "$km" -p 2>/dev/null)
+    # A key wrapped by an earlier Chief (before chief.reload) gets the whole chain too.
+    while IFS= read -r line; do
+      [[ "$line" =~ ^\"(.+)\":\ \"(\\e\[91[0-9][0-9]~)\\e\[9100~\"$ ]] || continue
+      bind -m "$km" "\"${BASH_REMATCH[1]}\": \"${BASH_REMATCH[2]}${hook}${reset}${redraw}\""
+    done < <(bind -m "$km" -s 2>/dev/null)
   done
+  __CHIEF_RP_KEYS=1
 }
 
 function __chief_check_for_updates (){

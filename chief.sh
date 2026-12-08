@@ -206,10 +206,6 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
   if __chief_prompt_styles_ok && [[ "${PS0:-}" != *__CHIEF_CMD_T0* ]]; then
     PS0="${PS0:-}"'${__CHIEF_PS0[__CHIEF_CMD_T0=SECONDS,0]}'
   fi
-  # The single-line right side, drawn again after each history key (up arrow and friends).
-  if __chief_prompt_styles_ok && __chief_true "${CHIEF_CFG_PROMPT_RIGHT:-false}"; then
-    __chief_prompt_right_keys
-  fi
 fi
 
 unset __CHIEF_PS1_HOST
