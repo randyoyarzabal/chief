@@ -605,7 +605,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return
   fi
 
-  local current_branch=$(git branch --show-current)
+  local current_branch=$(git symbolic-ref --short -q HEAD)
   echo -e "${CHIEF_COLOR_BLUE}Renaming branch:${CHIEF_NO_COLOR} $1 → $2"
 
   if [[ "$current_branch" == "$1" ]]; then
@@ -761,7 +761,7 @@ ${CHIEF_COLOR_RED}Safety Notes:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
 
   local current_branch orig_commit
-  current_branch=$(git branch --show-current)
+  current_branch=$(git symbolic-ref --short -q HEAD)
   if [[ -z "$current_branch" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not on a branch (detached HEAD); nothing to amend and push."
     return 1
@@ -872,7 +872,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return
   fi
 
-  local current_branch=$(git branch --show-current)
+  local current_branch=$(git symbolic-ref --short -q HEAD)
   if [[ "$current_branch" == "$1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot delete currently checked out branch: $1"
     echo -e "${CHIEF_COLOR_BLUE}Switch to another branch first:${CHIEF_NO_COLOR} git checkout main"
@@ -1513,7 +1513,7 @@ commits stay reachable for a while through git reflog.
   echo -e "${CHIEF_COLOR_BLUE}Repository:${CHIEF_NO_COLOR} $(git config --get remote.origin.url)"
 
   local current_branch upstream
-  current_branch=$(git branch --show-current 2>/dev/null)
+  current_branch=$(git symbolic-ref --short -q HEAD)
   if [[ -z "$current_branch" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not on a branch (detached HEAD); nothing was changed."
     return 1
