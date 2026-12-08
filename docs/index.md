@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://img.shields.io/badge/Download-Release%20v3.3.1-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev) [![Dev CI](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml/badge.svg?branch=dev)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev) [![Main CI](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 

@@ -338,7 +338,7 @@ pass_fail "Prompt: a 12-hour clock shows the hour without a leading zero and a o
     "$( [[ "$out" =~ PS=\[(1[0-2]|[1-9]):[0-5][0-9][ap]\] && "$out" != *'\A'* ]]; echo $?)" "$out"
 out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=lean')"
 pass_fail "Prompt: a folder name goes in __CHIEF_PS as text, not into PS1 where it would run" \
-    "$( [[ "$out" == *'PS=['*'$(touch PWNED)]'* && "$out" != *'PS1=['*'$(touch'* ]]; echo $?)" "$out"
+    "$( ps1_line="$(grep '^PS1=' <<<"$out")"; [[ "$out" == *'PS=['*'$(touch PWNED)]'* && -n "$ps1_line" && "$ps1_line" != *'$(touch'* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=sparkly')"
 pass_fail "Prompt: an unknown style uses legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
 out="$(pstyle '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=lean')"

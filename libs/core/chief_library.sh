@@ -2613,12 +2613,21 @@ function __chief.hints_text() {
   
   if __chief_true "${CHIEF_CFG_HINTS}" || $show_hints; then
     local cmd_prefix=$(__chief_get_command_prefix)
+    # The [tab] line sells completion: with it on, Tab also fills in options, settings,
+    # values and plugin names; with it off (the default), say how to turn it on.
+    local tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands."
+    if __chief_true "${CHIEF_CFG_COMPLETION:-false}"; then
+      tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands; Tab also completes options, settings, values and plugin names."
+    elif (( ${BASH_VERSINFO[0]:-0} >= 4 )); then
+      tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands. Want Tab to fill in options, settings and plugin names too? ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR}"
+    fi
     # If plugins are not set to auto-update, display a message.
     if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES}"; then   
-      echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands."
+      echo -e "${tab_hint}"
       echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}plugin update${CHIEF_NO_COLOR} to update/load plugins. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief."
     else
-      echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for available commands. | ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief.${CHIEF_NO_COLOR}"
+      echo -e "${tab_hint}"
+      echo -e "${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR} to update Chief."
     fi
     local user_plugin_list=$(__chief_get_plugins)
     if [[ ${user_plugin_list} != "" ]]; then
@@ -2626,11 +2635,7 @@ function __chief.hints_text() {
     fi
     # Chief's prompt in its default (legacy) style: say there are others.
     if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic)"
-    fi
-    # Tab completion is off by default: say how to turn it on (Bash 4+ only).
-    if ! __chief_true "${CHIEF_CFG_COMPLETION:-false}" && (( ${BASH_VERSINFO[0]:-0} >= 4 )); then
-      echo -e "${CHIEF_COLOR_CYAN}Tab completion:${CHIEF_NO_COLOR} off | turn on with ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic; back with legacy)"
     fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
@@ -2661,7 +2666,7 @@ function __chief.hints_text() {
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}chief.git_legend${CHIEF_NO_COLOR} for colors"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set short_path true${CHIEF_NO_COLOR} for compact directory paths"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic; Bash 4.4+) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config --list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"

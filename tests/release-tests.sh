@@ -80,13 +80,16 @@ setup() {
     stable="${start%-dev}"
     # Version text everywhere except badge lines (badges are set by meaning below), so this
     # works whether the repo is in dev form or already holds a release commit.
-    sed -i.bak "/img\.shields\.io\/badge\//!s/${current//./\\.}/${start}/g" "$work/VERSION" "$work/README.md" "$work/docs/index.md"
+    sed -i.bak -e "/img\.shields\.io\/badge\//b" -e "/badgen\.net\/static\//b" -e "s/${current//./\\.}/${start}/g" "$work/VERSION" "$work/README.md" "$work/docs/index.md"
     sed -i.bak \
         -e "s|Download%20Release-v[0-9][0-9.]*\(--dev\)\{0,1\}-|Download%20Release-v9.7.0-|g" \
         -e "s|Stable-v[0-9][0-9.]*\(--dev\)\{0,1\}-|Stable-v9.7.0-|g" \
         -e "s|Dev%20Branch-v[0-9][0-9.]*\(--dev\)\{0,1\}-|Dev%20Branch-${start//-/--}-|g" \
+        -e "s|/static/Download%20Release/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Download%20Release/v9.7.0/|g" \
+        -e "s|/static/Stable/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Stable/v9.7.0/|g" \
+        -e "s|/static/Dev%20Branch/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Dev%20Branch/${start}/|g" \
         "$work/README.md"
-    sed -i.bak "s|Download-Release%20v[0-9][0-9.]*\(--dev\)\{0,1\}-|Download-Release%20v9.7.0-|g" "$work/docs/index.md"
+    sed -i.bak -e "s|Download-Release%20v[0-9][0-9.]*\(--dev\)\{0,1\}-|Download-Release%20v9.7.0-|g" -e "s|/static/Download%20Release/v[0-9][0-9.]*\(-dev\)\{0,1\}/|/static/Download%20Release/v9.7.0/|g" "$work/docs/index.md"
     rm -f "$work/release-notes/"*-dev.md
     printf '# Chief %s Release Notes\n\n## What'"'"'s New\n\n- test release\n' "$start" > "$work/release-notes/${start}.md"
     find "$work" -name "*.bak" -delete
@@ -694,9 +697,9 @@ test_publish_with_resume() {
     check "release notes renamed on main"         bash -c "git -C '$TEMP_DIR/remote.git' cat-file -e main:release-notes/v9.8.0.md"
     check "dev is on v9.8.1-dev"                  [ "$(remote_version dev)" == "v9.8.1-dev" ]
     check "next release notes created on dev"     bash -c "git -C '$TEMP_DIR/remote.git' cat-file -e dev:release-notes/v9.8.1-dev.md"
-    check "dev badge shows next dev version"      bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF 'Dev%20Branch-v9.8.1--dev'"
-    check "stable badge shows the release"        bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF 'Download%20Release-v9.8.0-'"
-    check "main's Dev badge shows --next"         bash -c "git -C '$TEMP_DIR/remote.git' show main:README.md | grep -qF 'Dev%20Branch-v9.8.1--dev'"
+    check "dev badge shows next dev version"      bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Dev%20Branch/v9.8.1-dev/'"
+    check "stable badge shows the release"        bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Download%20Release/v9.8.0/'"
+    check "main's Dev badge shows --next"         bash -c "git -C '$TEMP_DIR/remote.git' show main:README.md | grep -qF '/static/Dev%20Branch/v9.8.1-dev/'"
     check "install commands intact on main"       bash -c "! git -C '$TEMP_DIR/remote.git' show main:README.md | grep -q 'bash -c \"[0-9]'"
     check "install commands intact on dev"        bash -c "! git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -q 'bash -c \"[0-9]'"
     check "install section not duplicated on dev" [ "$(git -C "$TEMP_DIR/remote.git" show dev:README.md | grep -c 'bash -c "$(curl')" -eq "$(grep -c 'bash -c "$(curl' "$PROJECT_ROOT/README.md")" ]
@@ -874,8 +877,8 @@ test_retarget_hint() {
     check "hint commands ran cleanly"             [ $? -eq 0 ]
     check "dev is now v9.9.0-dev"                 [ "$(remote_version dev)" == "v9.9.0-dev" ]
     check "notes renamed with content kept"       bash -c "git -C '$TEMP_DIR/remote.git' show dev:release-notes/v9.9.0-dev.md | grep -qF 'retarget marker note'"
-    check "dev badge retargeted"                  bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF 'Dev%20Branch-v9.9.0--dev'"
-    check "stable badge untouched"                bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF 'Download%20Release-v9.8.0-'"
+    check "dev badge retargeted"                  bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Dev%20Branch/v9.9.0-dev/'"
+    check "stable badge untouched"                bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Download%20Release/v9.8.0/'"
 
     # Without --yes (no terminal to ask) prepare stops at the commit, leaving the bump uncommitted.
     run_chief chief.release_prepare --next v9.9.1

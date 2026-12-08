@@ -538,12 +538,15 @@ EOF
     if grep -q "shields\.io\|badge" "$file" 2>/dev/null; then
       has_badges=true
       # If it has badges, check if they need updating
-      if ! grep -q "$badge_new" "$file" 2>/dev/null; then
+      # shields.io (Download%20Release-v1.2.3-) or badgen.net (/static/Download%20Release/v1.2.3/)
+      if ! grep -q "$badge_new" "$file" 2>/dev/null && \
+         ! grep -qF "/static/Download%20Release/${download_release_version}/" "$file" 2>/dev/null; then
         badge_needs_update=true
       fi
       # A release with --next must also leave the Dev Branch badge on that version.
-      if [[ -n "$dev_badge_next" ]] && grep -q "Dev%20Branch-" "$file" 2>/dev/null && \
-         ! grep -qF "Dev%20Branch-${dev_badge_next//-/--}--dev-" "$file" 2>/dev/null; then
+      if [[ -n "$dev_badge_next" ]] && grep -q "Dev%20Branch[-/]" "$file" 2>/dev/null && \
+         ! grep -qF "Dev%20Branch-${dev_badge_next//-/--}--dev-" "$file" 2>/dev/null && \
+         ! grep -qF "/static/Dev%20Branch/${dev_badge_next}-dev/" "$file" 2>/dev/null; then
         badge_needs_update=true
       fi
     fi
@@ -577,10 +580,10 @@ EOF
     if $dry_run; then
       # Describe what the real run would touch in this file
       local changes=()
-      if grep -v "img\.shields\.io/badge/" "$file" 2>/dev/null | grep -qF "$current_version"; then
+      if grep -v "img\.shields\.io/badge/" "$file" 2>/dev/null | grep -v "badgen\.net/static/" | grep -qF "$current_version"; then
         changes+=("version")
       fi
-      if grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null; then
+      if grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null || grep -q "badgen\.net/static/" "$file" 2>/dev/null; then
         changes+=("badges")
       fi
       if [[ "$(basename "$file")" == "README.md" ]]; then
@@ -614,7 +617,8 @@ EOF
     # Badge versions. Each badge has a fixed meaning regardless of branch:
     #   Download Release / Stable  -> latest *released* (stable) version, never "-dev"
     #   Dev Branch                 -> in-progress development version, always "-dev"
-    # shields.io encodes a literal "-" inside the message as "--".
+    # shields.io encodes a literal "-" inside the message as "--"; badgen.net (path segments,
+    # /static/<label>/<version>/<color>) doesn't.
     local stable_version="" dev_version=""
     if [[ "${positional_args[0]}" == "release" ]]; then
       stable_version="${new_version}"
@@ -634,32 +638,38 @@ EOF
     local dev_enc="${dev_version//-/--}"
     # Matches a badge version token such as v3.1.4 or v3.2.0--dev (portable BRE, BSD + GNU sed)
     local ver_re='v[0-9][0-9.]*\(--dev\)\{0,1\}'
+    # The same for badgen.net: v3.1.4 or v3.2.0-dev
+    local bver_re='v[0-9][0-9.]*\(-dev\)\{0,1\}'
     local current_version_re="${current_version//./\\.}"
 
-    # Update regular version references everywhere EXCEPT shields.io badge lines,
+    # Update regular version references everywhere EXCEPT badge lines (shields.io, badgen.net),
     # so a global replace can never turn a stable badge into a dev badge.
-    if ! sed -i.tmp1 "/img\.shields\.io\/badge\//!s/${current_version_re}/${new_version}/g" "$file" 2>/dev/null; then
+    if ! sed -i.tmp1 -e '/img\.shields\.io\/badge\//b' -e '/badgen\.net\/static\//b' \
+        -e "s/${current_version_re}/${new_version}/g" "$file" 2>/dev/null; then
       success=false
     fi
 
     # Rewrite each badge explicitly from its intended meaning
-    if $success && grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null; then
+    if $success && { grep -q "img\.shields\.io/badge/" "$file" 2>/dev/null || grep -q "badgen\.net/static/" "$file" 2>/dev/null; }; then
       if ! sed -i.tmp2 \
         -e "s|Download%20Release-${ver_re}-|Download%20Release-${stable_enc}-|g" \
         -e "s|Download-Release%20${ver_re}-|Download-Release%20${stable_enc}-|g" \
         -e "s|Stable-${ver_re}-|Stable-${stable_enc}-|g" \
+        -e "s|/static/Download%20Release/${bver_re}/|/static/Download%20Release/${stable_version}/|g" \
+        -e "s|/static/Stable/${bver_re}/|/static/Stable/${stable_version}/|g" \
         "$file" 2>/dev/null; then
         success=false
       fi
 
       if $success && [[ -n "$dev_enc" ]]; then
-        if grep -q "Dev%20Branch-" "$file" 2>/dev/null; then
-          if ! sed -i.tmp_dev "s|Dev%20Branch-${ver_re}-|Dev%20Branch-${dev_enc}-|g" "$file" 2>/dev/null; then
+        if grep -q "Dev%20Branch[-/]" "$file" 2>/dev/null; then
+          if ! sed -i.tmp_dev -e "s|Dev%20Branch-${ver_re}-|Dev%20Branch-${dev_enc}-|g" \
+              -e "s|/static/Dev%20Branch/${bver_re}/|/static/Dev%20Branch/${dev_version}/|g" "$file" 2>/dev/null; then
             success=false
           fi
         elif [[ "$(basename "$file")" == "README.md" ]]; then
           # README has no Dev Branch badge yet: insert one right after the Download Release badge
-          if ! sed -i.tmp_dev "s|\(\[!\[[^]]*\](https://img\.shields\.io/badge/Download%20Release-[^)]*)\]([^)]*)\)|\1 [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-${dev_enc}-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev)|" "$file" 2>/dev/null; then
+          if ! sed -i.tmp_dev "s|\(\[!\[[^]]*\](https://badgen\.net/static/Download%20Release/[^)]*)\]([^)]*)\)|\1 [![Dev Branch](https://badgen.net/static/Dev%20Branch/${dev_version}/orange)](https://github.com/randyoyarzabal/chief/tree/dev)|" "$file" 2>/dev/null; then
             success=false
           fi
         fi
@@ -920,7 +930,8 @@ function __chief_release_merge_of() { # <commit> <branch>
 
 # How to change the version this dev cycle releases (e.g. v3.2.1 -> v3.3.0), as copy-paste
 # commands. A hint instead of a command: it's rare, and these four lines are the whole job.
-# The "--dev" pattern is the Dev Branch badge (shields.io writes "-" as "--"); Stable and
+# The "--dev" pattern is the Dev Branch badge on shields.io (which writes "-" as "--"), "-dev"
+# covers badgen.net and the text; Stable and
 # Download badges show the last release and don't match. Exercised by tests/release-tests.sh.
 function __chief_release_retarget_hint() {
   local rel="$1" example re
@@ -1074,7 +1085,8 @@ function __chief_release_engine() {
     bumped|prepared) [[ -f "${CHIEF_PATH}/release-notes/${rel}.md" ]] || problems+=("Missing release notes: release-notes/${rel}.md") ;;
   esac
   if [[ ($phase == prepared || $phase == bumped) && -n "$next" ]] && \
-     ! grep -qF "Dev%20Branch-${next//-/--}--dev-" "${CHIEF_PATH}/README.md" 2>/dev/null; then
+     ! grep -qF "Dev%20Branch-${next//-/--}--dev-" "${CHIEF_PATH}/README.md" 2>/dev/null && \
+     ! grep -qF "/static/Dev%20Branch/${next}-dev/" "${CHIEF_PATH}/README.md" 2>/dev/null; then
     problems+=("The release commit's Dev Branch badge doesn't show ${next}-dev. Use the --next it was prepared with, or fix README.md's badge on dev.")
   fi
   if [[ $mode != prepare ]] && ! $gh_ok; then
