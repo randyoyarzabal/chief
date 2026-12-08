@@ -9062,6 +9062,67 @@ function __chief_complete_options() {
 }
 
 # The words a command's help lists under Categories:, Commands: or Subcommands: (the first
+# Next patch, minor and major after the version in VERSION (or $1). No network.
+function __chief_complete_versions() {
+  local ver ma mi pa
+  ver="${1:-}"
+  [[ -n "$ver" ]] || ver="$(grep -o 'CHIEF_VERSION="[^"]*"' "${CHIEF_PATH}/VERSION" 2>/dev/null | head -1 | cut -d'"' -f2)"
+  ver="${ver%-dev}"
+  [[ "$ver" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 0
+  ma="${BASH_REMATCH[1]}" mi="${BASH_REMATCH[2]}" pa="${BASH_REMATCH[3]}"
+  echo "v${ma}.${mi}.$((pa + 1)) v${ma}.$((mi + 1)).0 v$((ma + 1)).0.0"
+}
+
+# Host names from ~/.ssh/config (Host lines) and known_hosts. No network.
+function __chief_complete_ssh_hosts() {
+  local f h out="" known="${HOME}/.ssh/known_hosts"
+  f="${HOME}/.ssh/config"
+  if [[ -r "$f" ]]; then
+    while read -r h; do
+      [[ -n "$h" && "$h" != "*" && "$h" != *"?"* && "$h" != *"*"* ]] || continue
+      [[ " $out " == *" $h "* ]] || out+="${out:+ }$h"
+    done < <(awk 'BEGIN{IGNORECASE=1} /^[[:space:]]*Host[[:space:]]+/ {
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^#/) break
+        if ($i != "*" && $i !~ /[?*]/) print $i
+      }
+    }' "$f" 2>/dev/null)
+  fi
+  if [[ -r "$known" ]]; then
+    while read -r h; do
+      [[ -n "$h" ]] || continue
+      [[ " $out " == *" $h "* ]] || out+="${out:+ }$h"
+    done < <(awk -F'[, ]' '/^[^#|]/{print $1}' "$known" 2>/dev/null | sed 's/^\[//;s/\]:[0-9]*$//' | head -200)
+  fi
+  echo "$out"
+}
+
+# Key names chief.ssh_load-keys / chief.ssh_host-key would use (*.key in the keys dir).
+function __chief_complete_ssh_keys() {
+  local dir f name out=""
+  dir="$(__chief_ssh_keys_path 2>/dev/null)" || return 0
+  [[ -d "$dir" ]] || return 0
+  for f in "$dir"/*.key; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    name="${f##*/}"
+    out+="${out:+ }${name} ${name%.key}"
+  done
+  echo "$out"
+}
+
+# Local branches, or tags, or remotes. Quiet outside a git checkout. No network.
+# Usage: __chief_complete_git <branches|tags|remotes>
+function __chief_complete_git() {
+  local kind="${1:-branches}" out=""
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0
+  case "$kind" in
+    branches) out="$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)" ;;
+    tags) out="$(git for-each-ref --format='%(refname:short)' refs/tags 2>/dev/null)" ;;
+    remotes) out="$(git remote 2>/dev/null)" ;;
+  esac
+  echo "$out" | tr '\n' ' '
+}
+
 # word of each indented line), read once per session. For the command's first argument.
 function __chief_complete_help_words() {
   local cmd="$1" key
@@ -9113,7 +9174,10 @@ function __chief_complete() {
     declare -F "$optsrc" >/dev/null || optsrc=""
   fi
 
-  if [[ "$cur" == -* ]]; then
+  # Value after --next (release versions): the previous word is --next.
+  if [[ "${COMP_WORDS[COMP_CWORD-1]:-}" == --next ]]; then
+    words="$(__chief_complete_versions)"
+  elif [[ "$cur" == -* ]]; then
     [[ -n "$optsrc" ]] && words="$(__chief_complete_options "$optsrc")"
     # chief.secrets edit/load parse their options in __chief_secrets_file_<command>.
     if [[ -z "$words" && "$base" == chief.secrets ]] && declare -F "__chief_secrets_file_${args[0]:-}" >/dev/null; then
@@ -9142,7 +9206,20 @@ function __chief_complete() {
       chief.secrets)
         (( ${#args[@]} == 0 )) && words="edit load save status forget" ;;
       chief.release)
-        (( ${#args[@]} == 0 )) && words="status prepare publish retarget pages notes" ;;
+        if (( ${#args[@]} == 0 )); then
+          words="status prepare publish retarget pages notes"
+        elif [[ "${args[0]}" == retarget && ${#args[@]} -eq 1 ]]; then
+          words="$(__chief_complete_versions)"
+        fi ;;
+      chief.ssh_host-key)
+        case ${#args[@]} in
+          0) words="$(__chief_complete_ssh_hosts)" ;;
+          1) words="$(__chief_complete_ssh_keys)" ;;
+        esac ;;
+      chief.git_delete-branch|chief.git_rename-branch)
+        (( ${#args[@]} < 2 )) && words="$(__chief_complete_git branches)" ;;
+      chief.git_delete-tag)
+        (( ${#args[@]} == 0 )) && words="$(__chief_complete_git tags)" ;;
       chief.plugin)
         case ${#args[@]} in
           0) words="enable disable status list init delete link unlink pack install repo update root dev-help $(__chief_complete_user_plugins)" ;;

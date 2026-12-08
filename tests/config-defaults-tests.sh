@@ -450,6 +450,23 @@ pass_fail "chief.complete adds words for a plugin command" "$( [[ "$out" == "[st
 out="$(lib_eval 'chief.complete mytools.vm start; complete -p mytools.vm 2>/dev/null || echo none')"
 pass_fail "chief.complete registers nothing while completion is off" "$( [[ "$out" == none ]]; echo $?)" "$out"
 
+# Free-form values: versions, SSH hosts/keys, git branches and tags (no network on Tab).
+out="$(lib_eval 'echo "[$(__chief_complete_versions v3.3.1)]"')"
+pass_fail "complete versions: next patch, minor and major after a release" \
+    "$( [[ "$out" == "[v3.3.2 v3.4.0 v4.0.0]" ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; COMP_WORDS=(chief.release publish --next ""); COMP_CWORD=3; __chief_complete; echo "[${COMPREPLY[*]}]"')"
+pass_fail "complete: chief.release publish --next offers the next versions" \
+    "$( [[ "$out" == *v3.* && "$out" == *v4.0.0* ]]; echo $?)" "$out"
+out="$(lib_eval 'mkdir -p "$HOME/.ssh"; printf "Host github.com lab-* *.example\n  HostName x\nHost rackpi wolfman\n" >"$HOME/.ssh/config"; echo "[$(__chief_complete_ssh_hosts)]"')"
+pass_fail "complete SSH hosts: Host names, not wildcards" \
+    "$( [[ "$out" == *github.com* && "$out" == *rackpi* && "$out" == *wolfman* && "$out" != *lab-* && "$out" != *'*.example'* ]]; echo $?)" "$out"
+out="$(lib_eval 'd=$(__chief_ssh_keys_path); mkdir -p "$d"; touch "$d/github.key" "$d/work.key"; echo "[$(__chief_complete_ssh_keys)]"')"
+pass_fail "complete SSH keys: *.key names and the name without .key" \
+    "$( [[ "$out" == *github.key* && "$out" == *' github '* && "$out" == *work.key* && "$out" == *' work'* ]]; echo $?)" "$out"
+out="$(lib_eval 'td=$(mktemp -d); git -C "$td" init -q -b main; git -C "$td" commit -q --allow-empty -m one; git -C "$td" tag v1; git -C "$td" checkout -q -b feature/x; cd "$td"; echo "b=[$(__chief_complete_git branches)] t=[$(__chief_complete_git tags)]"; cd /; rm -rf "$td"')"
+pass_fail "complete git: local branches and tags, quiet" \
+    "$( [[ "$out" == *'b='*main* && "$out" == *feature/x* && "$out" == *'t='*v1* ]]; echo $?)" "$out"
+
 # Start-up speed: the plugin-list helpers run in Bash (no tr/xargs), with the same results.
 out="$(lib_eval '__chief_plugin_in_list Vault "aws, openshift,VAULT" && echo in1
 __chief_plugin_in_list git "$(printf "ssh\ngit")" && echo in2
