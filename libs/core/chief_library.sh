@@ -2851,11 +2851,13 @@ function __chief_notes_url() {
   fi
 }
 
-# chief.ver: the banner, the repository, and a link to this version's release notes.
+# chief.ver: the banner, the repository, a link to this version's release notes, and where
+# to report a bug.
 function __chief.ver() {
   local url
   __chief.info
   url="$(__chief_notes_url)" && echo -e "Release notes: ${CHIEF_COLOR_CYAN}${url}${CHIEF_NO_COLOR}"
+  [[ -n "${CHIEF_REPO:-}" ]] && echo -e "Report a bug: ${CHIEF_COLOR_CYAN}${CHIEF_REPO}/issues${CHIEF_NO_COLOR} (include this version and your OS)"
 }
 
 # Show Chief status (banner + stats including enabled/disabled plugins)
