@@ -62,7 +62,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <pre><code>bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"</code></pre>
 <p><img src="{{ '/assets/chief-demo-install.gif' | relative_url }}?v=7" alt="Quick install from the plain shell, before Chief is loaded"></p>
 <div class="chief-note">
-<p class="chief-note-label">Note. Optional, not part of this clip.</p>
+<p class="chief-note-label">Note. Optional, not part of this demo.</p>
 <p>Add <code>--repo</code> and <code>--user</code> on that same install when you already have a plugins repo. Use <code>refs/heads/dev</code> for the development branch. Without git, copy Chief over and run <code>./tools/install.sh --local</code>. Destructive commands take <code>-n</code> to preview. <code>chief.uninstall</code> removes Chief and leaves the rest of the shell.</p>
 </div>
 </div>
@@ -90,7 +90,7 @@ chief.config set multiline_prompt true
 chief.config set prompt_right true
 chief.config set completion true</code></pre>
 <p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=5" alt="Tab completion offers blocks, classic, lean and legacy; the prompt switches from blocks to classic, then lean"></p>
-<p>All four styles side by side, in a git checkout. This one is a still picture, not a clip.</p>
+<p>All four styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
 <p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=1" alt="The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right"></p>
 <p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them.</p>
 <p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=10" alt="chief.git_legend explaining git prompt colors and symbols"></p>

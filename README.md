@@ -10,7 +10,7 @@ Chief is a Bash library for your functions, aliases, and tools. One command sets
 
 ![Chief in 30 seconds: start-up with the banner and shared secrets loaded; the secrets file is encrypted on disk, decrypted in the shell, edited and pushed to the shared repo; a plugin's commands under its own namespace; chief.git_commit pushing the plugins repo](docs/assets/chief-demo-hero.gif)
 
-**More demos:** install, banner, prompt styles, updates, plugins, help, secrets, the shared profile and settings, each a short clip on the [Chief home page](https://chief.randyo.dev/).
+**More demos:** install, banner, prompt styles, updates, plugins, help, secrets, the shared profile and settings, each a short animated demo on the [Chief home page](https://chief.randyo.dev/).
 
 ## One host
 
