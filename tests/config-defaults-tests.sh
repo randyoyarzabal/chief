@@ -480,5 +480,63 @@ pass_fail "chief.status reports the alias as on" "$( [[ "$out" == *"Alias: on: c
 out="$(alias_load '#CHIEF_CFG_ALIAS=' 'chief.status; declare -F cf.help || echo no-cf')"
 pass_fail "chief.status reports the alias as off, and no cf.* commands exist" \
     "$( [[ "$out" == *"Alias: off"* && "$out" == *no-cf* ]]; echo $?)" "$out"
+
+# chief.config migrate: an older setup (renamed settings, vault file names, old commands in
+# ~/.bash_profile, a symlinked plugin) is carried forward, the shared repo change is committed.
+MIG="$(mktemp -d "${TMPDIR:-/tmp}/chief-migrate-test.XXXXXX")"
+mkdir -p "$MIG/repo" "$MIG/pkgs/mig"
+printf '#!/usr/bin/env bash\nfunction mig.hi() { echo hi; }\n' > "$MIG/pkgs/mig/mig_chief-plugin.sh"
+printf 'CHIEF_CFG_AUTOCHECK_UPDATES=false\nCHIEF_CFG_BANNER_SHOW_TRACKING=false\nif chief.host_is nowhere; then\n  CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=true\nfi\n' > "$MIG/repo/.chief_shared-config.sh"
+echo 'secret' > "$MIG/repo/.chief_shared-vault"
+ln -s "$MIG/pkgs/mig" "$MIG/repo/mig"
+git -C "$MIG/repo" init -q && git -C "$MIG/repo" add -A \
+    && git -C "$MIG/repo" -c user.name=t -c user.email=t@t commit -q -m init
+printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_RSA_KEYS_PATH="/keys"\n' "$MIG/repo" > "$MIG/config.sh"
+printf 'source ~/.chief/chief.sh\nchief.secrets_file-load --quiet\nexport CHIEF_SECRETS_FILE=~/.chief_user-vault\necho chief.config-settings\n' > "$MIG/.bash_profile"
+echo 'mine' > "$MIG/.chief_user-vault"
+mig_run() { # <code> -> output, after a full chief.sh load with no terminal
+    # Source into this shell (a pipeline would load Chief only in a subshell). Start-up
+    # lines that mention migrate are kept; the rest of start-up is dropped.
+    NO_COLOR=1 HOME="$MIG" CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$MIG/config.sh" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t \
+        GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$BASH" --norc --noprofile -c '
+        start=$(mktemp)
+        source "$CHIEF_PATH/chief.sh" >"$start" 2>&1
+        grep "chief.config migrate" "$start" || true
+        rm -f "$start"
+        __chief_confirm() { return 1; }; eval "$1"' _ "$1" </dev/null 2>&1
+}
+out="$(mig_run 'chief.config migrate --dry-run')"
+pass_fail "migrate: start-up without a terminal prints one reminder" \
+    "$( [[ "$(grep -c 'Run chief.config migrate in a terminal' <<<"$out")" == 1 ]]; echo $?)" "$out"
+pass_fail "migrate --dry-run lists every kind of change and changes nothing" \
+    "$( [[ "$out" == *"CHIEF_CFG_RSA_KEYS_PATH → CHIEF_CFG_SSH_KEYS_PATH"* && "$out" == *"CHIEF_CFG_AUTOCHECK_UPDATES → CHIEF_CFG_CHECK_UPDATES"* \
+        && "$out" == *'CHIEF_CFG_BANNER_INDICATORS="alias plugins secrets"'* && "$out" == *".chief_user-vault → .chief_user-secrets"* \
+        && "$out" == *"→ chief.secrets load --quiet"* && "$out" == *"chief.plugin link"* && "$out" == *"Dry run"* \
+        && -f "$MIG/.chief_user-vault" && ! -f "$MIG/.config/chief/migrations" ]]; echo $?)" "$out"
+out="$(mig_run 'chief.config migrate --yes >/dev/null 2>&1; chief.config migrate')"
+shared="$(cat "$MIG/repo/.chief_shared-config.sh")"
+profile="$(cat "$MIG/.bash_profile")"
+pass_fail "migrate renames settings in the host config and the shared settings (indented too)" \
+    "$( grep -q '^CHIEF_CFG_SSH_KEYS_PATH="/keys"' "$MIG/config.sh" && [[ "$shared" == *"CHIEF_CFG_CHECK_UPDATES=false"* \
+        && "$shared" == *"  CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"* && "$shared" != *AUTOCHECK* ]]; echo $?)" "$shared"
+pass_fail "migrate turns BANNER_SHOW_TRACKING=false into BANNER_INDICATORS" \
+    "$( [[ "$shared" == *'CHIEF_CFG_BANNER_INDICATORS="alias plugins secrets"'* && "$shared" != *SHOW_TRACKING* ]]; echo $?)" "$shared"
+pass_fail "migrate renames the vault files (git mv in the shared repo)" \
+    "$( [[ -f "$MIG/.chief_user-secrets" && ! -e "$MIG/.chief_user-vault" && -f "$MIG/repo/.chief_shared-secrets" ]] \
+        && git -C "$MIG/repo" ls-files --error-unmatch .chief_shared-secrets >/dev/null 2>&1; echo $?)" "$(ls -a "$MIG" "$MIG/repo")"
+pass_fail "migrate rewrites old commands in ~/.bash_profile, word for word only, with a backup" \
+    "$( [[ "$profile" == *"chief.secrets load --quiet"* && "$profile" == *"~/.chief_user-secrets"* && "$profile" == *"chief.config-settings"* ]] \
+        && ls "$MIG/.config/chief/backups/" | grep -q '^bash_profile\.'; echo $?)" "$profile"
+pass_fail "migrate links a symlinked plugin and removes the symlink" \
+    "$( [[ ! -L "$MIG/repo/mig" ]] && grep -q '^CHIEF_CFG_PLUGINS_EXTRA_PATHS=' "$MIG/config.sh" \
+        && grep -q 'pkgs/mig"' "$MIG/config.sh"; echo $?)" "$(cat "$MIG/config.sh")"
+pass_fail "migrate commits the shared repo change (and doesn't push without a yes)" \
+    "$( [[ "$(git -C "$MIG/repo" log --oneline | wc -l | tr -d ' ')" == 2 && -z "$(git -C "$MIG/repo" status --porcelain)" ]]; echo $?)" \
+    "$(git -C "$MIG/repo" status --short)"
+pass_fail "migrate records the level and a second run has nothing to do" \
+    "$( [[ "$out" == *"Nothing to migrate"* && "$(cat "$MIG/.config/chief/migrations" 2>/dev/null)" == level=* ]]; echo $?)" "$out"
+out="$(mig_run 'echo loaded')"
+pass_fail "migrate: start-up is silent once migrated" "$( [[ "$out" != *"chief.config migrate"* ]]; echo $?)" "$out"
+rm -rf "$MIG"
 echo "Passed: $PASS  Failed: $FAIL"
 [[ $FAIL -eq 0 ]]

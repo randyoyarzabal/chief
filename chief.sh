@@ -128,6 +128,8 @@ fi
 if __chief_true "${CHIEF_CFG_CHECK_UPDATES:-false}"; then
   chief.update --startup
 fi
+# Renamed settings, files or commands from an older Chief (asks once; one file read when current).
+__chief_migrations_startup
 
 # Apply colored LS
 if __chief_true "${CHIEF_CFG_COLORED_LS}"; then

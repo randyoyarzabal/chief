@@ -4910,6 +4910,7 @@ You can also manually update by running git pull in the Chief directory.
       echo -e "${CHIEF_COLOR_BLUE}Reloading Chief to reflect branch change and updates...${CHIEF_NO_COLOR}"
       chief.reload
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
+      # Template first (new and renamed settings), then the migrate suite (files, commands, …).
       if $template_changed; then
         echo ""
         echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
@@ -4917,6 +4918,7 @@ You can also manually update by running git pull in the Chief directory.
           chief.config update
         fi
       fi
+      __chief_migrations_run --quiet
       return 0
     else
       echo -e "${CHIEF_COLOR_YELLOW}Branch switch cancelled. Continuing with update check on current branch.${CHIEF_NO_COLOR}"
@@ -5019,6 +5021,7 @@ You can also manually update by running git pull in the Chief directory.
 
       chief.reload
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
+      # Template first (new and renamed settings), then the migrate suite (files, commands, …).
       if $template_changed; then
         echo ""
         echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
@@ -5026,6 +5029,7 @@ You can also manually update by running git pull in the Chief directory.
           chief.config update
         fi
       fi
+      __chief_migrations_run --quiet
     else
       echo -e "${CHIEF_COLOR_YELLOW}Update skipped.${CHIEF_NO_COLOR}"
     fi
@@ -5164,7 +5168,7 @@ function __chief_config_list() {
 
 function chief.config() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code]
-       $FUNCNAME <set|update|list|shared|profile> [options]
+       $FUNCNAME <set|update|migrate|list|shared|profile> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 With no command, edit this host's config (\$CHIEF_CONFIG); Chief reloads after a
@@ -5176,6 +5180,7 @@ ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   (none)                 Edit this host's config
   set <name> <value>     Change one setting
   update                 Add new settings from the template
+  migrate                Carry renamed settings, files and commands forward after an update
   list                   Every setting, its value and the layer it comes from
   shared [--personal]    .chief_shared-config.sh: Chief settings for every host
   profile [--personal]   .chief_shared-profile.sh: start-up code for every host
@@ -5196,6 +5201,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   case "${1:-}" in
     set) shift; __chief_config_set_cmd "$@"; return ;;
     update) shift; __chief_config_update_cmd "$@"; return ;;
+    migrate) shift; __chief_config_migrate_cmd "$@"; return ;;
     list) shift; __chief_config_list "$@"; return ;;
     shared) shift; __chief_shared_config_command "$@"; return ;;
     profile) shift; __chief_shared_profile_edit "$@"; return ;;
@@ -5758,6 +5764,473 @@ function __chief_get_config_renames() {
   done
 }
 
+# Upgrade migrations: breaking changes Chief carries forward after an update (renamed settings,
+# renamed or moved files, renamed commands in start-up files). The list is append-only and runs
+# in order; its length is the migration level, saved in CHIEF_MIGRATIONS_STATE when a run
+# finishes, so a migration added later runs once on every host. Each id has
+# __chief_migrate_<id>_check (prints one line per change, returns 0 when there is something to
+# do) and __chief_migrate_<id>_apply.
+CHIEF_MIGRATIONS=(settings banner secrets tmpbak commands symlinks)
+CHIEF_MIGRATIONS_STATE="${HOME}/.config/chief/migrations"
+CHIEF_MIGRATIONS_BACKUPS="${HOME}/.config/chief/backups"
+
+# Old command names (v3.1 to v3.3.1) and what replaced them, longest first.
+CHIEF_MIGRATIONS_COMMANDS=(
+  "chief.secrets_password-status|chief.secrets status"
+  "chief.secrets_password-remove|chief.secrets forget"
+  "chief.secrets_password-save|chief.secrets save"
+  "chief.etc_shared-term_connect|chief.etc_shared-term-connect"
+  "chief.etc_shared-term_create|chief.etc_shared-term-create"
+  "chief.secrets_file-edit|chief.secrets edit"
+  "chief.secrets_file-load|chief.secrets load"
+  "chief.config-update|chief.config update"
+  "chief.vault_file-edit|chief.secrets edit"
+  "chief.vault_file-load|chief.secrets load"
+  "chief.shared profile|chief.config profile"
+  "chief.shared config|chief.config shared"
+  "chief.plugins-update|chief.plugin update"
+  "chief.plugins_update|chief.plugin update"
+  "chief.config --list|chief.config list"
+  "chief.plugins-repo|chief.plugin repo"
+  "chief.plugins-root|chief.plugin root"
+  "chief.ssh_load_keys|chief.ssh_load-keys"
+  "chief.config-set|chief.config set"
+  "chief.config_set|chief.config set"
+)
+
+# Settings files: this host's config, the shared settings and yours.
+function __chief_migrate_settings_files() {
+  local dir udir
+  [[ -f "${CHIEF_CONFIG:-}" ]] && printf '%s\n' "$CHIEF_CONFIG"
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$dir/.chief_shared-config.sh" ]] && printf '%s\n' "$dir/.chief_shared-config.sh"
+  udir="$(__chief_user_dir)" && [[ -f "$udir/config.sh" ]] && printf '%s\n' "$udir/config.sh"
+  return 0
+}
+
+# Start-up files that may call Chief commands by name.
+function __chief_migrate_startup_files() {
+  local dir udir f
+  for f in "$HOME/.bash_profile" "$HOME/.bashrc"; do
+    [[ -f "$f" ]] && printf '%s\n' "$f"
+  done
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$dir/.chief_shared-profile.sh" ]] && printf '%s\n' "$dir/.chief_shared-profile.sh"
+  udir="$(__chief_user_dir)" && [[ -f "$udir/profile.sh" ]] && printf '%s\n' "$udir/profile.sh"
+  return 0
+}
+
+# True when a path is in the shared repo, where git keeps the history (no backup copy) and the
+# change is committed at the end of the run.
+function __chief_migrate_in_repo() {
+  local dir
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && "$1" == "$dir"/* ]] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1
+}
+
+function __chief_migrate_backup() {
+  local name="${1##*/}"
+  mkdir -p "$CHIEF_MIGRATIONS_BACKUPS" || return 1
+  command cp -p "$1" "${CHIEF_MIGRATIONS_BACKUPS}/${name#.}.$(date +%Y%m%d-%H%M%S)" || return 1
+}
+
+# Replace a file's contents in place (a symlinked dotfile stays a symlink).
+# Usage: __chief_migrate_write <file> <content>
+function __chief_migrate_write() {
+  local file="$1"
+  if __chief_migrate_in_repo "$file"; then
+    __CHIEF_MIG_REPO_PATHS+=("$file")
+  else
+    __chief_migrate_backup "$file" || return 1
+  fi
+  printf '%s' "$2" >| "$file"
+}
+
+# Per-file migrations share one shape: <plan> <file> sets __CHIEF_MIG_NOTES (one per change)
+# and __CHIEF_MIG_OUT (the new contents).
+function __chief_migrate_files_check() {
+  local plan="$1" files="$2" f n found=1
+  while IFS= read -r f; do
+    "$plan" "$f"
+    for n in "${__CHIEF_MIG_NOTES[@]}"; do
+      printf '  %s: %s\n' "$(__chief_tilde "$f")" "$n"
+      found=0
+    done
+  done < <("$files")
+  return $found
+}
+
+function __chief_migrate_files_apply() {
+  local plan="$1" files="$2" f
+  while IFS= read -r f; do
+    "$plan" "$f"
+    (( ${#__CHIEF_MIG_NOTES[@]} )) || continue
+    __chief_migrate_write "$f" "$__CHIEF_MIG_OUT" || return 1
+    echo -e "  ${CHIEF_COLOR_GREEN}Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f")"
+  done < <("$files")
+}
+
+# Renamed settings. Only lines that set a value (indented ones inside an if too); a file that
+# already sets the new name gets the old line commented out.
+function __chief_migrate_settings_plan() {
+  local file="$1" line out="" content pair old new nl=$'\n'
+  local -a pairs
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  mapfile -t pairs < <(__chief_get_config_renames)
+  content="$(<"$file")"
+  local indent value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    for pair in "${pairs[@]}"; do
+      old="${pair%%:*}"; new="${pair#*:}"
+      [[ "$line" =~ ^([[:space:]]*)${old}=(.*)$ ]] || continue
+      # Save the match before the next =~, which overwrites BASH_REMATCH.
+      indent="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+      if [[ "$content" =~ (^|${nl})[[:space:]]*${new}= ]]; then
+        line="${indent}#${old}=${value}"
+        __CHIEF_MIG_NOTES+=("${old} commented out (${new} is set in this file)")
+      else
+        line="${indent}${new}=${value}"
+        __CHIEF_MIG_NOTES+=("${old} → ${new}")
+      fi
+      break
+    done
+    out+="${line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_settings_check() { __chief_migrate_files_check __chief_migrate_settings_plan __chief_migrate_settings_files; }
+function __chief_migrate_settings_apply() { __chief_migrate_files_apply __chief_migrate_settings_plan __chief_migrate_settings_files; }
+
+# CHIEF_CFG_BANNER_SHOW_<X>=false lines (dropped by chief.config update) become
+# CHIEF_CFG_BANNER_INDICATORS without <x>. Only unindented lines: removing a line inside an if
+# could leave an empty branch.
+function __chief_migrate_banner_plan() {
+  local file="$1" line out="" list="alias plugins tracking secrets" hidden=" " has_ind=false
+  local show=false written=false nl=$'\n' x
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^CHIEF_CFG_BANNER_SHOW_([A-Z]+)=[\"\']?([a-z]*)[\"\']?[[:space:]]*(#.*)?$ ]]; then
+      show=true
+      [[ "${BASH_REMATCH[2]}" == false ]] && hidden+="$(__chief_lower "${BASH_REMATCH[1]}") "
+    elif [[ "$line" =~ ^CHIEF_CFG_BANNER_INDICATORS= ]]; then
+      [[ "$line" =~ ^CHIEF_CFG_BANNER_INDICATORS=[\"\']?([a-z ]*)[\"\']?[[:space:]]*(#.*)?$ ]] || return 0
+      has_ind=true
+      list="${BASH_REMATCH[1]}"
+    fi
+  done <"$file"
+  $show || return 0
+  local -a words
+  read -r -a words <<<"$list"
+  list=""
+  for x in "${words[@]}"; do
+    [[ "$hidden" == *" $x "* ]] || list+="${list:+ }$x"
+  done
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^CHIEF_CFG_BANNER_SHOW_ ]]; then
+      if ! $has_ind && ! $written; then
+        out+="CHIEF_CFG_BANNER_INDICATORS=\"${list}\"${nl}"
+        written=true
+      fi
+      continue
+    elif $has_ind && [[ "$line" =~ ^CHIEF_CFG_BANNER_INDICATORS= ]]; then
+      line="CHIEF_CFG_BANNER_INDICATORS=\"${list}\""
+    fi
+    out+="${line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_NOTES+=("CHIEF_CFG_BANNER_SHOW_* → CHIEF_CFG_BANNER_INDICATORS=\"${list}\"")
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_banner_check() { __chief_migrate_files_check __chief_migrate_banner_plan __chief_migrate_settings_files; }
+function __chief_migrate_banner_apply() { __chief_migrate_files_apply __chief_migrate_banner_plan __chief_migrate_settings_files; }
+
+# Secrets files under their pre-v3.3 names, when the new name isn't taken. old|new per line.
+function __chief_migrate_secrets_pairs() {
+  local dir
+  [[ -f "$HOME/.chief_user-vault" && ! -e "$HOME/.chief_user-secrets" ]] \
+    && printf '%s|%s\n' "$HOME/.chief_user-vault" "$HOME/.chief_user-secrets"
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$dir/.chief_shared-vault" && ! -e "$dir/.chief_shared-secrets" ]] \
+    && printf '%s|%s\n' "$dir/.chief_shared-vault" "$dir/.chief_shared-secrets"
+  return 0
+}
+function __chief_migrate_secrets_check() {
+  local p found=1
+  while IFS= read -r p; do
+    printf '  %s → %s\n' "$(__chief_tilde "${p%%|*}")" "${p##*/}"
+    found=0
+  done < <(__chief_migrate_secrets_pairs)
+  return $found
+}
+function __chief_migrate_secrets_apply() {
+  local p old new dir
+  dir="$(__chief_shared_dir)"
+  while IFS= read -r p; do
+    old="${p%%|*}"; new="${p#*|}"
+    if __chief_migrate_in_repo "$old" && git -C "$dir" ls-files --error-unmatch -- "$old" >/dev/null 2>&1; then
+      git -C "$dir" mv -- "$old" "$new" || return 1
+      __CHIEF_MIG_REPO_PATHS+=("$old" "$new")
+    else
+      command mv -- "$old" "$new" || return 1
+    fi
+    echo -e "  ${CHIEF_COLOR_GREEN}Renamed${CHIEF_NO_COLOR} $(__chief_tilde "$old") → ${new##*/}"
+  done < <(__chief_migrate_secrets_pairs)
+}
+
+# Copies of Chief files that CHIEF_CFG_ALIAS left in /tmp before v3.3.1.
+function __chief_migrate_tmpbak_files() {
+  local f
+  local -a mine=()
+  for f in /tmp/._*.bak; do
+    [[ -f "$f" && -O "$f" ]] && mine+=("$f")
+  done
+  (( ${#mine[@]} )) || return 0
+  grep -l -s -m1 'CHIEF_' -- "${mine[@]}"
+  return 0
+}
+function __chief_migrate_tmpbak_check() {
+  local n
+  n="$(__chief_migrate_tmpbak_files | grep -c .)"
+  (( n > 0 )) || return 1
+  printf '  /tmp: %s leftover copies of Chief files (._*.bak) to delete\n' "$n"
+}
+function __chief_migrate_tmpbak_apply() {
+  local f n=0
+  while IFS= read -r f; do
+    rm -f -- "$f" && (( n++ ))
+  done < <(__chief_migrate_tmpbak_files)
+  echo -e "  ${CHIEF_COLOR_GREEN}Deleted${CHIEF_NO_COLOR} ${n} files from /tmp"
+}
+
+# Old command names (and the old secrets file names) in start-up files. Each note shows the
+# line and its replacement.
+function __chief_migrate_commands_plan() {
+  local file="$1" line new_line out="" n=0 pair old new pat nl=$'\n'
+  local -a pairs=()
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  for pair in "${CHIEF_MIGRATIONS_COMMANDS[@]}"; do
+    new="${pair#*|}"
+    declare -F "${new%% *}" >/dev/null && pairs+=("$pair")
+  done
+  [[ -e "$HOME/.chief_user-vault" && -e "$HOME/.chief_user-secrets" ]] || pairs+=(".chief_user-vault|.chief_user-secrets")
+  [[ -e "$(__chief_shared_dir)/.chief_shared-vault" && -e "$(__chief_shared_dir)/.chief_shared-secrets" ]] \
+    || pairs+=(".chief_shared-vault|.chief_shared-secrets")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    (( n++ ))
+    new_line="$line"
+    for pair in "${pairs[@]}"; do
+      old="${pair%%|*}"; new="${pair#*|}"
+      [[ "$new_line" == *"$old"* ]] || continue
+      pat="${old//./\\.}"
+      while [[ "$new_line" =~ (^|[^A-Za-z0-9_.])(${pat})([^A-Za-z0-9_-]|$) ]]; do
+        new_line="${new_line/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}${new}${BASH_REMATCH[3]}"}"
+      done
+    done
+    if [[ "$new_line" != "$line" ]]; then
+      __CHIEF_MIG_NOTES+=("line ${n}${nl}      ${line#"${line%%[![:space:]]*}"}${nl}    → ${new_line#"${new_line%%[![:space:]]*}"}")
+    fi
+    out+="${new_line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_commands_check() { __chief_migrate_files_check __chief_migrate_commands_plan __chief_migrate_startup_files; }
+function __chief_migrate_commands_apply() { __chief_migrate_files_apply __chief_migrate_commands_plan __chief_migrate_startup_files; }
+
+# Symlinked plugins in the plugins directory (not loaded since v3.3.1) whose target is on this
+# host: the target goes on CHIEF_CFG_PLUGINS_EXTRA_PATHS and the symlink is removed. A symlink
+# whose target is missing is left alone. Prints link|target per line.
+function __chief_migrate_symlinks_pairs() {
+  local row name state origin where note file clash link
+  while IFS=$'\037' read -r name state origin where note file clash; do
+    [[ "$state" == symlink && -n "$note" && -n "$file" ]] || continue
+    [[ "$note" == *[[:space:]:]* ]] && continue
+    link="$file"
+    [[ -L "$link" ]] || link="${file%/*}"
+    [[ -L "$link" ]] && printf '%s|%s\n' "$link" "$note"
+  done < <(__chief_user_plugin_inventory 2>/dev/null)
+  return 0
+}
+function __chief_migrate_symlinks_check() {
+  local p found=1
+  while IFS= read -r p; do
+    printf '  %s: symlink → chief.plugin link %s\n' "$(__chief_tilde "${p%%|*}")" "$(__chief_tilde "${p#*|}")"
+    found=0
+  done < <(__chief_migrate_symlinks_pairs)
+  return $found
+}
+function __chief_migrate_symlinks_apply() {
+  local p link target entry current="" dir
+  local -a pairs
+  mapfile -t pairs < <(__chief_migrate_symlinks_pairs)
+  (( ${#pairs[@]} )) || return 0
+  if [[ ! -f "${CHIEF_CONFIG:-}" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No host config to add CHIEF_CFG_PLUGINS_EXTRA_PATHS to." >&2
+    return 1
+  fi
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] && current+="${current:+ }$(__chief_plugin_entry_abs "$entry")"
+  done < <(__chief_plugin_extra_paths)
+  for p in "${pairs[@]}"; do
+    target="${p#*|}"
+    [[ " ${current} " == *" ${target} "* ]] || current+="${current:+ }${target}"
+  done
+  __chief_migrate_backup "$CHIEF_CONFIG" || return 1
+  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_EXTRA_PATHS "$current" || return 1
+  CHIEF_CFG_PLUGINS_EXTRA_PATHS="$current"
+  dir="$(__chief_shared_dir)"
+  for p in "${pairs[@]}"; do
+    link="${p%%|*}"
+    if __chief_migrate_in_repo "$link" && git -C "$dir" ls-files --error-unmatch -- "$link" >/dev/null 2>&1; then
+      git -C "$dir" rm -q -- "$link" || return 1
+      __CHIEF_MIG_REPO_PATHS+=("$link")
+    else
+      command rm -f -- "$link" || return 1
+    fi
+    echo -e "  ${CHIEF_COLOR_GREEN}Linked${CHIEF_NO_COLOR} $(__chief_tilde "${p#*|}") and removed the symlink $(__chief_tilde "$link")"
+  done
+}
+
+function __chief_migrations_mark() {
+  mkdir -p "${CHIEF_MIGRATIONS_STATE%/*}" 2>/dev/null \
+    && printf 'level=%s\n' "${#CHIEF_MIGRATIONS[@]}" >| "$CHIEF_MIGRATIONS_STATE" 2>/dev/null
+  return 0
+}
+
+# Commit what the run changed in the shared repo, then ask before pushing.
+function __chief_migrations_commit() {
+  (( ${#__CHIEF_MIG_REPO_PATHS[@]} )) || return 0
+  local dir top
+  dir="$(__chief_shared_dir)"
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  git -C "$top" add -A -- "${__CHIEF_MIG_REPO_PATHS[@]}" 2>/dev/null
+  if ! git -C "$top" commit -q -m "Migrate Chief settings and files for Chief ${CHIEF_VERSION}" -- "${__CHIEF_MIG_REPO_PATHS[@]}"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Commit failed in $(__chief_tilde "$top") (see git's message above). The changes are there, not committed." >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Committed${CHIEF_NO_COLOR} the shared repo changes in $(__chief_tilde "$top")."
+  if __chief_confirm "Push the shared repo now so your other hosts get it?"; then
+    if git -C "$top" push -q; then
+      echo -e "${CHIEF_COLOR_GREEN}Pushed.${CHIEF_NO_COLOR} Other hosts get it with chief.plugin update."
+    else
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Push failed (see git's message above). To retry: git -C $(__chief_tilde "$top") push" >&2
+      return 1
+    fi
+  else
+    echo -e "${CHIEF_COLOR_BLUE}Not pushed.${CHIEF_NO_COLOR} To share it: ${CHIEF_COLOR_CYAN}git -C $(__chief_tilde "$top") push${CHIEF_NO_COLOR}"
+  fi
+}
+
+# Usage: __chief_migrations_run [--dry-run] [--yes] [--quiet] [--startup]
+# --quiet says nothing when there is nothing to do. --startup is --quiet, and a shell without a
+# terminal only prints a reminder.
+function __chief_migrations_run() {
+  local dry=false yes=false quiet=false startup=false id out list="" rc=0
+  local -a pending=()
+  while (( $# )); do
+    case $1 in
+      --dry-run) dry=true ;;
+      --yes) yes=true ;;
+      --quiet) quiet=true ;;
+      --startup) startup=true; quiet=true ;;
+    esac
+    shift
+  done
+  for id in "${CHIEF_MIGRATIONS[@]}"; do
+    if out="$(__chief_migrate_${id}_check 2>/dev/null)"; then
+      pending+=("$id")
+      list+="${out}"$'\n'
+    fi
+  done
+  if (( ${#pending[@]} == 0 )); then
+    $dry || __chief_migrations_mark
+    $quiet || echo -e "${CHIEF_COLOR_GREEN}Nothing to migrate.${CHIEF_NO_COLOR} Your settings and files already use this version's names."
+    return 0
+  fi
+  if $startup && ! $yes && { [[ $- != *i* ]] || ! { : </dev/tty; } 2>/dev/null; }; then
+    echo -e "${CHIEF_COLOR_YELLOW}Chief:${CHIEF_NO_COLOR} settings or files from an older version need updating. Run chief.config migrate in a terminal." >&2
+    return 0
+  fi
+  echo -e "${CHIEF_COLOR_YELLOW}Chief renamed some settings, files or commands that your setup still uses.${CHIEF_NO_COLOR} Migrating changes:"
+  printf '%s' "$list"
+  if $dry; then
+    echo -e "${CHIEF_COLOR_BLUE}Dry run: nothing changed.${CHIEF_NO_COLOR}"
+    return 0
+  fi
+  echo -e "Files outside the shared repo are copied to $(__chief_tilde "$CHIEF_MIGRATIONS_BACKUPS") first."
+  if ! $yes && ! __chief_confirm "Apply these changes now?"; then
+    echo -e "${CHIEF_COLOR_BLUE}Nothing changed.${CHIEF_NO_COLOR} Run ${CHIEF_COLOR_GREEN}chief.config migrate${CHIEF_NO_COLOR} when you're ready."
+    return 0
+  fi
+  __CHIEF_MIG_REPO_PATHS=()
+  for id in "${pending[@]}"; do
+    if ! __chief_migrate_${id}_apply; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} The ${id} migration stopped part way (see above). Run chief.config migrate again after fixing it." >&2
+      rc=1
+    fi
+  done
+  __chief_migrations_commit || rc=1
+  unset __CHIEF_MIG_REPO_PATHS __CHIEF_MIG_NOTES __CHIEF_MIG_OUT
+  (( rc == 0 )) && __chief_migrations_mark
+  chief.reload
+  return $rc
+}
+
+# Start-up: one read of the level file; the checks run only when Chief has migrations this host
+# hasn't run (a git pull or reinstall instead of chief.update, or a first start).
+function __chief_migrations_startup() {
+  (( BASH_VERSINFO[0] >= 4 )) || return 0
+  local level=""
+  [[ -r "$CHIEF_MIGRATIONS_STATE" ]] && read -r level <"$CHIEF_MIGRATIONS_STATE"
+  level="${level#level=}"
+  [[ "$level" =~ ^[0-9]+$ ]] && (( level >= ${#CHIEF_MIGRATIONS[@]} )) && return 0
+  __chief_migrations_run --startup
+}
+
+function __chief_config_migrate_cmd() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config migrate [--dry-run] [--yes]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Carry your setup forward after an update that renamed settings, files or commands. Chief checks this host's config, the shared settings and yours, the secrets files, the plugins directory and your start-up files (~/.bash_profile, ~/.bashrc, and the shared and personal profiles), lists every change (each start-up line with its replacement), and asks once.
+Files outside the shared repo are copied to ~/.config/chief/backups first. Changes in the shared repo are committed there, and Chief asks before pushing.
+Chief runs this after chief.update, and at the first start-up after Chief was updated another way (git pull, a reinstall). A shell without a terminal only prints a reminder.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --dry-run   List the changes and stop
+  --yes       Don't ask before changing files (a push still asks)
+  -?, --help  Show this help
+
+${CHIEF_COLOR_GREEN}Migrations:${CHIEF_NO_COLOR}
+  settings    Renamed settings, for example CHIEF_CFG_AUTOCHECK_UPDATES → CHIEF_CFG_CHECK_UPDATES
+  banner      CHIEF_CFG_BANNER_SHOW_* lines → CHIEF_CFG_BANNER_INDICATORS
+  secrets     ~/.chief_user-vault and .chief_shared-vault → the -secrets names
+  tmpbak      Leftover copies of Chief files in /tmp (._*.bak) from before v3.3.1
+  commands    Renamed commands in start-up files, for example chief.secrets_file-load → chief.secrets load
+  symlinks    Symlinked plugins in the plugins directory → CHIEF_CFG_PLUGINS_EXTRA_PATHS
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.config migrate --dry-run
+  chief.config migrate"
+  local -a args=()
+  while (( $# )); do
+    case $1 in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      --dry-run|--yes) args+=("$1") ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1 (see chief.config migrate -?)" >&2; return 1 ;;
+    esac
+    shift
+  done
+  if (( BASH_VERSINFO[0] < 4 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config migrate needs Bash 4 or newer." >&2
+    return 1
+  fi
+  __chief_migrations_run "${args[@]}"
+}
+
 function __chief_parse_config_template() {
   # Usage: __chief_parse_config_template <template_file>
   # 
@@ -6289,6 +6762,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     echo -e "\n${CHIEF_COLOR_GREEN}✓ Your configuration is already up-to-date!${CHIEF_NO_COLOR}"
     # Your config first, then the shared repo's settings files.
     __chief_shared_settings_update_all false
+    # Renamed files or commands from an older Chief may still need migrating.
+    __chief_migrations_run --quiet
     return 0
   fi
 
@@ -6520,6 +6995,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   # Last, the shared repo's settings files (after your config, so the commit offer comes last).
   __chief_shared_settings_update_all false
+  # Breaking renames this rewrite doesn't cover (vault→secrets files, old commands in
+  # ~/.bash_profile, symlink plugins → EXTRA_PATHS). Quiet when there is nothing to do.
+  __chief_migrations_run --quiet
 }
 
 function __chief_plugin_root() {
@@ -8625,6 +9103,7 @@ function __chief_complete() {
     case "${args[0]:-}" in
       set) optsrc=__chief_config_set_cmd ;;
       update) optsrc=__chief_config_update_cmd ;;
+      migrate) optsrc=__chief_config_migrate_cmd ;;
       shared) optsrc=__chief_shared_config_command ;;
       profile) optsrc=__chief_shared_profile_edit ;;
       list) optsrc="" ;;
@@ -8648,7 +9127,7 @@ function __chief_complete() {
     case "$base" in
       chief.config)
         if (( ${#args[@]} == 0 )); then
-          words="set update list shared profile"
+          words="set update migrate list shared profile"
         elif [[ "${args[0]}" == set ]]; then
           case ${#args[@]} in
           1)
