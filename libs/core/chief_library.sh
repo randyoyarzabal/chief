@@ -9085,8 +9085,6 @@ function __chief_whereis_partial() {
   done
   local total=$(( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} ))
   (( total > max )) && echo -e "  ${CHIEF_COLOR_YELLOW}... and $(( total - max )) more; try a longer part of the name.${CHIEF_NO_COLOR}"
-  local first="${funcs[0]:-${aliases[0]:-${vars[0]}}}"
-  echo -e "${CHIEF_COLOR_CYAN}For details on one, use its full name, for example: ${CHIEF_COLOR_GREEN}chief.whereis ${first}${CHIEF_NO_COLOR}"
   return 0
 }
 
