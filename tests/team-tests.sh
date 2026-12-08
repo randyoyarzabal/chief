@@ -182,7 +182,7 @@ check "config-set --shared: sets it in the shared settings, applies it, and says
   "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" && [[ "$out" == *"rc=0 style=lean"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
 $(cat "$SCF")"
 check "config-set --shared: the line takes the setting's place, under its Options comment" \
-  "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" | grep -qx '# Options: legacy | rainbow | classic | lean' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
+  "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" | grep -qx '# Options: legacy | blocks | classic | lean' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
 out="$(start "$HOMEA" -c 'chief.config --list; echo ===; chief.config-set --list')"
 check "chief.config --list and config-set --list: the value in effect, from the shared layer" \
   "$( [[ "$(echo "$out" | grep -cE 'PROMPT_STYLE.*shared.*"lean"')" == 2 && "$out" == *"layers: host shared"* ]]; echo $?)" "$out"
@@ -205,7 +205,7 @@ check "config-set --shared: refuses a setting that comes from each host's own co
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 out="$(start "$HOMEA" -c 'chief.shared config' EDITOR=true)"
 check "chief.shared config: every setting in order, unset ones commented with options above, local-only left out" \
-  "$( grep -B1 -x '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" | grep -qx '# Options: legacy | rainbow | classic | lean' && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF" && ! grep -q '^# ---- Settings you can use' "$SCF"; echo $?)" "$(cat "$SCF")"
+  "$( grep -B1 -x '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" | grep -qx '# Options: legacy | blocks | classic | lean' && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF" && ! grep -q '^# ---- Settings you can use' "$SCF"; echo $?)" "$(cat "$SCF")"
 check "chief.shared config: with no edits, says the file was updated and offers to share it" \
   "$( [[ "$out" == *"Chief updated"*"template's order"* ]]; echo $?)" "$out"
 printf '#!/bin/sh\nsleep 1\nsed -i.bak "s/^#CHIEF_CFG_COLORED_LS=false$/CHIEF_CFG_COLORED_LS=true/" "$1"; rm -f "$1.bak"\n' > "$WORK/uncomment-editor.sh"; chmod +x "$WORK/uncomment-editor.sh"

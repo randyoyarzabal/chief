@@ -166,8 +166,6 @@ pre {
 #chief-demo-secrets:checked ~ .chief-tabs label[for="chief-demo-secrets"],
 #chief-demo-profile:checked ~ .chief-tabs label[for="chief-demo-profile"],
 #chief-demo-install:checked ~ .chief-tabs label[for="chief-demo-install"],
-#chief-demo-multiline:checked ~ .chief-tabs label[for="chief-demo-multiline"],
-#chief-demo-styles:checked ~ .chief-tabs label[for="chief-demo-styles"],
 #chief-demo-list:checked ~ .chief-tabs label[for="chief-demo-list"],
 #chief-demo-update:checked ~ .chief-tabs label[for="chief-demo-update"],
 #chief-demo-repo:checked ~ .chief-tabs label[for="chief-demo-repo"] {
@@ -189,8 +187,6 @@ pre {
 #chief-demo-secrets:focus-visible ~ .chief-tabs label[for="chief-demo-secrets"],
 #chief-demo-profile:focus-visible ~ .chief-tabs label[for="chief-demo-profile"],
 #chief-demo-install:focus-visible ~ .chief-tabs label[for="chief-demo-install"],
-#chief-demo-multiline:focus-visible ~ .chief-tabs label[for="chief-demo-multiline"],
-#chief-demo-styles:focus-visible ~ .chief-tabs label[for="chief-demo-styles"],
 #chief-demo-list:focus-visible ~ .chief-tabs label[for="chief-demo-list"],
 #chief-demo-update:focus-visible ~ .chief-tabs label[for="chief-demo-update"],
 #chief-demo-repo:focus-visible ~ .chief-tabs label[for="chief-demo-repo"] {
@@ -225,8 +221,6 @@ pre {
 #chief-demo-secrets:checked ~ .chief-panel-secrets,
 #chief-demo-profile:checked ~ .chief-panel-profile,
 #chief-demo-install:checked ~ .chief-panel-install,
-#chief-demo-multiline:checked ~ .chief-panel-multiline,
-#chief-demo-styles:checked ~ .chief-panel-styles,
 #chief-demo-list:checked ~ .chief-panel-list,
 #chief-demo-update:checked ~ .chief-panel-update,
 #chief-demo-repo:checked ~ .chief-panel-repo {

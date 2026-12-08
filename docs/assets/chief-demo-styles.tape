@@ -1,5 +1,5 @@
 # Prompt styles with Tab completion: chief.config-set completes the setting name and its
-# values, and the prompt changes right away. Starts in rainbow, then classic, then lean.
+# values, and the prompt changes right away. Starts in blocks, then classic, then lean.
 # Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here).
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-styles.tape

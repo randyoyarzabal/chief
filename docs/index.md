@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
@@ -34,9 +34,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <div class="chief-switch chief-demos">
 <input checked id="chief-demo-install" name="chief-demo" type="radio">
 <input id="chief-demo-banner" name="chief-demo" type="radio">
-<input id="chief-demo-multiline" name="chief-demo" type="radio">
 <input id="chief-demo-prompt" name="chief-demo" type="radio">
-<input id="chief-demo-styles" name="chief-demo" type="radio">
 <input id="chief-demo-update" name="chief-demo" type="radio">
 <input id="chief-demo-plugins" name="chief-demo" type="radio">
 <input id="chief-demo-help" name="chief-demo" type="radio">
@@ -48,9 +46,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <div class="chief-tabs" role="tablist" aria-label="Demo features">
 <label for="chief-demo-install">Install</label>
 <label for="chief-demo-banner">Banner</label>
-<label for="chief-demo-multiline">Prompt</label>
-<label for="chief-demo-prompt">Git prompt</label>
-<label for="chief-demo-styles">Prompt styles</label>
+<label for="chief-demo-prompt">Prompt</label>
 <label for="chief-demo-update">Updates</label>
 <label for="chief-demo-plugins">Plugins</label>
 <label for="chief-demo-help">Help</label>
@@ -74,7 +70,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <h2>Banner</h2>
 <p><code>chief.banner</code> prints the Chief logo, the version, and a short status line.</p>
 <pre><code>chief.banner</code></pre>
-<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=7" alt="Chief banner in the full style, then the compact style"></p>
+<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=8" alt="Chief banner in the full style, then the compact style"></p>
 <div class="chief-note">
 <p class="chief-note-label">Shorter logo, hide the banner when a terminal starts, and choose the status items.</p>
 <pre><code>chief.config-set banner_style compact
@@ -82,43 +78,30 @@ chief.config-set banner false
 chief.config-set banner_indicators "alias plugins tracking secrets"</code></pre>
 </div>
 </div>
-<div class="chief-panel chief-panel-multiline">
-<h2>Prompt</h2>
-<p>Turn Chief's prompt on, then put the prompt character on its own line.</p>
-<pre><code>chief.config-set prompt true
-chief.config-set multiline_prompt true</code></pre>
-<p><img src="{{ '/assets/chief-demo-multiline.gif' | relative_url }}?v=7" alt="Single-line Chief prompt, then the two-line prompt after multiline is enabled"></p>
-<div class="chief-note">
-<p class="chief-note-label">Show only the directory name, or turn the prompt colors off.</p>
-<pre><code>chief.config-set short_path true
-chief.config-set colored_prompt false</code></pre>
-</div>
-</div>
 <div class="chief-panel chief-panel-prompt">
-<h2>Git prompt</h2>
-<p>Put the git branch and a short status in the prompt. <code>chief.git_legend</code> explains the marks.</p>
-<pre><code>chief.config-set git_prompt true
-chief.git_legend</code></pre>
-<p><img src="{{ '/assets/chief-demo-prompt.gif' | relative_url }}?v=5" alt="Colored prompt in the home directory, then in the Chief checkout with the git branch"></p>
-<p>Outside a git checkout the prompt has no branch. In a checkout it shows the branch, and whether files are staged, changed, stashed, or untracked.</p>
-<p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=5" alt="chief.git_legend explaining git prompt colors and symbols"></p>
-<div class="chief-note">
-<p class="chief-note-label">Keep the git marks and drop the colors.</p>
-<pre><code>chief.config-set colored_prompt false</code></pre>
-</div>
-</div>
-<div class="chief-panel chief-panel-styles">
-<h2>Prompt styles</h2>
-<p>Four styles: legacy (the default), rainbow, classic and lean (Bash 4.4+; rainbow and classic need a Nerd Font, which Chief offers to install). The right side shows the last command's status, how long it took, and the clock. With Tab completion on, <code>chief.config-set</code> completes the setting and its values.</p>
-<pre><code>chief.config-set completion true
-chief.config-set prompt_style rainbow
-chief.config-set prompt_right true</code></pre>
-<p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=1" alt="Tab completion offers classic, lean, legacy and rainbow; the prompt switches from rainbow to classic, then lean"></p>
+<h2>Prompt</h2>
+<p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in four styles: legacy (the default), blocks, classic and lean. The new styles need Bash 4.4+, and blocks and classic need a Nerd Font, which Chief offers to install.</p>
+<p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=1" alt="The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right"></p>
+<p>Pick a style, put the command on its own line, and add the right side: the last command's status, how long it took and the clock. With Tab completion on, <code>chief.config-set</code> completes the setting and its values.</p>
+<pre><code>chief.config-set prompt_style blocks
+chief.config-set multiline_prompt true
+chief.config-set prompt_right true
+chief.config-set completion true</code></pre>
+<p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=3" alt="Tab completion offers blocks, classic, lean and legacy; the prompt switches from blocks to classic, then lean"></p>
+<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them.</p>
+<p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=7" alt="chief.git_legend explaining git prompt colors and symbols"></p>
 <div class="chief-note">
 <p class="chief-note-label">A 12-hour clock (3:07p), and the host and user only over SSH or as root.</p>
 <pre><code>chief.config-set prompt_clock 12
 chief.config-set prompt_host auto
 chief.config-set prompt_user auto</code></pre>
+</div>
+<div class="chief-note">
+<p class="chief-note-label">Only the folder's name, no git status, no colors, or Chief's prompt off.</p>
+<pre><code>chief.config-set short_path true
+chief.config-set git_prompt false
+chief.config-set colored_prompt false
+chief.config-set prompt false</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-update">
@@ -126,7 +109,7 @@ chief.config-set prompt_user auto</code></pre>
 <p><code>chief.update</code> checks the Chief checkout and pulls when its branch is behind. <code>chief.plugin update</code> does the same for a shared plugins repo.</p>
 <pre><code>chief.update
 chief.plugin update</code></pre>
-<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=6" alt="chief.update and chief.plugin update"></p>
+<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=7" alt="chief.update and chief.plugin update"></p>
 <div class="chief-note">
 <p class="chief-note-label">A new terminal looks for updates and asks before pulling.</p>
 <pre><code>chief.config-set check_updates true
@@ -137,7 +120,7 @@ chief.config-set plugins_check_updates true</code></pre>
 <h2>Plugins</h2>
 <p><code>chief.plugin status</code> lists what is on and what is off. It does not enable or disable anything.</p>
 <pre><code>chief.plugin status</code></pre>
-<p><img src="{{ '/assets/chief-demo-plugins.gif' | relative_url }}?v=5" alt="chief.plugin status listing enabled and disabled plugins"></p>
+<p><img src="{{ '/assets/chief-demo-plugins.gif' | relative_url }}?v=6" alt="chief.plugin status listing enabled and disabled plugins"></p>
 <div class="chief-note">
 <p class="chief-note-label">Turn the AWS plugin on, or off again. Contrib plugins use contrib.&lt;name&gt;.</p>
 <pre><code>chief.plugin enable core.aws
@@ -148,20 +131,20 @@ chief.plugin disable core.aws</code></pre>
 <h2>Command help</h2>
 <p>Every command prints its own help. <code>-?</code> and <code>--help</code> show the usage, what the command does, and an example.</p>
 <pre><code>chief.plugin repo --help</code></pre>
-<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=7" alt="Color-coded help for chief.plugin repo, wrapped to the terminal width"></p>
+<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=8" alt="Color-coded help for chief.plugin repo, wrapped to the terminal width"></p>
 </div>
 <div class="chief-panel chief-panel-commands">
 <h2>Commands</h2>
 <p><code>chief.help commands</code> lists the built-in commands, each with a one-line description.</p>
 <pre><code>chief.help commands</code></pre>
-<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=5" alt="chief.help commands listing built-in Chief commands"></p>
+<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=6" alt="chief.help commands listing built-in Chief commands"></p>
 </div>
 <div class="chief-panel chief-panel-secrets">
 <h2>Secrets</h2>
 <p><code>chief.secrets_file-edit</code> and <code>chief.secrets_file-load</code> with no arguments use the only secrets file and do not ask. When that file is <code>.chief_shared-secrets</code> in the plugins repo, the same secrets are on every host that uses the repo.</p>
 <pre><code>chief.secrets_file-edit
 chief.secrets_file-load</code></pre>
-<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=10" alt="Password status for .chief_shared-secrets, then loading that shared file"></p>
+<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=11" alt="Password status for .chief_shared-secrets, then loading that shared file"></p>
 <div class="chief-note">
 <p class="chief-note-label">Edit a different secrets file, or load secrets when a terminal starts.</p>
 <pre><code>chief.secrets_file-edit --personal
@@ -174,7 +157,7 @@ chief.config-set secrets_load true</code></pre>
 <p><code>chief.shared profile</code> edits <code>.chief_shared-profile.sh</code>, the start-up code: exports, <code>PATH</code>, aliases, and functions. <code>chief.shared config</code> edits <code>.chief_shared-config.sh</code>, the settings. A save offers to commit and push.</p>
 <pre><code>chief.shared profile
 chief.shared config</code></pre>
-<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=11" alt="chief.shared profile and chief.shared config showing the shared files"></p>
+<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=12" alt="chief.shared profile and chief.shared config showing the shared files"></p>
 <p class="chief-note-label">Runs only on my-laptop, or on a host whose name matches build-*. A name with no @ is a host. * is a wildcard.</p>
 <pre><code>if chief.host_is my-laptop 'build-*'; then
   alias k=kubectl
@@ -206,13 +189,13 @@ chief.shared config --personal</code></pre>
 <h2>Settings</h2>
 <p>Every setting with the value in effect, the layer it came from (host, shared, personal or default), and what a later layer overrides.</p>
 <pre><code>chief.config --list</code></pre>
-<p><img src="{{ '/assets/chief-demo-list.gif' | relative_url }}?v=1" alt="chief.config --list showing prompt settings from the host and shared layers, with the host values the shared ones override"></p>
+<p><img src="{{ '/assets/chief-demo-list.gif' | relative_url }}?v=2" alt="chief.config --list showing prompt settings from the host and shared layers, with the host values the shared ones override"></p>
 </div>
 <div class="chief-panel chief-panel-repo">
 <h2>Plugin repo</h2>
 <p><code>chief.plugin repo</code> points this host at a plugins repository. A dedicated repo keeps the shared files at the root.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git</code></pre>
-<p><img src="{{ '/assets/chief-demo-repo.gif' | relative_url }}?v=5" alt="chief.plugin repo adopting a local repository with shared settings and a shared profile"></p>
+<p><img src="{{ '/assets/chief-demo-repo.gif' | relative_url }}?v=6" alt="chief.plugin repo adopting a local repository with shared settings and a shared profile"></p>
 <div class="chief-note">
 <p class="chief-note-label">Pass --path only when Chief's files are a subfolder of a repo that also holds other things.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins</code></pre>
@@ -318,7 +301,7 @@ chief.secrets_file-load</code></pre>
 <li><strong>Same Chief on every host.</strong> Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo.</li>
 <li><strong>Vault System.</strong> Encrypt sensitive environment variables.</li>
 <li><strong>Enterprise-Ready Tools.</strong> Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
-<li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn the prompt on, in four styles: legacy, rainbow, classic and lean.</li>
+<li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn the prompt on, in four styles: legacy, blocks, classic and lean.</li>
 <li><strong>Tab Completion.</strong> Options, setting names and their values, plugin names (opt-in: <code>chief.config-set completion true</code>).</li>
 <li><strong>Instant Discovery.</strong> Find any function with <code>chief.whereis</code>.</li>
 <li><strong>Zero Disruption.</strong> Only affects Bash, and does not interfere with existing setups.</li>

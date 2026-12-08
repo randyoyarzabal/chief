@@ -317,7 +317,7 @@ out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_
 pass_fail "Prompt: host and user on auto are hidden on this computer" "$( [[ "$out" == *'PS1=[\w\$ ]'* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_CFG_PROMPT_USER=never; SSH_CONNECTION="1 2 3 4"')"
 pass_fail "Prompt: host on auto shows over SSH; user never stays hidden" "$( [[ "$out" == *'PS1=[box:\w\$ ]'* ]]; echo $?)" "$out"
-for st in rainbow classic lean; do
+for st in blocks classic lean; do
     out="$(pstyle "CHIEF_CFG_PROMPT_STYLE=$st")"
     pass_fail "Prompt: $st draws the user@host and path, and the prompt character" \
         "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"PS1=["*'${__CHIEF_PS[0]}'*"❯ ]"* ]]; echo $?)" "$out"
@@ -343,9 +343,9 @@ out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=sparkly')"
 pass_fail "Prompt: an unknown style uses legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
 out="$(pstyle '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=lean')"
 pass_fail "Prompt: on Bash older than 4.4 a new style falls back to legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
-out="$(lib_eval '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=rainbow; __chief_prompt_style_note')"
+out="$(lib_eval '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=blocks; __chief_prompt_style_note')"
 pass_fail "Prompt: setting a new style on old Bash warns that legacy is used" "$( [[ "$out" == *"needs Bash 4.4 or newer"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=rainbow; SSH_CONNECTION="1 2 3 4"; __chief_prompt_style_note')"
+out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; SSH_CONNECTION="1 2 3 4"; __chief_prompt_style_note')"
 pass_fail "Prompt: over SSH the font note says it comes from your own computer" "$( [[ "$out" == *"computer you connect from"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
 pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
@@ -353,8 +353,8 @@ cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"
 out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
     source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
     unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }
-    chief.config-set -y prompt_style rainbow; echo "rc=$?"' </dev/null 2>&1)"
-pass_fail "Prompt: config-set refuses rainbow when the font is still missing, and leaves the config as it was" \
+    chief.config-set -y prompt_style blocks; echo "rc=$?"' </dev/null 2>&1)"
+pass_fail "Prompt: config-set refuses blocks when the font is still missing, and leaves the config as it was" \
     "$( [[ "$out" == *"Not changed"*"rc=1"* ]] && grep -qx 'CHIEF_CFG_PROMPT_STYLE="legacy"' "$cfgp"; echo $?)" "$out"
 rm -f "$cfgp"
 out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
@@ -405,7 +405,7 @@ pass_fail "shared refresh: header kept, settings in the template's order, own co
   "$( head -1 "$SRF" | grep -qx '# My header.' &&
       awk '/^CHIEF_CFG_BANNER_STYLE=/{a=NR} /^CHIEF_CFG_PROMPT_STYLE=lean$/{b=NR} /^CHIEF_CFG_SSH_KEYS_PATH=/{c=NR} /^if chief.host_is box/{d=NR} END{exit !(a && a<b && b<c && c<d)}' "$SRF"; echo $?)" "$(cat "$SRF")"
 pass_fail "shared refresh: unset settings commented with the default; options above; old names renamed" \
-  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SRF" | grep -qx '# Options: legacy | rainbow | classic | lean' &&
+  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SRF" | grep -qx '# Options: legacy | blocks | classic | lean' &&
       ! grep -q 'RSA_KEYS_PATH\|About the style' "$SRF" && ! grep -q 'CHIEF_CFG_USER=' "$SRF"; echo $?)" "$(cat "$SRF")"
 rm -f "$SRF"
 
@@ -426,7 +426,7 @@ pass_fail "turning completion off removes Chief's completions" "$( [[ "$out" == 
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_st)"
 pass_fail "config-set completes setting names" "$( [[ "$out" == "[prompt_style]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_style '')"
-pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[legacy rainbow classic lean]" ]]; echo $?)" "$out"
+pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[legacy blocks classic lean]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_host = '')"
 pass_fail "config-set completes name=value, without notes in parentheses" "$( [[ "$out" == "[always never auto]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_clock '')"

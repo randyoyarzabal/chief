@@ -24,10 +24,18 @@ if [[ "${1:-}" == "--setup" ]]; then
   export CHIEF_CFG_GIT_PROMPT=true
   export CHIEF_CFG_COLORED_PROMPT=true
   export CHIEF_CFG_MULTILINE_PROMPT=true
+  # Every clip shows the blocks style on two lines (CHIEF_DEMO_STYLE picks another).
+  # The styled prompts read $USER, so the clip's made-up login goes there too.
+  export CHIEF_CFG_PROMPT_STYLE="${CHIEF_DEMO_STYLE:-blocks}"
+  export USER=riley
   export CHIEF_HOST=devbox
+  # Job control off: macOS bash prints "child setpgid" for pipelines in a recorded shell.
+  set +m
   # The recording must not list this machine's plugins.
   export CHIEF_CFG_PLUGINS_DISABLED_USER=scan
   __chief_get_plugins() { echo "tf|helm|ship|logs"; }
+  # Nor where this machine's plugins live (chief.plugin status "Where:").
+  __chief_plugin_status_where() { return 0; }
   # Demo prefix. The host config's alias is not part of the clip.
   export CHIEF_CFG_ALIAS=c
   prompt_tag='\w'
@@ -49,6 +57,8 @@ if [[ "${1:-}" == "--setup" ]]; then
   fi
 
   __chief_demo_prompt() {
+    local rc=$?
+    ( exit $rc )
     __chief_build_git_prompt
     # \u is the real login. The clip uses a made-up name.
     PS1="${PS1//\\u/riley}"

@@ -197,9 +197,9 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
   # A style this Bash can't draw, or a name Chief doesn't know: say so once, use legacy.
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
     legacy) ;;
-    rainbow|classic|lean)
+    blocks|classic|lean)
       __chief_prompt_styles_ok || echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2 ;;
-    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, rainbow, classic or lean); using the legacy prompt." >&2 ;;
+    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); using the legacy prompt." >&2 ;;
   esac
   # When each command starts, for the right side's timer: PS0 (Bash 4.4+) is expanded just
   # before a command runs; this part of it prints nothing and records SECONDS.

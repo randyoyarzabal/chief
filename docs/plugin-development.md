@@ -873,9 +873,7 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 |------|------|-----|
 | Install | `chief-demo-install.tape` | `chief-demo-install.gif` |
 | Banner | `chief-demo-banner.tape` | `chief-demo-banner.gif` |
-| Prompt | `chief-demo-multiline.tape` | `chief-demo-multiline.gif` |
-| Git prompt | `chief-demo-prompt.tape`, then `chief-demo-legend.tape` | `chief-demo-prompt.gif`, then `chief-demo-legend.gif` |
-| Prompt styles | `chief-demo-styles.tape` | `chief-demo-styles.gif` |
+| Prompt | `chief-demo-gallery.tape` (a still: its last frame is `chief-prompt-styles.png`), `chief-demo-styles.tape`, then `chief-demo-legend.tape` | `chief-prompt-styles.png`, `chief-demo-styles.gif`, then `chief-demo-legend.gif` |
 | Settings | `chief-demo-list.tape` | `chief-demo-list.gif` |
 | README | `chief-demo-hero.tape` | `chief-demo-hero.gif` |
 | Updates | `chief-demo-update.tape` | `chief-demo-update.gif` |
@@ -886,9 +884,9 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Profile and config | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
 | Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
 
-`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.shared profile` and `chief.shared config` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt styles, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config-set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config --list`. Those scripts are sourced inside `Hide`. The styled clips need a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install: the blocks style on two lines, as a made-up login (`CHIEF_DEMO_STYLE` picks another style). The Install clip ends by starting Chief and setting the blocks style; it clones `main`, so render it only when `main` has the prompt styles. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.shared profile` and `chief.shared config` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config-set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config --list`. `chief-demo-gallery.sh` prints each style's prompt once for the still. `chief-demo-hero-setup.sh` (README) adds made-up secrets, a made-up `ship` plugin and a local remote to the Secrets sandbox, so the clip can edit and push the secrets and run `chief.git_commit`. `chief-demo-banner-setup.sh` uses a throwaway config copy so the clip can run `chief.config-set banner_style compact`.  Those scripts are sourced inside `Hide`. Every tape needs a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
 
-The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 17 (full logo, the repository line, then the compact logo). The Prompt tape is Rows 12 and starts with multiline off. The page copy for Prompt omits `--yes`; the tape passes it so the recording does not wait for a prompt. The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.shared profile`, then `chief.shared config`. Each prints the file and leaves it unchanged.
+The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 28 (full logo, the `chief.config-set` output, then the compact logo). The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.shared profile`, then `chief.shared config`. Each prints the file and leaves it unchanged.
 
 Preview with `chief.release_pages` at http://127.0.0.1:4000. Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
 
@@ -899,7 +897,7 @@ Do not commit `docs/Gemfile`, `docs/Gemfile.lock`, `docs/vendor`, or `docs/.bund
 One tape:
 
 ```bash
-env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-prompt.tape
+env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-styles.tape
 ```
 
 Every tape, same command:
@@ -914,7 +912,7 @@ env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" bash -c '
 
 `Sleep` is wall-clock from when it is issued. It does not wait for the command to finish. A clone that outlasts the sleep is cut off. The Install tape waits for `Installation script finished` and then sleeps 8 seconds so the summary stays on screen.
 
-**Shared recording rules.** Menlo 16, Columns 80, Padding 16. Set `Rows` to the text plus the prompt: the Chief prompt is two lines, the Install prompt is one. Leave a `Sleep` at the end so the result can be read. Words wrap on spaces. Do not widen `Columns` to avoid a wrap. A command longer than 80 columns wraps on a space. A token with no space, such as the install URL, breaks at column 80. Public commands only. No `__` functions on screen. `env -u NO_COLOR` keeps the Chief colors. Quote a tape string that contains an apostrophe with backticks (`Type \`...\``). A double-quoted tape string ends at the apostrophe.
+**Shared recording rules.** MesloLGLDZ Nerd Font Mono 16, Columns 80, Padding 16 (the prompt clips: 18, 72, 20). Set `Rows` to the text plus the prompt: the Chief prompt is two lines, the Install prompt is one. Leave a `Sleep` at the end so the result can be read. Words wrap on spaces. Do not widen `Columns` to avoid a wrap. A command longer than 80 columns wraps on a space. A token with no space, such as the install URL, breaks at column 80. Public commands only. No `__` functions on screen. `env -u NO_COLOR` keeps the Chief colors. Quote a tape string that contains an apostrophe with backticks (`Type \`...\``). A double-quoted tape string ends at the apostrophe.
 
 **Identity.** Chief-prompt clips use login `riley`, host `devbox`, prompt `riley@devbox`. The demo shell sets `CHIEF_HOST=devbox` and replaces `\u` with `riley`. User plugins enabled: `tf`, `helm`, `ship`, `logs`. Disabled: `scan` (`CHIEF_CFG_PLUGINS_DISABLED_USER=scan`). The demo alias is `c`, so the personal prefix is not on screen. Never the real login, the real hostname, or this machine's user plugins.
 

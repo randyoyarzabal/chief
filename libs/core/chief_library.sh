@@ -1195,7 +1195,7 @@ function __chief_setting_values() {
       done
       echo "any of: ${names}" ;;
     CHIEF_CFG_PLUGINS_DISABLED_USER) echo "names of your plugins (chief.plugin status)" ;;
-    CHIEF_CFG_PROMPT_STYLE) echo "legacy | rainbow | classic | lean" ;;
+    CHIEF_CFG_PROMPT_STYLE) echo "legacy | blocks | classic | lean" ;;
     CHIEF_CFG_PROMPT_HOST|CHIEF_CFG_PROMPT_USER) echo "always | never | auto (only over SSH or as root)" ;;
     CHIEF_CFG_PROMPT_CLOCK) echo "24 | 12" ;;
     CHIEF_CFG_DEFAULT_EDITOR_PATH) echo "an editor command, e.g. vim or nano" ;;
@@ -2635,7 +2635,7 @@ function __chief.hints_text() {
     fi
     # Chief's prompt in its default (legacy) style: say there are others.
     if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic; back with legacy)"
+      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
     fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
@@ -2666,7 +2666,7 @@ function __chief.hints_text() {
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}chief.git_legend${CHIEF_NO_COLOR} for colors"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set short_path true${CHIEF_NO_COLOR} for compact directory paths"
-    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or rainbow, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config-set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
     echo -e "- ${CHIEF_COLOR_GREEN}chief.config --list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
@@ -3042,7 +3042,7 @@ function __chief_prompt_show() {
   esac
 }
 
-# 0 on Bash 4.4+, which the rainbow, classic and lean styles need (PS0, ${var@P}-era features).
+# 0 on Bash 4.4+, which the blocks, classic and lean styles need (PS0, ${var@P}-era features).
 function __chief_prompt_styles_ok() {
   (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) ))
 }
@@ -3051,7 +3051,7 @@ function __chief_prompt_styles_ok() {
 # is older than 4.4 (chief.sh warns about that once, at start-up).
 function __chief_prompt_style() {
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
-    rainbow|classic|lean) __chief_prompt_styles_ok && { echo "${CHIEF_CFG_PROMPT_STYLE}"; return; } ;;
+    blocks|classic|lean) __chief_prompt_styles_ok && { echo "${CHIEF_CFG_PROMPT_STYLE}"; return; } ;;
   esac
   echo legacy
 }
@@ -3085,13 +3085,13 @@ function __chief_prompt_font_steps() {
   echo "  Then open a new terminal tab."
 }
 
-# After the prompt style is set to rainbow or classic: they draw arrows from a Powerline or
+# After the prompt style is set to blocks or classic: they draw arrows from a Powerline or
 # Nerd font. If none is installed here, offer to install one with the package manager, and
 # say to pick it in the terminal's settings. Over SSH the font comes from the computer you
 # connect from, so only say that. Returns 2 when the font is still missing afterwards
 # (declined, couldn't ask, or the install failed). Usage: __chief_prompt_font_check [--no-ask]
 function __chief_prompt_font_check() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in rainbow|classic) ;; *) return 0 ;; esac
+  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in blocks|classic) ;; *) return 0 ;; esac
   local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true
   [[ "${1:-}" == --no-ask ]] && ask=false
   if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]]; then
@@ -3143,7 +3143,7 @@ function __chief_build_git_prompt() {
     unset __CHIEF_CMD_T0
   fi
   case "$(__chief_prompt_style)" in
-    rainbow|classic|lean) __chief_prompt_styled "${CHIEF_CFG_PROMPT_STYLE}" "$__chief_prompt_rc" ;;
+    blocks|classic|lean) __chief_prompt_styled "${CHIEF_CFG_PROMPT_STYLE}" "$__chief_prompt_rc" ;;
     *) __chief_prompt_legacy ;;
   esac
   return $__chief_prompt_rc
@@ -3202,10 +3202,10 @@ function __chief_prompt_legacy() {
   fi
 }
 
-# The rainbow, classic and lean styles (see CHIEF_CFG_PROMPT_STYLE).
+# The blocks, classic and lean styles (see CHIEF_CFG_PROMPT_STYLE).
 # Every text that comes from outside (path, branch, venv name) goes in __CHIEF_PS and PS1
 # refers to it, so a folder or branch name is shown as-is, never run.
-# Usage: __chief_prompt_styled <rainbow|classic|lean> <last exit status>
+# Usage: __chief_prompt_styled <blocks|classic|lean> <last exit status>
 function __chief_prompt_styled() {
   local style="$1" rc="$2" e=$'\e'
   local color=false utf8=false
@@ -3268,7 +3268,7 @@ function __chief_prompt_styled() {
     clock="${_h}:${_m}${_ap}"
   fi
   case $style in
-    rainbow)
+    blocks)
       $right || { [[ -n "$status" ]] && L+=("231 160 $status"); }
       $right || { [[ -n "$venv" ]] && L+=("231 97 $venv"); }
       [[ -n "$who" ]] && L+=("231 24 $who")
@@ -3320,7 +3320,7 @@ function __chief_prompt_styled() {
         left+="$(_cp_bg 236)$(_cp_fg 240)${thinl}"; ((w_l += ${#thinl}))
       fi
       left+="$(_cp_bg "$b")$(_cp_fg "$f") ${ref} "; ((w_l += w + 2))
-      if [[ $style == rainbow ]] && $color; then
+      if [[ $style == blocks ]] && $color; then
         if ((i + 1 < n)); then
           local nb; nb="${L[i+1]#* }"; nb="${nb%% *}"
           left+="$(_cp_bg "$nb")$(_cp_fg "$b")${sepl}"
@@ -3344,7 +3344,7 @@ function __chief_prompt_styled() {
       ((i > 0)) && { rside+=" "; ((w_r += 1)); }
       rside+="$(_cp_fg "$f")${ref}${rst}"; ((w_r += w))
     elif $color; then
-      if [[ $style == rainbow ]]; then
+      if [[ $style == blocks ]]; then
         if ((i == 0)); then rside+="$(_cp_fg "$b")${sepr}"
         else local pb; pb="${R[i-1]#* }"; pb="${pb%% *}"; rside+="$(_cp_bg "$pb")$(_cp_fg "$b")${sepr}"; fi
         ((w_r += ${#sepr}))
@@ -4989,7 +4989,7 @@ ${CHIEF_COLOR_GREEN}Configuration Options:${CHIEF_NO_COLOR}
 - CHIEF_CFG_PROMPT: Use Chief's custom prompt
 - CHIEF_CFG_GIT_PROMPT: Git-aware prompt features
 - CHIEF_CFG_MULTILINE_PROMPT: Enable multiline prompt
-- CHIEF_CFG_PROMPT_STYLE: legacy, rainbow, classic or lean
+- CHIEF_CFG_PROMPT_STYLE: legacy, blocks, classic or lean
 - CHIEF_CFG_PROMPT_RIGHT, CHIEF_CFG_PROMPT_HOST, CHIEF_CFG_PROMPT_USER: right side; show host/user
 - CHIEF_CFG_PROMPT_CLOCK: the right side's clock, 24 (default, 15:07) or 12 (3:07p)
 - CHIEF_CFG_COMPLETION: Tab completion for chief.* commands (default false; Bash 4+)
@@ -5103,7 +5103,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   COLORED_PROMPT            Enable colored prompts (true/false)
   GIT_PROMPT                Show git status in prompt (true/false)
   MULTILINE_PROMPT          Use multi-line prompt layout (true/false)
-  PROMPT_STYLE              Prompt style: legacy, rainbow, classic or lean (Bash 4.4+)
+  PROMPT_STYLE              Prompt style: legacy, blocks, classic or lean (Bash 4.4+)
   PROMPT_RIGHT              Right side: status, venv, last command's time, clock (true/false)
   PROMPT_CLOCK              The right side's clock: 24 (15:07) or 12 (3:07p)
   PROMPT_HOST               Show the host: always, never or auto (only over SSH or as root)
@@ -5261,7 +5261,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     return 0
   fi
 
-  # A prompt style: check it first (Bash version, and the font rainbow and classic need). With
+  # A prompt style: check it first (Bash version, and the font blocks and classic need). With
   # no font afterwards (declined, couldn't ask, install failed), don't change it: it would
   # only show boxes.
   if [[ "${config_var}" == CHIEF_CFG_PROMPT_STYLE ]]; then
@@ -5415,12 +5415,12 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 }
 
 # After the prompt style changes (chief.config-set, chief.config): warn when this Bash can't
-# draw it, and check for the font rainbow and classic need. Usage: __chief_prompt_style_note [--no-ask]
+# draw it, and check for the font blocks and classic need. Usage: __chief_prompt_style_note [--no-ask]
 function __chief_prompt_style_note() {
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
     legacy) return 0 ;;
-    rainbow|classic|lean) ;;
-    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, rainbow, classic or lean); the legacy prompt is used."; return 0 ;;
+    blocks|classic|lean) ;;
+    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); the legacy prompt is used."; return 0 ;;
   esac
   if ! __chief_prompt_styles_ok; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} the ${CHIEF_CFG_PROMPT_STYLE} style needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}), so the legacy prompt is used."
@@ -8785,7 +8785,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}COLORED_PROMPT${CHIEF_NO_COLOR}       Enable colored prompts (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}GIT_PROMPT${CHIEF_NO_COLOR}           Show git status in prompt (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}MULTILINE_PROMPT${CHIEF_NO_COLOR}     Use multi-line prompt layout (true/false)"
-  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: legacy, rainbow, classic or lean (Bash 4.4+)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: legacy, blocks, classic or lean (Bash 4.4+)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_RIGHT${CHIEF_NO_COLOR}         Right side: status, venv, last command's time, clock (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_CLOCK${CHIEF_NO_COLOR}         The right side's clock: 24 (15:07) or 12 (3:07p)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_HOST${CHIEF_NO_COLOR}          Show the host: always, never or auto (only over SSH or as root)"

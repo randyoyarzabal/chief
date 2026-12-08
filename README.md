@@ -8,7 +8,7 @@
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
-![Chief's rainbow prompt: the git branch and status, then the right side showing a command's status, how long it took, and the clock](docs/assets/chief-demo-hero.gif)
+![Chief in 30 seconds: start-up with the banner and shared secrets loaded; the secrets file is encrypted on disk, decrypted in the shell, edited and pushed to the shared repo; a plugin's commands under its own namespace; chief.git_commit pushing the plugins repo](docs/assets/chief-demo-hero.gif)
 
 ## One host
 
@@ -113,7 +113,7 @@ chief.plugin mytools
 - **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
 - **Vault System** - Encrypt sensitive environment variables
 - **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
-- **Git-Aware Prompts** - Branch and status in the prompt, in four styles: legacy, rainbow, classic and lean
+- **Git-Aware Prompts** - Branch and status in the prompt, in four styles: legacy, blocks, classic and lean ([see them](https://chief.randyo.dev/configuration.html#prompt-styles))
 - **Tab Completion** - Options, setting names and their values, plugin names (opt-in: `chief.config-set completion true`)
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups

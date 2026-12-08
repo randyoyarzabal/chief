@@ -78,8 +78,8 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
-| `CHIEF_CFG_PROMPT_STYLE` | `"legacy"` | `legacy`, `rainbow`, `classic` or `lean`. See [Prompt styles](#prompt-styles) |
-| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (rainbow, classic, lean): status, venv, last command's time, clock |
+| `CHIEF_CFG_PROMPT_STYLE` | `"legacy"` | `legacy`, `blocks`, `classic` or `lean`. See [Prompt styles](#prompt-styles) |
+| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (blocks, classic, lean): status, venv, last command's time, clock |
 | `CHIEF_CFG_PROMPT_CLOCK` | `"24"` | The right side's clock: `24` (15:07) or `12` (3:07p) |
 | `CHIEF_CFG_PROMPT_HOST` | `"always"` | Show the host: `always`, `never`, or `auto` (only over SSH or as root) |
 | `CHIEF_CFG_PROMPT_USER` | `"always"` | Show the user: `always`, `never`, or `auto` (only over SSH or as root) |
@@ -260,13 +260,17 @@ CHIEF_CFG_GIT_PROMPT=true
 | Style | Looks like |
 |-------|------------|
 | `legacy` (default) | Chief's original prompt: `user@host:~/project (main\|*)$` |
-| `rainbow` | Colored blocks with arrows between them (the Powerlevel10k "Rainbow" look) |
+| `blocks` | Colored blocks with arrows between them (the Powerlevel10k "Rainbow" look) |
 | `classic` | Dark gray blocks with thin dividers (the Powerlevel10k "Classic" look) |
 | `lean` | Colored text, no blocks, with `❯` to type at (the Powerlevel10k "Lean" look) |
 
-- `rainbow` and `classic` draw their arrows with a [Powerline](https://github.com/powerline/fonts) or [Nerd](https://www.nerdfonts.com/) font. Without one the arrows show as boxes; use `lean`, which works with any font. Without a UTF-8 locale, Chief leaves the arrows out.
-- When you set `rainbow` or `classic` (`chief.config-set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. If you say no, or the install fails, `chief.config-set` leaves the style as it was, since the new one would only show boxes. With `--yes` it doesn't ask: it prints the install command and leaves the style as it was. A save in `chief.config` only warns.
-- `rainbow`, `classic` and `lean` need Bash 4.4 or newer. On an older Bash (such as macOS's `/bin/bash` 3.2) Chief warns once at start-up and uses `legacy`. An unknown style name does the same.
+![The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right side](assets/chief-prompt-styles.png)
+
+Above: each style on two lines in a git checkout, with `CHIEF_CFG_PROMPT_RIGHT=true` and `CHIEF_CFG_PROMPT_CLOCK="12"` (legacy has no right side).
+
+- `blocks` and `classic` draw their arrows with a [Powerline](https://github.com/powerline/fonts) or [Nerd](https://www.nerdfonts.com/) font. Without one the arrows show as boxes; use `lean`, which works with any font. Without a UTF-8 locale, Chief leaves the arrows out.
+- When you set `blocks` or `classic` (`chief.config-set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. If you say no, or the install fails, `chief.config-set` leaves the style as it was, since the new one would only show boxes. With `--yes` it doesn't ask: it prints the install command and leaves the style as it was. A save in `chief.config` only warns.
+- `blocks`, `classic` and `lean` need Bash 4.4 or newer. On an older Bash (such as macOS's `/bin/bash` 3.2) Chief warns once at start-up and uses `legacy`. An unknown style name does the same.
 - `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side: ✓ or ✘ with the last exit code, the Python virtual environment (moved from the front), how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt.
 - `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (every style): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
 
@@ -288,7 +292,7 @@ chief.config-set completion true
 It needs Bash 4 or newer and applies right away (Chief reloads). Then Tab completes:
 
 - **Options** of any `chief.*` command: `chief.help --<Tab>` offers `--compact --help --search`.
-- **`chief.config-set`**: setting names, then their values. `chief.config-set prompt_style <Tab>` offers `legacy rainbow classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
+- **`chief.config-set`**: setting names, then their values. `chief.config-set prompt_style <Tab>` offers `legacy blocks classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
 - **`chief.plugin`**: subcommands and your plugin names; after `enable` or `disable`, also `core.<name>` and `contrib.<name>`.
 - **`chief.shared`**: `profile` and `config`.
 
@@ -437,7 +441,7 @@ Then open a new terminal. On each host, save your secrets passwords once with `c
 Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.shared config` and `chief.shared config --personal` (plain `chief.config` edits this host's file). A save offers to commit and push. Closing the editor with no changes asks nothing.
 
 - **One setting from the command line:** `chief.config-set --shared <option> <value>` sets it in the shared settings, and `--personal` in yours (`users/<you>/config.sh`), with the same checks as on this host's config. Then Chief offers to commit and push; with `--yes` it prints the commands instead. Settings that always come from each host's own config (where the repo is, `CHIEF_CFG_USER`, `CHIEF_CFG_BASH_WARN`) are refused.
-- **Every setting, in order:** a shared or personal settings file lists every setting it can set, in the same order and sections as `~/.chief_config.sh`. A setting the file sets is a plain line; the rest are commented out with the default, so each host's own config applies. A setting that isn't true/false has its options in a short comment above it (`# Options: legacy | rainbow | classic | lean`); the full explanations stay in `~/.chief_config.sh`. To set one, remove its `#`. Chief keeps the file this way when you open it (`chief.shared config`), when you set something (`chief.config-set --shared`) and when you run `chief.config-update`. If-blocks and other code you add are kept, at the end, so they run after the plain settings. Local-only settings (where the repo is, `CHIEF_CFG_USER`) aren't listed.
+- **Every setting, in order:** a shared or personal settings file lists every setting it can set, in the same order and sections as `~/.chief_config.sh`. A setting the file sets is a plain line; the rest are commented out with the default, so each host's own config applies. A setting that isn't true/false has its options in a short comment above it (`# Options: legacy | blocks | classic | lean`); the full explanations stay in `~/.chief_config.sh`. To set one, remove its `#`. Chief keeps the file this way when you open it (`chief.shared config`), when you set something (`chief.config-set --shared`) and when you run `chief.config-update`. If-blocks and other code you add are kept, at the end, so they run after the plain settings. Local-only settings (where the repo is, `CHIEF_CFG_USER`) aren't listed.
 - **Host exceptions** go inside the shared files: `if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi`.
 - **Shared wins:** a setting in `.chief_shared-config.sh` overrides the same setting in every host's `~/.chief_config.sh`, including one you change there with `chief.config-set`. For a value that should differ on one host, put a `chief.host_is` block in the shared file, or leave the setting out of it.
 - **Where the repo is** (`CHIEF_CFG_PLUGINS_TYPE`, `_PATH`, `_GIT_REPO`, `_GIT_BRANCH`, `_GIT_PATH`) and **`CHIEF_CFG_USER`** always come from each host's own config. The repo can't redirect itself. Other `CHIEF_CFG_PLUGINS_*` settings, such as the disabled-plugin lists, can be shared.

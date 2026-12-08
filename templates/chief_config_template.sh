@@ -189,14 +189,14 @@ CHIEF_CFG_SHORT_PATH=false
 # line shows the actual prompt symbol.
 CHIEF_CFG_MULTILINE_PROMPT=false
 
-# Prompt style: legacy (Chief's original prompt), rainbow (colored blocks with arrows),
+# Prompt style: legacy (Chief's original prompt), blocks (colored blocks with arrows),
 # classic (dark blocks with thin dividers) or lean (colored text, no blocks).
-#   rainbow and classic draw arrows from a Powerline or Nerd font; without one they show as
-#   boxes, so use lean. rainbow, classic and lean need Bash 4.4 or newer; on older Bash Chief
+#   blocks and classic draw arrows from a Powerline or Nerd font; without one they show as
+#   boxes, so use lean. blocks, classic and lean need Bash 4.4 or newer; on older Bash Chief
 #   warns at start-up and uses legacy. CHIEF_CFG_MULTILINE_PROMPT picks one line or two.
 CHIEF_CFG_PROMPT_STYLE="legacy"
 
-# Right side of the prompt (rainbow, classic and lean): the last command's status, the Python
+# Right side of the prompt (blocks, classic and lean): the last command's status, the Python
 # virtual environment, how long the last command took (over 2 seconds) and the time. On two
 # lines it sits at the end of the first line; on one line, at the right edge of the terminal.
 CHIEF_CFG_PROMPT_RIGHT=false

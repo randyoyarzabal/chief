@@ -5,7 +5,7 @@
 __shared="/tmp/riley-demo-shared"
 mkdir -p "$__shared"
 cat > "$__shared/.chief_shared-config.sh" <<'CFG'
-CHIEF_CFG_PROMPT_STYLE="rainbow"
+CHIEF_CFG_PROMPT_STYLE="blocks"
 CHIEF_CFG_PROMPT_HOST="auto"
 CHIEF_CFG_COMPLETION=true
 CFG
@@ -13,4 +13,4 @@ sed -i '' -e 's/^CHIEF_CFG_PROMPT_STYLE=.*/CHIEF_CFG_PROMPT_STYLE="lean"/' -e 's
 eval "__chief_shared_dir() { echo '$__shared'; }"
 __chief_user_dir() { return 1; }
 unset __shared
-export CHIEF_CONFIG_LAYERS="local shared" CHIEF_CFG_PROMPT_STYLE=rainbow CHIEF_CFG_PROMPT_HOST=auto CHIEF_CFG_COMPLETION=true
+export CHIEF_CONFIG_LAYERS="local shared" CHIEF_CFG_PROMPT_STYLE=blocks CHIEF_CFG_PROMPT_HOST=auto CHIEF_CFG_COMPLETION=true
