@@ -9024,6 +9024,46 @@ function __chief_search_help() {
   fi
 }
 
+# chief.whereis with part of a name: list the loaded functions, aliases and variables whose
+# names contain it. Functions show the file and line Bash loaded them from; variable values are
+# never shown. Returns 1 when nothing matches (the caller then reports "not found").
+function __chief_whereis_partial() {
+  local part="$1" f line file shown=0 max=40
+  local -a funcs=() aliases=() vars=()
+  mapfile -t funcs < <(compgen -A function | grep -F -- "$part" | grep -v '^_' | sort)
+  mapfile -t aliases < <(compgen -a | grep -F -- "$part" | sort)
+  mapfile -t vars < <(compgen -v | grep -F -- "$part" | grep -v '^_' | sort)
+  (( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} )) || return 1
+  echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}':${CHIEF_NO_COLOR}"
+  if (( ${#funcs[@]} )); then
+    local had_extdebug=false
+    shopt -q extdebug && had_extdebug=true
+    shopt -s extdebug
+    for f in "${funcs[@]}"; do
+      (( shown++ < max )) || break
+      read -r _ line file < <(declare -F "$f")
+      if [[ -f "$file" ]]; then
+        echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(${file/#$HOME/\~}:${line})${CHIEF_NO_COLOR}"
+      else
+        echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(defined at the prompt)${CHIEF_NO_COLOR}"
+      fi
+    done
+    $had_extdebug || shopt -u extdebug
+  fi
+  for f in "${aliases[@]}"; do
+    (( shown++ < max )) || break
+    echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: $(alias "$f" 2>/dev/null)"
+  done
+  for f in "${vars[@]}"; do
+    (( shown++ < max )) || break
+    echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${f} ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
+  done
+  local total=$(( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} ))
+  (( total > max )) && echo -e "  ${CHIEF_COLOR_YELLOW}... and $(( total - max )) more; try a longer part of the name.${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_CYAN}For one of them in full: chief.whereis <name>${CHIEF_NO_COLOR}"
+  return 0
+}
+
 function __chief_whereis_hide_value() {
   # Usage: __chief_whereis_hide_value <name> <line>
   #
@@ -9039,13 +9079,15 @@ function __chief_whereis_hide_value() {
 }
 
 function chief.whereis() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name>
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name or part of one>
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Find where environment variables, functions, and aliases are defined across your system and Chief configuration.
+Know only part of a name? When nothing by that exact name is loaded, it lists the loaded functions,
+aliases and variables whose names contain it, and where each one is defined.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  name    Name to search for (functions, variables, aliases)
+  name    A name, or part of one (functions, variables, aliases)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -9081,6 +9123,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.whereis git_update     # Find git_update function  
   chief.whereis ll             # Find ll alias
   chief.whereis JAVA_HOME      # Find Java environment
+  chief.whereis stay           # Every loaded name containing \"stay\" (e.g. df.screen_stay-on)
 
 ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Shows exact file locations and line numbers
@@ -9155,7 +9198,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     if [[ -f "$file" && -r "$file" ]]; then
       local matches
       # Search for: export VAR=, VAR=, function VAR(), VAR(), alias VAR=
-      matches=$(grep -n -E "(^|[[:space:]])(export[[:space:]]+${name}[=[:space:]]|${name}[[:space:]]*=|function[[:space:]]+${name}[[:space:]]*\\(|${name}[[:space:]]*\\(|alias[[:space:]]+${name}[=[:space:]])" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
+      matches=$(grep -n -E "(^|[[:space:]])(export[[:space:]]+${name}[=[:space:]]|${name}[[:space:]]*=|function[[:space:]]+${name}[[:space:]]*\\(|${name}[[:space:]]*\\(|alias[[:space:]]+${name}=)" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
 
       if [[ -n "$matches" ]]; then
         found_files+=("$file")
@@ -9234,6 +9277,11 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
       echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${alias_def}"
     fi
     echo
+  fi
+
+  # Only part of a name? List the loaded names that contain it (functions with where they're defined).
+  if ! $is_var && ! $is_func && ! $is_alias; then
+    __chief_whereis_partial "$name" && return 0
   fi
 
   # Summary
