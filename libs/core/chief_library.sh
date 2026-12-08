@@ -1362,30 +1362,6 @@ function __chief_shared_settings_refresh() {
   return $rc
 }
 
-# chief.config update: bring the shared settings file (and yours, users/<you>/config.sh) in
-# line with the template too, then offer to commit and push. With dry_run=true only say which
-# would change. Files that don't exist are left alone. Usage: __chief_shared_settings_update_all <dry_run>
-function __chief_shared_settings_update_all() {
-  local dry="$1" dir user_dir f copy
-  dir="$(__chief_shared_dir 2>/dev/null)"
-  [[ -n "$dir" && -d "$dir" ]] || return 0
-  local -a files=("${dir}/.chief_shared-config.sh")
-  user_dir="$(__chief_user_dir 2>/dev/null)" && [[ -n "$user_dir" ]] && files+=("${user_dir}/config.sh")
-  for f in "${files[@]}"; do
-    [[ -f "$f" ]] || continue
-    if [[ "$dry" == true ]]; then
-      copy="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || continue
-      cp "$f" "$copy" && __chief_shared_settings_refresh "$copy" &&
-        echo -e "\n${CHIEF_COLOR_BLUE}Would also update${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
-      rm -f "$copy"
-    elif __chief_shared_settings_refresh "$f"; then
-      echo -e "\n${CHIEF_COLOR_GREEN}✓ Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
-      __chief_repo_offer_commit "$f" "config: settings in the template's order" true
-    fi
-  done
-  return 0
-}
-
 # Open a shared file (from __chief_shared_file) in the editor. Returns 0 if it changed.
 # If Chief just created it and the editor closed without changes, remove the starter (and any
 # folder made for it, such as users/<you>/), so a quick look leaves the repo as it was. Without
@@ -6567,10 +6543,12 @@ ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
 - Writes settings in the template's order
-- Then, as the last step, does the same for the shared repo's settings files
-  (.chief_shared-config.sh and yours, users/<you>/config.sh): every setting in that order,
-  unset ones commented, and offers to commit and push. Skipped if you cancel
 - Reloads Chief with the updated configuration
+
+Shared settings (.chief_shared-config.sh) are not rewritten here. Those live in the plugins
+repo: update them with chief.config shared (that keeps template order and can commit/push),
+or pull them with chief.plugin update. Rewriting them on every host's config update made
+Chief ask to commit a file that host had only just pulled.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --dry-run         Show what would be changed without making changes
@@ -6895,8 +6873,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   if ! $changes_needed && ! $force_update; then
     echo -e "\n${CHIEF_COLOR_GREEN}✓ Your configuration is already up-to-date!${CHIEF_NO_COLOR}"
-    # Your config first, then the shared repo's settings files.
-    __chief_shared_settings_update_all false
     # Renamed files or commands from an older Chief may still need migrating.
     __chief_migrations_run --quiet
     return 0
@@ -6937,7 +6913,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   if $dry_run; then
-    __chief_shared_settings_update_all true
     echo -e "\n${CHIEF_COLOR_CYAN}Dry run completed. Use without --dry-run to apply changes.${CHIEF_NO_COLOR}"
     return 0
   fi
@@ -7128,8 +7103,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ${#own_idx[@]} -gt 0 ]]; then
     echo -e "${CHIEF_COLOR_BLUE}Kept your own lines: ${own_in_place} where they were, ${own_at_end} at the end of the file (listed above)${CHIEF_NO_COLOR}"
   fi
-  # Last, the shared repo's settings files (after your config, so the commit offer comes last).
-  __chief_shared_settings_update_all false
   # Breaking renames this rewrite doesn't cover (vault→secrets files, old commands in
   # ~/.bash_profile, symlink plugins → EXTRA_PATHS). Quiet when there is nothing to do.
   __chief_migrations_run --quiet
