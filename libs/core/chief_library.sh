@@ -9106,34 +9106,43 @@ function __chief_whereis_defs() {
     }' "$file" 2>/dev/null
 }
 
-# Where <name> is first defined in the files: "~/file:line". kind: alias or var.
-function __chief_whereis_first_def() {
+# Every definition of <name> in the files, one "~/file:line" per line, in search order.
+# kind: alias or var.
+function __chief_whereis_all_defs() {
   local kind="$1" name="$2" f hit
   shift 2
   local -a with=()   # only the files that mention the name (grep -l keeps their order)
   mapfile -t with < <(grep -lF -- "$name" "$@" 2>/dev/null)
   for f in "${with[@]}"; do
-    hit="$(__chief_whereis_defs "$kind" "$name" "$f" | head -1 | cut -d: -f1)"
-    if [[ -n "$hit" ]]; then echo "${f/#$HOME/\~}:${hit}"; return 0; fi
+    while IFS=: read -r hit _; do
+      [[ -n "$hit" ]] && echo "${f/#$HOME/\~}:${hit}"
+    done < <(__chief_whereis_defs "$kind" "$name" "$f")
   done
+}
+
+# Where <name> is first defined in the files: "~/file:line". kind: alias or var.
+function __chief_whereis_first_def() {
+  __chief_whereis_all_defs "$@" | head -1
 }
 
 # Where a set variable came from when no searched file sets it directly. Bash doesn't record it,
 # so this says what it can: Bash's own variable, or an exported one, maybe set by one of the
 # eval lines that run at startup (e.g. eval "$(brew shellenv)"). Those are never run here.
-# Usage: __chief_whereis_origin <name> <evals: "~/file:line" list, may be empty>
+# Usage: __chief_whereis_origin <name> <evals: "~/file:line" list, may be empty> <files searched>
 function __chief_whereis_origin() {
-  local name="$1" evals="$2"
+  local name="$1" evals="$2" nfiles="$3"
+  local none="none of the ${nfiles} files searched sets it"
   if [[ "$(declare -p "$name" 2>/dev/null)" == "declare -"*x* ]]; then
+    # Bash doesn't record where it came from; these are only places it may have come from.
     if [[ -n "$evals" ]]; then
-      echo "no file sets it: passed in when the shell started, or set by an eval at ${evals}"
+      echo "${none}; it may have been passed in when the shell started, or set by an eval that ran at startup (${evals})"
     else
-      echo "no file sets it: passed in when the shell started"
+      echo "${none}; it may have been passed in when the shell started"
     fi
   elif env -i "${BASH:-bash}" --noprofile --norc -c 'compgen -v' 2>/dev/null | grep -qx -- "$name"; then
     echo "set by Bash itself"
   else
-    echo "not set in a file Chief searches"
+    echo "${none}"
   fi
 }
 
@@ -9152,49 +9161,67 @@ function __chief_whereis_evals() {
 # names contain it. Functions show the file and line Bash loaded them from; variable values are
 # never shown. Returns 1 when nothing matches (the caller then reports "not found").
 function __chief_whereis_partial() {
-  local part="$1" f line file shown=0 max=40 where
-  shift
+  local part="$1" page="$2" f line file where per=40
+  shift 2
   local -a files=("$@")   # the files chief.whereis searches: aliases and variables are found there
-  local -a funcs=() aliases=() vars=()
+  local -a funcs=() aliases=() vars=() items=()
   mapfile -t funcs < <(compgen -A function | grep -iF -- "$part" | grep -v '^_' | sort)
   mapfile -t aliases < <(compgen -a | grep -iF -- "$part" | sort)
   mapfile -t vars < <({ compgen -e; compgen -v | grep '^CHIEF_'; } | grep -iF -- "$part" | grep -v '^_' | sort -u)
-  (( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} )) || return 1
-  echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}' (any case):${CHIEF_NO_COLOR}"
-  if (( ${#funcs[@]} )); then
-    local had_extdebug=false
-    shopt -q extdebug && had_extdebug=true
-    shopt -s extdebug
-    for f in "${funcs[@]}"; do
-      (( shown++ < max )) || break
-      read -r _ line file < <(declare -F "$f")
-      if [[ -f "$file" ]]; then
-        echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(${file/#$HOME/\~}:${line})${CHIEF_NO_COLOR}"
-      else
-        echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(defined at the prompt)${CHIEF_NO_COLOR}"
-      fi
-    done
-    $had_extdebug || shopt -u extdebug
+  for f in "${funcs[@]}"; do items+=("function $f"); done
+  for f in "${aliases[@]}"; do items+=("alias $f"); done
+  for f in "${vars[@]}"; do items+=("var $f"); done
+  local total=${#items[@]}
+  (( total )) || return 1
+  local pages=$(( (total + per - 1) / per ))
+  if (( page > pages )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${total} loaded names contain '${part}': there is no page ${page} (pages 1 to ${pages})." >&2
+    return 0
   fi
-  for f in "${aliases[@]}"; do
-    (( shown++ < max )) || break
-    local def
-    def="$(alias "$f" 2>/dev/null)"
-    where="$(__chief_whereis_first_def alias "$f" "${files[@]}")"
-    echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}${where:+  ${CHIEF_COLOR_CYAN}(${where})${CHIEF_NO_COLOR}}"
+  local pageinfo=""
+  (( pages > 1 )) && pageinfo=", page ${page} of ${pages}"
+  echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}' (any case): ${total}${pageinfo}${CHIEF_NO_COLOR}"
+  local had_extdebug=false
+  shopt -q extdebug && had_extdebug=true
+  shopt -s extdebug
+  local evals="" evals_done=false kind item def first n
+  local -a defs=()
+  for item in "${items[@]:$(( (page - 1) * per )):per}"; do
+    kind="${item%% *}"; f="${item#* }"
+    case "$kind" in
+      function)
+        read -r _ line file < <(declare -F "$f")
+        if [[ -f "$file" ]]; then
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(${file/#$HOME/\~}:${line})${CHIEF_NO_COLOR}"
+        else
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(defined at the prompt)${CHIEF_NO_COLOR}"
+        fi
+        ;;
+      alias|var)
+        mapfile -t defs < <(__chief_whereis_all_defs "$kind" "$f" "${files[@]}")
+        n=${#defs[@]}; where=""
+        if (( n == 1 )); then
+          where="${defs[0]}"
+        elif (( n > 1 )); then
+          where="${defs[0]}, first of ${n}; chief.whereis ${f} lists them all"
+        fi
+        if [[ "$kind" == alias ]]; then
+          def="$(alias "$f" 2>/dev/null)"
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}${where:+  ${CHIEF_COLOR_CYAN}(${where})${CHIEF_NO_COLOR}}"
+        else
+          if [[ -z "$where" ]]; then
+            $evals_done || { evals="$(__chief_whereis_evals "${files[@]}")"; evals_done=true; }
+            where="$(__chief_whereis_origin "$f" "$evals" "${#files[@]}")"
+          fi
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden${where:+; ${where}})${CHIEF_NO_COLOR}"
+        fi
+        ;;
+    esac
   done
-  local evals="" evals_done=false
-  for f in "${vars[@]}"; do
-    (( shown++ < max )) || break
-    where="$(__chief_whereis_first_def var "$f" "${files[@]}")"
-    if [[ -z "$where" ]]; then
-      $evals_done || { evals="$(__chief_whereis_evals "${files[@]}")"; evals_done=true; }
-      where="$(__chief_whereis_origin "$f" "$evals")"
-    fi
-    echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden${where:+; ${where}})${CHIEF_NO_COLOR}"
-  done
-  local total=$(( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} ))
-  (( total > max )) && echo -e "  ${CHIEF_COLOR_YELLOW}... and $(( total - max )) more; try a longer part of the name.${CHIEF_NO_COLOR}"
+  $had_extdebug || shopt -u extdebug
+  if (( page < pages )); then
+    echo -e "  ${CHIEF_COLOR_YELLOW}Page ${page} of ${pages}. Next: chief.whereis ${part} --page $(( page + 1 )), or try a longer part of the name.${CHIEF_NO_COLOR}"
+  fi
   return 0
 }
 
@@ -9213,20 +9240,23 @@ function __chief_whereis_hide_value() {
 }
 
 function chief.whereis() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name or part of one>
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name or part of one> [--page N]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Find where environment variables, functions, and aliases are defined across your system and Chief
 configuration. Only true environment variables (exported) are shown, plus Chief's own CHIEF_*
 settings, exported or not. Shell variables that aren't exported (a script's internals) are not shown.
-An exact name is case-sensitive, as in Bash. Know only part of a name? When nothing by that exact
-name is loaded, it lists the loaded functions, aliases and environment variables whose names contain it, in any
-case, and where each one is defined.
+An exact name is case-sensitive, as in Bash; when it matches one loaded name apart from case, that
+name is searched instead. Know only part of a name? When nothing by that exact name is loaded, it lists
+the loaded functions, aliases and environment variables whose names contain it, in any case, and where
+each one is defined, 40 to a page. When more than one file defines an alias or variable there, the row
+shows the first and says how many; search for the full name to see them all.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   name    A name (case-sensitive), or part of one (any case)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --page N        Page N of a part-of-a-name listing (40 names a page)
   -?, --help      Show this help
 
 ${CHIEF_COLOR_GREEN}Search Locations:${CHIEF_NO_COLOR}
@@ -9245,6 +9275,10 @@ ${CHIEF_COLOR_GREEN}Search Locations:${CHIEF_NO_COLOR}
     • \$CHIEF_CFG_PLUGINS_PATH/*.sh (configured: ${CHIEF_CFG_PLUGINS_PATH:-"not set"})
     • ~/.chief_plugins/*.sh (default location)
     • ~/.local/share/chief/plugins/*.sh (XDG standard)
+    • Plugins linked with chief.plugin link (CHIEF_CFG_PLUGINS_EXTRA_PATHS)
+
+  ${CHIEF_COLOR_MAGENTA}Contrib Plugins:${CHIEF_NO_COLOR}
+    • \$CHIEF_PATH/libs/contrib/plugins, the ones enabled (CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
 
 ${CHIEF_COLOR_BLUE}Search Patterns:${CHIEF_NO_COLOR} (where a statement starts; not in comments or strings)
   Variables:  export VAR=, declare -x VAR=; VAR= when VAR is exported here or is CHIEF_*
@@ -9261,6 +9295,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.whereis begin              # An alias
   chief.whereis git_               # Every loaded name containing git_ (chief.git_commit, ...)
   chief.whereis cfg_plugins        # Part of a name, any case: CHIEF_CFG_PLUGINS_PATH, ...
+  chief.whereis chief --page 2     # The second page of names containing chief
 
 ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Shows exact file locations and line numbers
@@ -9273,7 +9308,35 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     return
   fi
 
-  local name="$1"
+  local name="" page=1
+  while (( $# )); do
+    case "$1" in
+      -\?|--help) __chief_help_print "${USAGE}"; return ;;
+      --page)
+        if [[ ! "${2:-}" =~ ^[1-9][0-9]*$ ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --page needs a page number (1, 2, ...)." >&2
+          return 1
+        fi
+        page="$2"; shift 2 ;;
+      --page=*)
+        page="${1#--page=}"
+        if [[ ! "$page" =~ ^[1-9][0-9]*$ ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --page needs a page number (1, 2, ...)." >&2
+          return 1
+        fi
+        shift ;;
+      *)
+        if [[ -n "$name" ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} one name at a time ('${name}', then '$1')." >&2
+          return 1
+        fi
+        name="$1"; shift ;;
+    esac
+  done
+  if [[ -z "$name" ]]; then
+    __chief_help_print "${USAGE}"
+    return 1
+  fi
   local total_found=0
   local -a found_files=()
   
@@ -9326,14 +9389,26 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     fi
   done
 
+  # Plugins linked from CHIEF_CFG_PLUGINS_EXTRA_PATHS (chief.plugin link), as the loader sees them
+  local p_name p_state p_origin p_where p_note p_file p_clash
+  while IFS=$'\037' read -r p_name p_state p_origin p_where p_note p_file p_clash; do
+    [[ "$p_origin" == "extra" && "$p_state" == "enabled" && -f "$p_file" ]] && search_files+=("$p_file")
+  done < <(__chief_user_plugin_inventory 2>/dev/null)
+
+  # Contrib plugins that are enabled (CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
+  while IFS= read -r file; do
+    p_name="${file##*/}"; p_name="${p_name%%_*}"
+    [[ -f "$file" ]] && ! __chief_plugin_disabled contrib "$p_name" && search_files+=("$file")
+  done < <(__chief_plugin_files "${CHIEF_PATH}/libs/contrib/plugins")
+
   # Spelled with a different case than one loaded name (git_editor for GIT_EDITOR)? Search for
   # that name in full, so every definition is listed and duplicates are flagged.
   if ! declare -F "$name" >/dev/null 2>&1 && ! alias "$name" >/dev/null 2>&1 \
-     && ! { [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && [[ -n "${!name}" ]] && __chief_whereis_is_envvar "$name"; }; then
+     && ! { [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && declare -p "$name" >/dev/null 2>&1 && __chief_whereis_is_envvar "$name"; }; then
     local -a same_case=()
     mapfile -t same_case < <({ compgen -A function; compgen -a; compgen -e; compgen -v | grep '^CHIEF_'; } \
       | grep -ixF -- "$name" | sort -u)
-    if (( ${#same_case[@]} == 1 )); then
+    if (( ${#same_case[@]} == 1 )) && [[ "${same_case[0]}" != "$name" ]]; then
       echo -e "${CHIEF_COLOR_CYAN}No loaded name is spelled '${name}'; using ${CHIEF_COLOR_YELLOW}${same_case[0]}${CHIEF_NO_COLOR}"
       name="${same_case[0]}"
     fi
@@ -9367,7 +9442,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   local is_var=false is_func=false is_alias=false
   
   # Environment variable or Chief setting (only check if valid bash variable name)
-  if [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && [[ -n "${!name}" ]] && __chief_whereis_is_envvar "$name"; then
+  if [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && declare -p "$name" >/dev/null 2>&1 && __chief_whereis_is_envvar "$name"; then
     is_var=true
   fi
   
@@ -9411,7 +9486,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     if $is_var; then
       local var_where=""
       [[ -z "$(__chief_whereis_first_def var "$name" "${search_files[@]}")" ]] &&
-        var_where="; $(__chief_whereis_origin "$name" "$(__chief_whereis_evals "${search_files[@]}")")"
+        var_where="; $(__chief_whereis_origin "$name" "$(__chief_whereis_evals "${search_files[@]}")" "${#search_files[@]}")"
       echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name} is set ${CHIEF_COLOR_CYAN}(value hidden${var_where})${CHIEF_NO_COLOR}"
     fi
     
@@ -9433,7 +9508,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 
   # Only part of a name? List the loaded names that contain it (functions with where they're defined).
   if ! $is_var && ! $is_func && ! $is_alias; then
-    __chief_whereis_partial "$name" "${search_files[@]}" && return 0
+    __chief_whereis_partial "$name" "$page" "${search_files[@]}" && return 0
   fi
 
   # Summary
