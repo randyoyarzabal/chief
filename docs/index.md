@@ -70,12 +70,15 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <h2>Banner</h2>
 <p><code>chief.banner</code> prints the Chief logo, the version, and a short status line.</p>
 <pre><code>chief.banner</code></pre>
-<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=8" alt="Chief banner in the full style, then the compact style"></p>
+<p>Switch to the shorter logo with <code>chief.config-set</code>.</p>
+<pre><code>chief.config-set banner_style compact</code></pre>
+<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=8" alt="Chief banner in the full style, chief.config-set banner_style compact, then the compact banner"></p>
+<p>Pick the status items: alias, plugins, tracking (the branch Chief updates from) and secrets, which says whether your secrets file is loaded in this shell.</p>
+<pre><code>chief.config-set banner_indicators "alias plugins secrets"</code></pre>
+<p><img src="{{ '/assets/chief-demo-indicators.gif' | relative_url }}?v=1" alt="The compact banner gains a secrets indicator: not loaded, then loaded after chief.secrets_file-load"></p>
 <div class="chief-note">
-<p class="chief-note-label">Shorter logo, hide the banner when a terminal starts, and choose the status items.</p>
-<pre><code>chief.config-set banner_style compact
-chief.config-set banner false
-chief.config-set banner_indicators "alias plugins tracking secrets"</code></pre>
+<p class="chief-note-label">Hide the banner when a terminal starts.</p>
+<pre><code>chief.config-set banner false</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-prompt">

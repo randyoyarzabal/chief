@@ -872,7 +872,7 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Clip | Tape | Gif |
 |------|------|-----|
 | Install | `chief-demo-install.tape` | `chief-demo-install.gif` |
-| Banner | `chief-demo-banner.tape` | `chief-demo-banner.gif` |
+| Banner | `chief-demo-banner.tape`, then `chief-demo-indicators.tape` | `chief-demo-banner.gif`, then `chief-demo-indicators.gif` |
 | Prompt | `chief-demo-gallery.tape` (a still: its last frame is `chief-prompt-styles.png`), `chief-demo-styles.tape`, then `chief-demo-legend.tape` | `chief-prompt-styles.png`, `chief-demo-styles.gif`, then `chief-demo-legend.gif` |
 | Settings | `chief-demo-list.tape` | `chief-demo-list.gif` |
 | README | `chief-demo-hero.tape` | `chief-demo-hero.gif` |
