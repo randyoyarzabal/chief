@@ -52,7 +52,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == '-?' ]] || [[ $1 == '--help' ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
   
@@ -131,7 +131,7 @@ After creation, start with: chief.python_start-ve [venv_name]
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -160,7 +160,7 @@ After creation, start with: chief.python_start-ve [venv_name]
   while [[ $# -gt 0 ]]; do
     case $1 in
       --help|-?)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       *)
@@ -297,7 +297,7 @@ Use 'chief.python_stop-ve' or 'deactivate' to exit the virtual environment.
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -441,7 +441,7 @@ You can also use the standard 'deactivate' command when in a virtual environment
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 

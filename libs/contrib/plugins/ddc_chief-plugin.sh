@@ -1077,7 +1077,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
   local arg="${1:-}"
   if [[ -z $arg || $arg == "-?" || $arg == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   case "$arg" in
@@ -1125,7 +1125,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     arg="$1"
     case "$arg" in
       '-?'|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --build) build=true ;;
@@ -1133,7 +1133,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       *=*) assigns+=("$arg") ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -1227,12 +1227,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   ddc.status
 "
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ $# -ne 0 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $1" >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   __ddc_ready || return 1
@@ -1264,13 +1264,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
   local mon="${1:-}" want="${2:-}" byte code bin out label
   if [[ $mon == "-?" || $mon == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ $mon == "-l" || $mon == "--list" || $mon == "status" ]]; then
     if [[ $# -ne 1 ]]; then
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $2" >&2
-      echo -e "${USAGE}"
+      __chief_help_print "${USAGE}"
       return 1
     fi
     __ddc_ready || return 1
@@ -1296,7 +1296,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   if [[ $# -ne 2 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $3" >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1344,12 +1344,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
   local src="${1:-}" dst="${2:-}"
   if [[ $src == "-?" || $src == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ $# -gt 2 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $3" >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ $# -eq 1 ]]; then

@@ -633,10 +633,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local verb="${1:-}"
   case "$verb" in
     edit|load|save|status|forget) shift; "__chief_secrets_cmd_${verb}" "$@" ;;
-    ""|-\?|--help) echo -e "${USAGE}" ;;
+    ""|-\?|--help) __chief_help_print "${USAGE}" ;;
     *)
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.secrets command: $verb" >&2
-      echo -e "${USAGE}"
+      __chief_help_print "${USAGE}"
       return 1
       ;;
   esac
@@ -723,7 +723,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME_CMD ~/.my-secrets --rekey --new-password-file=~/.new-pass
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -1275,7 +1275,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local arg secrets_file="" store="auto" layer="" yes=false
   for arg in "$@"; do
     case "$arg" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       -y|--yes) yes=true ;;
       --store=*) store="${arg#--store=}" ;;
       --shared) layer=shared ;;
@@ -1389,7 +1389,7 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   [secrets-file]  Optional path (default: \$CHIEF_SECRETS_FILE)
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local secrets_file="" layer="" arg
@@ -1424,7 +1424,7 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   [secrets-file]  Optional path (default: \$CHIEF_SECRETS_FILE)
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local secrets_file="" det where kind layer="" arg
@@ -1737,7 +1737,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local arg secrets_file="" layer=""
   for arg in "$@"; do
     case "$arg" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       -q|--quiet) __chief_secrets_quiet=true ;;
       --shared) layer=shared ;;
       --personal) layer=personal ;;

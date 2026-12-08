@@ -53,13 +53,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
   if [[ -z "$1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Repository URL is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -139,13 +139,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
   if [[ -z "$1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Repository URL is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -180,12 +180,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
   if [[ -n "$1" && "$1" != "-p" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -408,7 +408,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -f|--force)
@@ -508,7 +508,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -557,7 +557,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -601,7 +601,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $2 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -664,7 +664,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -739,7 +739,7 @@ ${CHIEF_COLOR_RED}Safety Notes:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -y|--yes)
@@ -868,7 +868,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1025,12 +1025,12 @@ ${CHIEF_COLOR_BLUE}Environment Variable Setup:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -1038,7 +1038,7 @@ ${CHIEF_COLOR_BLUE}Environment Variable Setup:${CHIEF_NO_COLOR}
           timeout_value="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Multiple timeout values provided"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -1102,7 +1102,7 @@ ${CHIEF_COLOR_BLUE}Environment Variable Setup:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_GREEN}Git credentials will be cached for $timeout_value seconds${CHIEF_NO_COLOR}"
   else
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Invalid timeout value. Must be a number."
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 }
@@ -1140,7 +1140,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1231,12 +1231,12 @@ After configuration, verify with:
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -1246,7 +1246,7 @@ After configuration, verify with:
           email="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -1340,7 +1340,7 @@ After configuration, verify with:
   # Validate arguments
   if [[ -z "$username" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Username is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1417,7 +1417,7 @@ ${CHIEF_COLOR_BLUE}After running this command:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1494,17 +1494,17 @@ commits stay reachable for a while through git reflog.
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} This command takes no positional arguments"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -1656,7 +1656,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1709,7 +1709,7 @@ ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 

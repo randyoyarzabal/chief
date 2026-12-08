@@ -1543,11 +1543,11 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   local open_browser=true arg
   for arg in "$@"; do
     case "$arg" in
-      -\?|--help) echo -e "$USAGE"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --no-open) open_browser=false ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
-        echo -e "$USAGE"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -1610,10 +1610,10 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   local verb="${1:-}"
   case "$verb" in
     status|prepare|publish|pages) shift; "__chief_release_cmd_${verb}" "$@" ;;
-    ""|-\?|--help) echo -e "$USAGE" ;;
+    ""|-\?|--help) __chief_help_print "${USAGE}" ;;
     *)
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.release command: $verb" >&2
-      echo -e "$USAGE"
+      __chief_help_print "${USAGE}"
       return 1
       ;;
   esac
@@ -1628,7 +1628,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
   __chief_release_ready || return 1
   local mode=status dry=false
   local rc
@@ -1657,9 +1657,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
   local next="" track="" dry=false yes=false admin=false noci=false runtests=false
-  __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
+  __chief_release_parse_opts "$@" || { __chief_help_print "${USAGE}"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
@@ -1705,9 +1705,9 @@ ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
   local next="" track="" dry=false yes=false admin=false noci=false runtests=false
-  __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
+  __chief_release_parse_opts "$@" || { __chief_help_print "${USAGE}"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1

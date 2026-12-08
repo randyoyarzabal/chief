@@ -119,17 +119,17 @@ ${CHIEF_COLOR_BLUE}JSON Format:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No positional arguments allowed"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -279,12 +279,12 @@ Based on techniques shared by Kyle Walker from Red Hat.
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -292,7 +292,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
           namespace="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Multiple namespaces specified. Only one namespace allowed."
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -303,7 +303,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
   # Validate required parameters
   if [[ -z "$namespace" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Namespace is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -464,17 +464,17 @@ Based on techniques shared by Kyle Walker from Red Hat.
         fi
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unexpected argument: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -730,12 +730,12 @@ Based on techniques shared by Kyle Walker from Red Hat.
         fi
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -743,7 +743,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
           namespace="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Multiple namespaces specified. Only one namespace allowed."
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -984,7 +984,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           shift 2
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -993,17 +993,17 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No positional arguments allowed"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -1367,7 +1367,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
 
   # Handle help option and validate required arguments
   if [[ -z "$namespace" || "$namespace" == "-?" || "$namespace" == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -1387,7 +1387,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
           return 1
         fi
         ;;
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       *) __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
@@ -2047,7 +2047,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Check for help first
   if [[ "$1" == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -2068,7 +2068,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           shift 2
         else
           __chief_print_error "Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -2085,7 +2085,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
@@ -2123,7 +2123,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate cluster name is provided for non-list mode
   if [[ -z "$cluster" ]]; then
     __chief_print_error "Cluster name is required (or use -l/--list-only to list available clusters)"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -2602,7 +2602,7 @@ your terminal session is secure when displaying these credentials."
 
   # Check for help first
   if [[ "$1" == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -2619,12 +2619,12 @@ your terminal session is secure when displaying these credentials."
           shift 2
         else
           __chief_print_error "Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
@@ -2654,7 +2654,7 @@ your terminal session is secure when displaying these credentials."
   # Validate cluster name is provided for non-list mode
   if [[ -z "$cluster" ]]; then
     __chief_print_error "Cluster name is required (or use -l to list available clusters)"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -2722,7 +2722,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
 
   # Handle help option and validate required arguments
   if [[ -z "$namespace" || "$namespace" == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -2732,7 +2732,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     case $1 in
       -n|--dry-run) dry_run=true; shift ;;
       --no-confirm) no_confirm=true; shift ;;
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       *) __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
@@ -3120,7 +3120,7 @@ Default table format shows:
 
   # Check for help first
   if [[ "$1" == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -3133,7 +3133,7 @@ Default table format shows:
           shift 2
         else
           __chief_print_error "Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -3152,7 +3152,7 @@ Default table format shows:
           esac
         else
           __chief_print_error "Output format is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -3166,7 +3166,7 @@ Default table format shows:
           shift 2
         else
           __chief_print_error "Timeout must be a positive integer"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -3176,17 +3176,17 @@ Default table format shows:
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         __chief_print_error "Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         __chief_print_error "Unexpected argument: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac

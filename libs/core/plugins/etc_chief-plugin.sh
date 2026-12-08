@@ -78,12 +78,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -93,7 +93,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           target_dir="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -104,7 +104,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate required parameters
   if [[ -z "$permissions" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Permissions argument is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -254,12 +254,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -269,7 +269,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           target_dir="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -280,7 +280,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate required parameters
   if [[ -z "$permissions" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Permissions argument is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -469,12 +469,12 @@ before running this command. Wrong disk number will destroy data!
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -484,7 +484,7 @@ before running this command. Wrong disk number will destroy data!
           disk_number="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -495,7 +495,7 @@ before running this command. Wrong disk number will destroy data!
   # Validate required arguments
   if [[ -z "$iso_file" || -z "$disk_number" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Both ISO file and disk number are required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -787,12 +787,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -802,7 +802,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           dest_dir="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -813,7 +813,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate required arguments
   if [[ -z "$source_dir" || -z "$dest_dir" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Both source and destination directories are required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -985,7 +985,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME ~/.cipher_key --force  # Overwrite existing
 "
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]] || ([[ ! -z $2 ]] && [[ $2 != '--force' ]]); then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1070,12 +1070,12 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -1083,7 +1083,7 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
           session_name="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -1093,7 +1093,7 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
 
   if [[ -z "$session_name" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Session name is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1194,12 +1194,12 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -1207,7 +1207,7 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
           session_name="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -1240,7 +1240,7 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
 
   if [[ -z "$session_name" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Session name is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1299,7 +1299,7 @@ ${CHIEF_COLOR_BLUE}Setup Mount Point:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $3 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1372,7 +1372,7 @@ This compares file names only, not file contents. Use diff for content compariso
 "
 
   if [[ -z $2 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1452,7 +1452,7 @@ ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR} https://www.computerhope.com/unix
 "
 
   if [[ -z $2 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1521,7 +1521,7 @@ This command may require administrator privileges on some systems.
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1580,7 +1580,7 @@ ${CHIEF_COLOR_BLUE}Usage in Scripts:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -1706,19 +1706,19 @@ exist in the source. Always test with --dry-run first when using --delete.
       -x|--exclude)
         if [[ -z "$2" ]]; then
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --exclude requires a pattern"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         exclude_patterns+=("$2")
         shift 2
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -1728,7 +1728,7 @@ exist in the source. Always test with --dry-run first when using --delete.
           dest_dir="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -1739,7 +1739,7 @@ exist in the source. Always test with --dry-run first when using --delete.
   # Validate required arguments
   if [[ -z "$source_dir" || -z "$dest_dir" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Both source and destination directories are required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1920,13 +1920,13 @@ ${CHIEF_COLOR_BLUE}Interactive Prompts:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
   if [[ -z $1 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} A question is required" >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1988,13 +1988,13 @@ ${CHIEF_COLOR_BLUE}Usage in Scripts:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
   if [[ -z $1 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Prompt message is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -2041,7 +2041,7 @@ ${CHIEF_COLOR_BLUE}Speed Guide:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -2101,7 +2101,7 @@ Output variable is set in the caller's environment for access after completion.
   local legacy=()
   [[ "$1" == --legacy ]] && legacy=(--legacy) && shift
   if [[ -z $3 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 

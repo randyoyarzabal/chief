@@ -319,7 +319,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
@@ -530,7 +530,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
@@ -555,7 +555,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Only cert_name is required
   if [[ -z "$cert_name" ]]; then
     __chief_ssl_error "Certificate name is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -781,12 +781,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -794,7 +794,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           cert_file="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Multiple certificate files specified. Only one file allowed."
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -805,7 +805,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate certificate file
   if [[ -z "$cert_file" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Certificate file is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1128,12 +1128,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -1145,7 +1145,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           output_file="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Too many arguments"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -1156,7 +1156,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate required parameters
   if [[ -z "$hostname" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Hostname is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -1376,7 +1376,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -d|--days)

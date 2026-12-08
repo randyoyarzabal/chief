@@ -74,7 +74,7 @@ The same rules as a plugin that might become contrib apply to a shared tarball: 
 
 ## Color-coded help
 
-Every command stores its help in `local USAGE` and prints it with `echo -e "${USAGE}"`. `-?` and `--help` print it and return 0. This is the same block as `chief.etc_chmod-f` and `chief.plugin repo`.
+Every command stores its help in `local USAGE` and prints it with `__chief_help_print "${USAGE}"`, which joins prose lines into paragraphs and wraps them to the terminal's width. Indent anything that is formatting (option and example columns), or start it with `- `, `1.` or `Usage:`; those lines print as written. Write prose without worrying about line length. `-?` and `--help` print it and return 0. This is the same block as `chief.etc_chmod-f` and `chief.plugin repo`.
 
 Section labels, in this order. Skip a section that has nothing to say.
 
@@ -89,7 +89,7 @@ Section labels, in this order. Skip a section that has nothing to say.
 
 `Options:` includes `-?, --help`. Errors use `${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR}` on stderr. When the color variables are unset, the labels still print.
 
-Put `USAGE` in the command function so `$FUNCNAME` is the command name. The first line is the cyan `Usage:` label, then the command. Then yellow `Description:`, blue `Arguments:` and `Options:` when they exist, a green list when you need one (`Commands:`, `Features:`, `Files:`, `Requires:`), and yellow `Examples:`. Print with `echo -e "${USAGE}"`. Do not invent a second help layout.
+Put `USAGE` in the command function so `$FUNCNAME` is the command name. The first line is the cyan `Usage:` label, then the command. Then yellow `Description:`, blue `Arguments:` and `Options:` when they exist, a green list when you need one (`Commands:`, `Features:`, `Files:`, `Requires:`), and yellow `Examples:`. Print with `__chief_help_print "${USAGE}"`. Do not invent a second help layout.
 
 ## Backend tools
 

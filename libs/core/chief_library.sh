@@ -507,13 +507,13 @@ chief.bash_profile, chief.bashrc and chief.profile always source their file afte
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
   if [[ -z "$1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} File path is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -530,7 +530,7 @@ chief.bash_profile, chief.bashrc and chief.profile always source their file afte
       ;;
     *)
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $2"
-      echo -e "${USAGE}"
+      __chief_help_print "${USAGE}"
       return 1
       ;;
   esac
@@ -883,9 +883,10 @@ function chief.host_is() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <pattern> [pattern...]
        if $FUNCNAME <pattern>; then ...; fi      (in a file)
 
-${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a config/profile helper. Use it in .chief_shared-profile.sh,
-.chief_shared-config.sh or users/<you>/profile.sh and config.sh. At the prompt it
-prints nothing: it only sets the exit status.
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a helper for the shared profile and shared config. Use it in
+.chief_shared-profile.sh (chief.config profile) or .chief_shared-config.sh (chief.config shared),
+or your own users/<you>/profile.sh and config.sh (--personal). At the prompt it prints nothing;
+it only sets the exit status.
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 True (exit 0) when this host or login matches any pattern, so one shared file can hold
@@ -912,7 +913,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 This host: $(__chief_host_name)  (as $(__chief_host_login)@$(__chief_host_name))
 "
   if [[ $# -eq 0 || $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     [[ $# -eq 0 ]] && return 2
     return 0
   fi
@@ -954,9 +955,9 @@ fi
 function chief.on_startup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> [args...]
 
-${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a config/profile helper. Use it in .chief_shared-profile.sh,
-users/<you>/profile.sh or a plugin file. At the prompt, start-up is over, so it just
-runs the command: the same as typing the command itself.
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a helper for the shared profile. Use it in .chief_shared-profile.sh
+(chief.config profile), your own users/<you>/profile.sh (chief.config profile --personal), or a
+plugin file. At the prompt, start-up is over, so it just runs the command: the same as typing it.
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Run a command once, at the end of Chief's start-up (after plugins load), not on chief.reload.
@@ -972,7 +973,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME \"[[ \\\$- == *i* ]] && curl -s 'wttr.in/?0uq'\"
 "
   if [[ $# -eq 0 || $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     [[ $# -eq 0 ]] && return 2
     return 0
   fi
@@ -1407,7 +1408,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config profile --personal
 "
   if __chief_shared_wants_help "$@"; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local personal=false gui=false arg file
@@ -1415,7 +1416,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     case "$arg" in
       --personal) personal=true ;;
       --code|--vscode) gui=true ;;
-      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; echo -e "${USAGE}"; return 1 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; __chief_help_print "${USAGE}"; return 1 ;;
     esac
   done
   local out made edited=true
@@ -1457,7 +1458,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config shared --personal
 "
   if __chief_shared_wants_help "$@"; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local personal=false gui=false arg
@@ -1465,7 +1466,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     case "$arg" in
       --personal) personal=true ;;
       --code|--vscode) gui=true ;;
-      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; echo -e "${USAGE}"; return 1 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; __chief_help_print "${USAGE}"; return 1 ;;
     esac
   done
   __chief_shared_config_edit "$personal" "$gui"
@@ -2556,6 +2557,43 @@ function __chief.banner {
   __chief_stale_hint
 }
 
+# Print a command's help (its USAGE text) to fit the terminal. Consecutive prose lines are one
+# paragraph: they're joined and wrapped at word boundaries to the terminal's width. Formatting
+# is kept as written: indented lines (options, examples, columns), Usage: lines, list items
+# (- * 1.), headers ("Options:"), and blank lines. A line ending in ":" ends its paragraph. A "Name: text" line starts a new
+# paragraph. Not a terminal (a pipe, a file, tests): each paragraph stays on one line.
+function __chief_help_print() {
+  local width="${CHIEF_HELP_WIDTH:-0}"   # CHIEF_HELP_WIDTH: a fixed width (tests)
+  if [[ "$width" == 0 && -t 1 ]]; then
+    width="${COLUMNS:-}"
+    [[ "$width" =~ ^[0-9]+$ ]] || width="$(tput cols 2>/dev/null)"
+    [[ "$width" =~ ^[0-9]+$ && "$width" -gt 20 ]] || width=80
+  fi
+  printf '%b\n' "$*" | awk -v w="$width" '
+    function vis(s) { gsub(/\033\[[0-9;]*m/, "", s); return s }
+    function wrap(t,   n, i, words, line, ll, wl) {
+      n = split(t, words, " "); line = ""; ll = 0
+      for (i = 1; i <= n; i++) {
+        wl = length(vis(words[i]))
+        if (ll > 0 && ll + 1 + wl > w) { print line; line = words[i]; ll = wl }
+        else if (ll > 0) { line = line " " words[i]; ll += 1 + wl }
+        else { line = words[i]; ll = wl }
+      }
+      if (line != "") print line
+    }
+    function flush() { if (p != "") { if (w > 0) wrap(p); else print p }; p = "" }
+    {
+      v = vis($0)
+      if (v ~ /^[ \t]*$/ || v ~ /^[ \t]/ || (v ~ /^[A-Z][A-Za-z ]*:[ \t]*$/ && length(v) <= 34) || v ~ /^Usage:/ || v ~ /^[-*] / || v ~ /^[0-9]+[.)] /) {
+        flush(); print; next
+      }
+      if (v ~ /^[A-Z][A-Za-z ]*: /) flush()
+      p = (p == "" ? $0 : p " " $0)
+      if (v ~ /:[ \t]*$/) flush()   # a sentence that introduces a list ends its paragraph
+    }
+    END { flush() }'
+}
+
 # Did Chief's files change since this shell loaded them (a manual branch switch, git pull,
 # or an update from another terminal)? Compare the loaded version with the VERSION file on
 # disk and, if they differ, say how to catch up. Shown under the banner (chief.help,
@@ -2696,7 +2734,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -2740,7 +2778,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4076,7 +4114,7 @@ function chief.root() {
 Change directory (cd) into the Chief utility root installation directory."
 
   if [[ $1 == "-?" ]]; then
-    echo "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4102,7 +4140,7 @@ Check which hosts are pinned: chief.ssh_status
 "
 
   if [[ $1 == "-?" ]]; then
-    echo "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4130,7 +4168,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4326,7 +4364,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local host="" key="" dry_run=false assume_yes=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --dry-run) dry_run=true ;;
       --yes|-y) assume_yes=true ;;
       -*) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2; return 1 ;;
@@ -4336,7 +4374,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     shift
   done
   if [[ -z "$host" || -z "$key" ]]; then
-    echo -e "${USAGE}"; return 1
+    __chief_help_print "${USAGE}"; return 1
   fi
   if [[ "$host" =~ [[:space:],] ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} host must be a single name: $host" >&2; return 1
@@ -4486,7 +4524,7 @@ Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.conf
 "
 
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   
@@ -4587,7 +4625,7 @@ You can also manually update by running git pull in the Chief directory.
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4875,7 +4913,7 @@ Run the install script again to reinstall Chief with your backed up configuratio
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4997,7 +5035,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     profile) shift; __chief_shared_profile_edit "$@"; return ;;
   esac
   if __chief_shared_wants_help "$@"; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   for arg in "$@"; do
@@ -5123,7 +5161,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -5168,7 +5206,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   else
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Missing required arguments"
     echo -e "Usage: config_name value OR config_name=value"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   # A setting name is letters, digits and _ only: it goes into grep patterns below.
@@ -5786,12 +5824,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -6330,7 +6368,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -7072,7 +7110,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -o|--output)
@@ -7087,7 +7125,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7099,7 +7137,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $name ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} pack requires a plugin name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   name="$(__chief_lower "$name")"
@@ -7236,7 +7274,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --path)
@@ -7255,7 +7293,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7267,7 +7305,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $src ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} install requires a .tgz file or a GitHub URL." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ -n $path_opt && ( $path_opt == /* || $path_opt == *".."* ) ]]; then
@@ -7453,7 +7491,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --yes)
@@ -7462,7 +7500,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7474,7 +7512,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $name ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete requires a plugin name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   name="$(__chief_lower "$name")"
@@ -7595,12 +7633,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7612,7 +7650,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $name ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} init requires a plugin name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   __chief_plugin_write_skeleton "$name"
@@ -7644,11 +7682,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local dir="" yes=false phys name root root_phys entry current="" seen=false
   while [[ $# -gt 0 ]]; do
     case $1 in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --yes) yes=true; shift ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7660,7 +7698,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $dir ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} link requires a package folder or a plugin file." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ "$dir" == "~" ]]; then
@@ -7740,11 +7778,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local arg="" yes=false entry match="" current="" removed=false
   while [[ $# -gt 0 ]]; do
     case $1 in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --yes) yes=true; shift ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7756,7 +7794,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $arg ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unlink requires a plugin name or a folder." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ "$arg" == "~" ]]; then
@@ -8002,7 +8040,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --code|--vscode)
@@ -8011,7 +8049,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -8085,17 +8123,17 @@ ${CHIEF_COLOR_YELLOW}File Location:${CHIEF_NO_COLOR}
         return
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unexpected argument: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -8160,17 +8198,17 @@ Use chief.bash_profile for most Chief and personal configurations.
         return
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unexpected argument: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -8236,17 +8274,17 @@ Use ~/.profile for cross-shell environment settings and ~/.bash_profile for bash
         return
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unexpected argument: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -8456,8 +8494,9 @@ function __chief_complete_register() {
 function chief.complete() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> <word>...
 
-${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a config/profile helper for plugin files. Call it in your plugin
-file, after the function. At the prompt it works only until this shell closes.
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a helper for plugin files. Call it in your plugin file
+(<name>_chief-plugin.sh, opened with chief.plugin <name>), on its own line right after the function
+it completes. At the prompt it works only until this shell closes.
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
@@ -8474,7 +8513,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.complete chief.mytool list show --verbose
 "
   if [[ $# -lt 2 || "$1" == "-?" || "$1" == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     [[ "$1" == "-?" || "$1" == "--help" ]] && return 0
     return 1
   fi
@@ -8528,7 +8567,7 @@ Open a new terminal for a complete reset.
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -9033,7 +9072,7 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Cross-references runtime status with file locations"
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
