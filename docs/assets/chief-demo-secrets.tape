@@ -32,25 +32,25 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "chief.secrets_file-load"
+Type "chief.secrets load"
 Type@30ms "   # asks for the password"
 Enter
 Sleep 1.5s
 Type@80ms "demo-pass"
 Enter
 Sleep 2.5s
-Type "chief.secrets_password-save"
+Type "chief.secrets save"
 Type@30ms "   # once: macOS Keychain or Linux keyring"
 Enter
 Sleep 1.5s
 Type@80ms "demo-pass"
 Enter
 Sleep 2.5s
-Type "chief.secrets_password-status"
+Type "chief.secrets status"
 Type@30ms "   # where the password comes from"
 Enter
 Sleep 3s
-Type "chief.secrets_file-load"
+Type "chief.secrets load"
 Type@30ms "   # no password prompt now"
 Enter
 Sleep 8s

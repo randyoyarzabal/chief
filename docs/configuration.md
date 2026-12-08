@@ -21,9 +21,9 @@ Advanced configuration options, multi-system setup, and team collaboration workf
 
 ## Configuration Management
 
-Chief is highly customizable. Use `chief.config` to edit the config file or `chief.config-set <option> <value>` for direct command-line configuration.
+Chief is highly customizable. Use `chief.config` to edit the config file or `chief.config set <option> <value>` for direct command-line configuration.
 
-**Interactive Behavior:** By default, `chief.config-set` prompts for confirmation before modifying your configuration file. Use `--yes` (or `-y`) to skip prompts for scripting.
+**Interactive Behavior:** By default, `chief.config set` prompts for confirmation before modifying your configuration file. Use `--yes` (or `-y`) to skip prompts for scripting.
 
 ### Basic Configuration Commands
 
@@ -32,24 +32,24 @@ Chief is highly customizable. Use `chief.config` to edit the config file or `chi
 chief.config
 
 # Set configuration variables directly (use option name without CHIEF_CFG_ prefix)
-chief.config-set banner false         # Sets CHIEF_CFG_BANNER=false (prompts for confirmation)
-chief.config-set banner=false         # Same as above using key=value syntax
-chief.config-set --yes prompt true    # Sets CHIEF_CFG_PROMPT=true (no prompt)  
-chief.config-set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts for confirmation)
+chief.config set banner false         # Sets CHIEF_CFG_BANNER=false (prompts for confirmation)
+chief.config set banner=false         # Same as above using key=value syntax
+chief.config set --yes prompt true    # Sets CHIEF_CFG_PROMPT=true (no prompt)  
+chief.config set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts for confirmation)
 
 # Every setting: the value in effect, the layer it came from (host, shared, personal or
 # default) and what it overrides
-chief.config --list                   # same as chief.config-set --list
+chief.config list                   # same as chief.config set --list
 
 # Update configuration with new template options (perfect for upgrades)
-chief.config-update                   # Add missing options, handle renames, drop retired settings
-chief.config-update --dry-run         # Preview changes without applying them
+chief.config update                   # Add missing options, handle renames, drop retired settings
+chief.config update --dry-run         # Preview changes without applying them
 
 # Disable interactive prompts globally
-chief.config-set config_set_interactive false
+chief.config set config_set_interactive false
 ```
 
-**When a change takes effect.** `chief.config-set` (and `chief.reload`) reload Chief's library and plugins, so most changes apply right away. A few settings are applied only when a terminal starts. For those, `chief.config-set` saves the change but skips the reload (it couldn't apply them, so it would only print noise) and prints a yellow **Note** with what to do:
+**When a change takes effect.** `chief.config set` (and `chief.reload`) reload Chief's library and plugins, so most changes apply right away. A few settings are applied only when a terminal starts. For those, `chief.config set` saves the change but skips the reload (it couldn't apply them, so it would only print noise) and prints a yellow **Note** with what to do:
 
 | Setting | When it takes effect |
 |---------|----------------------|
@@ -71,8 +71,8 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_BANNER_STYLE` | `"full"` | Banner logo: `full` (classic) or `compact` (a 3-line, 13-column logo that leaves more room on narrow screens) |
 | `CHIEF_CFG_HINTS` | `true` | Display helpful tips on startup |
 | `CHIEF_CFG_VERBOSE` | `false` | Show output while plugins and SSH keys load at start-up |
-| `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config-set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
-| `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config-set default_editor_path "vim"` |
+| `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
+| `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config set default_editor_path "vim"` |
 | `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
 | `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so Oh My Bash, Starship, or your own prompt stays in place |
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
@@ -86,7 +86,7 @@ chief.config-set config_set_interactive false
 | `CHIEF_CFG_SHORT_PATH` | `false` | Show only current directory name in prompt |
 | `CHIEF_CFG_COLORED_LS` | `false` | Colorize ls command output |
 | `CHIEF_CFG_COMPLETION` | `false` | Tab completion for `chief.*` commands (Bash 4+). See [Tab completion](#tab-completion) |
-| `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config-set` |
+| `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config set` |
 | `CHIEF_CFG_CONFIG_UPDATE_BACKUP` | `true` | Create backups during config updates (only when changes made) |
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
 | `CHIEF_CFG_SSH_LOAD_KEYS` | `false` | Load SSH keys into ssh-agent at start-up and on `chief.reload` |
@@ -148,7 +148,7 @@ chief.plugin status               # Show which plugins are enabled/disabled
 **In configuration:** set `CHIEF_CFG_PLUGINS_DISABLED_CORE` and/or `CHIEF_CFG_PLUGINS_DISABLED_USER` in your config file. Both accept comma- or space-separated names. Core plugin names are the built-in ones (e.g. `aws`, `git`, `ssl`); user plugin names are the prefixes of your `*_chief-plugin.sh` files (e.g. `bc`, `lab`).
 
 ```bash
-# In chief.config or via chief.config-set:
+# In chief.config or via chief.config set:
 CHIEF_CFG_PLUGINS_DISABLED_CORE="aws,ssl"    # Skip core aws and ssl
 CHIEF_CFG_PLUGINS_DISABLED_USER="lab"       # Skip user plugin "lab"
 ```
@@ -197,9 +197,9 @@ Chief does not ship `cg`. Copy that package into your plugins repo. On a host th
 The banner shows short status items to the right of the logo. Choose which ones and their order with `CHIEF_CFG_BANNER_INDICATORS`, and pick a smaller logo for narrow screens with `CHIEF_CFG_BANNER_STYLE`:
 
 ```bash
-chief.config-set banner_indicators "tracking secrets"   # just these two, in this order
-chief.config-set banner_indicators ""                   # logo and version only
-chief.config-set banner_style compact                   # smaller logo
+chief.config set banner_indicators "tracking secrets"   # just these two, in this order
+chief.config set banner_indicators ""                   # logo and version only
+chief.config set banner_style compact                   # smaller logo
 ```
 
 | Indicator | Example | Shows |
@@ -207,7 +207,7 @@ chief.config-set banner_style compact                   # smaller logo
 | `alias` | `alias: cf.* = chief.*` | Your `CHIEF_CFG_ALIAS` and what it stands for (only when set) |
 | `plugins` | `plugins: 22 on, 4 off · git, manual update` | Plugins loaded and turned off (core, contrib, user), and where user plugins come from |
 | `tracking` | `tracking: dev (bleeding-edge, auto)` | The branch Chief updates from |
-| `secrets` | `secrets: loaded, silent` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (loaded with `--quiet`), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets_file-load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
+| `secrets` | `secrets: loaded, silent` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (loaded with `--quiet`), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
 
 The banner keeps its size. Indicators fill the logo's lines (4 in the full style, 3 in the compact one), with any extras sharing the last line after a ` · `. An indicator with nothing to show takes no line.
 
@@ -223,16 +223,16 @@ The banner keeps its size. Indicators fill the logo's lines (4 in the full style
 v3.2.1-dev [MacOS]
 ```
 
-Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config-update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
+Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
 
 ### SSH Key Auto-loading
 
 ```bash
 # Turn on auto-loading (keys come from ~/.ssh):
-chief.config-set ssh_load_keys true
+chief.config set ssh_load_keys true
 
 # Optional: load from a different directory instead of ~/.ssh
-chief.config-set ssh_keys_path "$HOME/keys"
+chief.config set ssh_keys_path "$HOME/keys"
 
 # Chief loads all *.key files (and legacy *.private)
 # Supports RSA, ed25519, and other key types
@@ -269,16 +269,16 @@ CHIEF_CFG_GIT_PROMPT=true
 Above: each style on two lines in a git checkout, with `CHIEF_CFG_PROMPT_RIGHT=true` and `CHIEF_CFG_PROMPT_CLOCK="12"` (legacy has no right side).
 
 - `blocks` and `classic` draw their arrows with a [Powerline](https://github.com/powerline/fonts) or [Nerd](https://www.nerdfonts.com/) font. Without one the arrows show as boxes; use `lean`, which works with any font. Without a UTF-8 locale, Chief leaves the arrows out.
-- When you set `blocks` or `classic` (`chief.config-set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. If you say no, or the install fails, `chief.config-set` leaves the style as it was, since the new one would only show boxes. With `--yes` it doesn't ask: it prints the install command and leaves the style as it was. A save in `chief.config` only warns.
+- When you set `blocks` or `classic` (`chief.config set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. If you say no, or the install fails, `chief.config set` leaves the style as it was, since the new one would only show boxes. With `--yes` it doesn't ask: it prints the install command and leaves the style as it was. A save in `chief.config` only warns.
 - `blocks`, `classic` and `lean` need Bash 4.4 or newer. On an older Bash (such as macOS's `/bin/bash` 3.2) Chief warns once at start-up and uses `legacy`. An unknown style name does the same.
 - `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side: ✓ or ✘ with the last exit code, the Python virtual environment (moved from the front), how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt.
 - `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (every style): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
 
 ```bash
-chief.config-set prompt_style lean
-chief.config-set prompt_right true
-chief.config-set prompt_host auto
-chief.config-set prompt_user auto
+chief.config set prompt_style lean
+chief.config set prompt_right true
+chief.config set prompt_host auto
+chief.config set prompt_user auto
 ```
 
 ### Tab completion
@@ -286,17 +286,18 @@ chief.config-set prompt_user auto
 Tab completion for Chief's commands is off by default. With hints on, start-up says how to turn it on:
 
 ```bash
-chief.config-set completion true
+chief.config set completion true
 ```
 
 It needs Bash 4 or newer and applies right away (Chief reloads). Then Tab completes:
 
 - **Options** of any `chief.*` command: `chief.help --<Tab>` offers `--compact --help --search`.
-- **`chief.config-set`**: setting names, then their values. `chief.config-set prompt_style <Tab>` offers `legacy blocks classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
+- **`chief.config set`**: setting names, then their values. `chief.config set prompt_style <Tab>` offers `legacy blocks classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
 - **`chief.plugin`**: subcommands and your plugin names; after `enable` or `disable`, also `core.<name>` and `contrib.<name>`.
-- **`chief.shared`**: `profile` and `config`.
+- **`chief.config`**: `set update list shared profile`, then each one's options.
+- **`chief.secrets`**: `edit load save status forget`, then each one's options.
 
-The alias form completes the same way (`cf.config-set <Tab>`). Anything else falls back to file names. A command that already has a completion (yours, or bash-completion's) keeps it. Turning it off (`chief.config-set completion false`) removes only the completions Chief added. Plugins can add their own words with `chief.complete` (see [Plugin development](plugin-development.md#tab-completion-for-your-commands)).
+The alias form completes the same way (`cf.config set <Tab>`). Anything else falls back to file names. A command that already has a completion (yours, or bash-completion's) keeps it. Turning it off (`chief.config set completion false`) removes only the completions Chief added. Plugins can add their own words with `chief.complete` (see [Plugin development](plugin-development.md#tab-completion-for-your-commands)).
 
 ### Personal Plugin Sync
 
@@ -323,9 +324,9 @@ One command covers a single machine. The shared repo is what makes the next mach
 
 ```bash
 # Your personal setup works the same everywhere:
-# Laptop:     chief.secrets_file-load → access your secrets
-# Server:     chief.secrets_file-load → same secrets, same functions  
-# CI/CD:      chief.secrets_file-load → consistent automation
+# Laptop:     chief.secrets load → access your secrets
+# Server:     chief.secrets load → same secrets, same functions  
+# CI/CD:      chief.secrets load → consistent automation
 ```
 
 ### Portable Setup Configuration
@@ -343,7 +344,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 chief.plugin repo git@github.com:yourusername/my-plugins.git
 ```
 
-Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.shared profile` and `chief.shared config` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
+Add `--user <name>` when the repo has a `users/` folder. If the repo has no shared files yet, run `chief.config profile` and `chief.config shared` once on a host that already uses it. See [Shared repo: the same Chief everywhere](#shared-repo-the-same-chief-everywhere).
 
 For detailed secrets and vault setup, see: [Secrets and Vault Configuration](configuration.html#secrets-and-vault-configuration)
 
@@ -358,7 +359,7 @@ For detailed secrets and vault setup, see: [Secrets and Vault Configuration](con
 
 ```bash
 chief.plugin update           # Get latest team plugins
-chief.secrets_file-load          # Load secrets when needed
+chief.secrets load          # Load secrets when needed
 chief.plugin mytools           # Edit/create plugins
 chief.whereis my_function      # Find any function instantly
 ```
@@ -384,8 +385,8 @@ chief.plugin repo git@github.com:yourusername/my-plugins.git
 #   chief.plugin repo git@github.com:yourusername/dotfiles.git --path bash/plugins
 
 # Once, if the repo has no shared files yet
-chief.shared profile    # start-up code for every host
-chief.shared config     # Chief settings for every host
+chief.config profile    # start-up code for every host
+chief.config shared     # Chief settings for every host
 ```
 
 Add `--user <name>` for a team repo. Open a new terminal.
@@ -413,7 +414,7 @@ Everything lives at the repo root of a dedicated Chief plugins repo. `--path` an
 | `users/<you>/profile.sh` | You (team repo) | Your start-up code |
 | `users/<you>/secrets` | You (team repo) | Your encrypted secrets (your own password) |
 
-`<you>` is **`CHIEF_CFG_USER`**, your Chief identity, the same on every host even where your login name differs (for example `alice.smith` on a laptop and `deploy` on a server, both `alice`). It's **required in a team repo**: one whose plugins folder has a `users/` folder. A repo only you use, with no `users/` folder, doesn't need it; the shared files are yours there. The repo becomes a team repo when someone first creates `users/<name>/`: only the `--personal` commands do that (`chief.shared profile --personal`, `chief.shared config --personal`, `chief.secrets_file-edit --personal`), and they say so. Close the editor without changes and nothing is kept. From then on, Chief loads only the shared layers on hosts where the user isn't set, and warns at start-up how to set it. Onboarding asks for it when there's a terminal; otherwise use `chief.config-set user <name>`. `chief.status` shows the user and the layers in use.
+`<you>` is **`CHIEF_CFG_USER`**, your Chief identity, the same on every host even where your login name differs (for example `alice.smith` on a laptop and `deploy` on a server, both `alice`). It's **required in a team repo**: one whose plugins folder has a `users/` folder. A repo only you use, with no `users/` folder, doesn't need it; the shared files are yours there. The repo becomes a team repo when someone first creates `users/<name>/`: only the `--personal` commands do that (`chief.config profile --personal`, `chief.config shared --personal`, `chief.secrets edit --personal`), and they say so. Close the editor without changes and nothing is kept. From then on, Chief loads only the shared layers on hosts where the user isn't set, and warns at start-up how to set it. Onboarding asks for it when there's a terminal; otherwise use `chief.config set user <name>`. `chief.status` shows the user and the layers in use.
 
 ### Onboarding a host
 
@@ -434,24 +435,24 @@ chief.plugin repo <git-url>
 
 `chief.plugin repo` is **idempotent**: the same URL/path/user again prints **Already using …** and skips config writes. If the clone directory has local files but is not already a clone of that URL, those files are backed up to `<dir>_backup_<timestamp>` first (same idea as `chief.plugin update`). Config updates use a temp file + `cp` so shells with `noclobber` still work (macOS, Linux, WSL).
 
-Then open a new terminal. On each host, save your secrets passwords once with `chief.secrets_password-save` so they don't prompt.
+Then open a new terminal. On each host, save your secrets passwords once with `chief.secrets save` so they don't prompt.
 
 ### Settings: shared, then yours
 
-Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.shared config` and `chief.shared config --personal` (plain `chief.config` edits this host's file). A save offers to commit and push. Closing the editor with no changes asks nothing.
+Settings apply in this order, later ones winning: this host's `~/.chief_config.sh` (defaults, plus where the repo is), then the shared `.chief_shared-config.sh`, then your `users/<you>/config.sh` (team repo). Edit them with `chief.config shared` and `chief.config shared --personal` (plain `chief.config` edits this host's file). A save offers to commit and push. Closing the editor with no changes asks nothing.
 
-- **One setting from the command line:** `chief.config-set --shared <option> <value>` sets it in the shared settings, and `--personal` in yours (`users/<you>/config.sh`), with the same checks as on this host's config. Then Chief offers to commit and push; with `--yes` it prints the commands instead. Settings that always come from each host's own config (where the repo is, `CHIEF_CFG_USER`, `CHIEF_CFG_BASH_WARN`) are refused.
-- **Every setting, in order:** a shared or personal settings file lists every setting it can set, in the same order and sections as `~/.chief_config.sh`. A setting the file sets is a plain line; the rest are commented out with the default, so each host's own config applies. A setting that isn't true/false has its options in a short comment above it (`# Options: legacy | blocks | classic | lean`); the full explanations stay in `~/.chief_config.sh`. To set one, remove its `#`. Chief keeps the file this way when you open it (`chief.shared config`), when you set something (`chief.config-set --shared`) and when you run `chief.config-update`. If-blocks and other code you add are kept, at the end, so they run after the plain settings. Local-only settings (where the repo is, `CHIEF_CFG_USER`) aren't listed.
+- **One setting from the command line:** `chief.config set --shared <option> <value>` sets it in the shared settings, and `--personal` in yours (`users/<you>/config.sh`), with the same checks as on this host's config. Then Chief offers to commit and push; with `--yes` it prints the commands instead. Settings that always come from each host's own config (where the repo is, `CHIEF_CFG_USER`, `CHIEF_CFG_BASH_WARN`) are refused.
+- **Every setting, in order:** a shared or personal settings file lists every setting it can set, in the same order and sections as `~/.chief_config.sh`. A setting the file sets is a plain line; the rest are commented out with the default, so each host's own config applies. A setting that isn't true/false has its options in a short comment above it (`# Options: legacy | blocks | classic | lean`); the full explanations stay in `~/.chief_config.sh`. To set one, remove its `#`. Chief keeps the file this way when you open it (`chief.config shared`), when you set something (`chief.config set --shared`) and when you run `chief.config update`. If-blocks and other code you add are kept, at the end, so they run after the plain settings. Local-only settings (where the repo is, `CHIEF_CFG_USER`) aren't listed.
 - **Host exceptions** go inside the shared files: `if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi`.
-- **Shared wins:** a setting in `.chief_shared-config.sh` overrides the same setting in every host's `~/.chief_config.sh`, including one you change there with `chief.config-set`. For a value that should differ on one host, put a `chief.host_is` block in the shared file, or leave the setting out of it.
+- **Shared wins:** a setting in `.chief_shared-config.sh` overrides the same setting in every host's `~/.chief_config.sh`, including one you change there with `chief.config set`. For a value that should differ on one host, put a `chief.host_is` block in the shared file, or leave the setting out of it.
 - **Where the repo is** (`CHIEF_CFG_PLUGINS_TYPE`, `_PATH`, `_GIT_REPO`, `_GIT_BRANCH`, `_GIT_PATH`) and **`CHIEF_CFG_USER`** always come from each host's own config. The repo can't redirect itself. Other `CHIEF_CFG_PLUGINS_*` settings, such as the disabled-plugin lists, can be shared.
 - **`CHIEF_CFG_BASH_WARN`** is read before the shared settings apply (Chief checks the Bash version first), so set it in each host's own config.
-- `chief.config-set` warns when the setting you change is also set in the shared layers, since those take precedence.
-- `chief.config` warns after a save when a setting you changed has no effect because a shared layer sets it to something else; it shows the value in effect and where to change it. `chief.shared config` warns the same way when your personal settings override a shared one.
+- `chief.config set` warns when the setting you change is also set in the shared layers, since those take precedence.
+- `chief.config` warns after a save when a setting you changed has no effect because a shared layer sets it to something else; it shows the value in effect and where to change it. `chief.config shared` warns the same way when your personal settings override a shared one.
 - **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_CHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
-- `chief.config-update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
+- `chief.config update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
 
-To see what's in effect and where each value comes from, run `chief.config --list` (or `chief.config-set --list`). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
+To see what's in effect and where each value comes from, run `chief.config list` (or `chief.config set --list`). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
 
 ```
   PROMPT                       shared   "true"  (overrides host: "false")
@@ -460,7 +461,7 @@ To see what's in effect and where each value comes from, run `chief.config --lis
 
 ### Profile: a shared `~/.bash_profile`
 
-`.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.shared profile` and `chief.shared profile --personal`.
+`.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.config profile` and `chief.config profile --personal`.
 
 - They run **once per shell, before plugins load**, so plugins see their exports (for example variables a plugin reads while loading). `chief.reload` doesn't re-run them.
 - Order: shared, then yours, then each host's `~/.bash_profile`. Lines after `source …/chief.sh` there can override both.
@@ -512,9 +513,9 @@ if ! chief.host_is 'root@*'; then CHIEF_CFG_SECRETS_LOAD=true; fi               
 
 ### Secrets: shared AND personal AND this host
 
-`chief.secrets_file-edit` and `chief.secrets_file-load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
+`chief.secrets edit` and `chief.secrets load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
 
-`chief.secrets_file-load` with no file loads **every** secrets file that exists, in this order (later files override earlier ones that set the same variable):
+`chief.secrets load` with no file loads **every** secrets file that exists, in this order (later files override earlier ones that set the same variable):
 
 | Layer | File | Follows you? |
 |-------|------|--------------|
@@ -523,9 +524,9 @@ if ! chief.host_is 'root@*'; then CHIEF_CFG_SECRETS_LOAD=true; fi               
 | `--local` | `~/.chief_user-secrets` | No; never leaves the host |
 
 - A failing file (wrong password, say) doesn't stop the others; Chief says which one it skipped.
-- **No flag is the usual edit.** `chief.secrets_file-edit` opens the only secrets file that exists and does not ask. If more than one exists, or none do, it asks. `--shared`, `--personal`, and `--local` name a file when you do not want that one. Editing a shared or personal file offers to commit and push it.
+- **No flag is the usual edit.** `chief.secrets edit` opens the only secrets file that exists and does not ask. If more than one exists, or none do, it asks. `--shared`, `--personal`, and `--local` name a file when you do not want that one. Editing a shared or personal file offers to commit and push it.
 - **Personal secrets in a team repo:** teammates hold a copy of your encrypted file and could try to guess the password offline, so make it long and unique. Anything too sensitive for that belongs in `--local`.
-- Saved passwords (`chief.secrets_password-save --personal`, etc.) are per file and per host.
+- Saved passwords (`chief.secrets save --personal`, etc.) are per file and per host.
 
 ---
 
@@ -646,14 +647,14 @@ Each team member points Chief to your existing repository:
 
 ```bash
 # Configure Chief to use your existing team repo
-chief.config-set plugins_git_repo "git@github.com:yourteam/existing-repo.git"
-chief.config-set plugins_git_branch "main"
-chief.config-set plugins_path "$HOME/team-repo"
-chief.config-set plugins_git_path "tools/bash-plugins"  # Relative path to plugin files
-chief.config-set plugins_check_updates true
+chief.config set plugins_git_repo "git@github.com:yourteam/existing-repo.git"
+chief.config set plugins_git_branch "main"
+chief.config set plugins_path "$HOME/team-repo"
+chief.config set plugins_git_path "tools/bash-plugins"  # Relative path to plugin files
+chief.config set plugins_check_updates true
 
 # Set to remote LAST - Chief will offer to update plugins when git config is ready
-chief.config-set plugins_type remote
+chief.config set plugins_type remote
 
 # Restart terminal or reload Chief
 chief.reload
@@ -726,7 +727,7 @@ function devops.logs() {
 EOF
 
 # Add team secrets (encrypted)
-chief.secrets_file-edit .chief_shared-secrets
+chief.secrets edit .chief_shared-secrets
 # Add shared environment variables, API keys, etc.
 
 # Commit and push
@@ -739,10 +740,10 @@ git push -u origin main
 
 ```bash
 # Configure Chief for team repository
-chief.config-set plugins_git_repo "git@github.com:yourteam/team-bash-plugins.git"
-chief.config-set plugins_path "$HOME/team_plugins"
-chief.config-set plugins_check_updates true
-chief.config-set plugins_type remote
+chief.config set plugins_git_repo "git@github.com:yourteam/team-bash-plugins.git"
+chief.config set plugins_path "$HOME/team_plugins"
+chief.config set plugins_check_updates true
+chief.config set plugins_type remote
 
 # Team functions and vault are now available
 devops.deploy production
@@ -759,50 +760,50 @@ Chief provides two separate mechanisms:
 
 ### Secrets plugin: creating and loading encrypted files
 
-`chief.secrets_file-edit` and `chief.secrets_file-load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
+`chief.secrets edit` and `chief.secrets load` with no arguments use the only secrets file and do not ask. When that file is `.chief_shared-secrets` in the plugins repo, the same secrets are on every host that uses the repo. Edit asks only when more than one file exists. Load with no arguments loads every secrets file that exists, which in that case is the same one. `--shared`, `--personal`, `--local`, and a custom path are only for a different file.
 
 ```bash
 # Usual: the only secrets file. A path is only when you want a different file.
-chief.secrets_file-edit
-chief.secrets_file-load
+chief.secrets edit
+chief.secrets load
 
 # Create the shared secrets file by path (encrypted; backend: gpg or ansible)
-chief.secrets_file-edit .chief_shared-secrets
+chief.secrets edit .chief_shared-secrets
 
 # Create personal secrets file
-chief.secrets_file-edit ~/.my-personal-secrets
+chief.secrets edit ~/.my-personal-secrets
 
 # Load secrets into shell (decrypt and source)
-chief.secrets_file-load .chief_shared-secrets
+chief.secrets load .chief_shared-secrets
 # ...without the "Success" line (errors still show)
-chief.secrets_file-load --quiet
+chief.secrets load --quiet
 
 # Load them in every new terminal (instead of a line in ~/.bash_profile)
-chief.config-set secrets_load true
+chief.config set secrets_load true
 
 # See what this shell loaded, how (manually / at start-up / by a start-up file) and whether silently
 chief.status
-chief.secrets_password-status
-chief.secrets_file-load ~/.my-personal-secrets
+chief.secrets status
+chief.secrets load ~/.my-personal-secrets
 ```
 
 - **Backends**: Ansible Vault (`ansible-vault`) or GPG (symmetric AES256). Use `--backend=gpg` or `--backend=ansible` when creating; backend is auto-detected when editing or loading.
 - **Password**: Chief takes the first of these that's available. Password file env vars (Ansible: `ANSIBLE_VAULT_PASSWORD_FILE`; GPG: `CHIEF_SECRETS_PASSWORD_FILE`), then a saved password, then a prompt.
-- **Saved password (no prompts, no clear-text file)**: `chief.secrets_password-save [file]` asks for the file's password at a prompt (never as an argument, environment variable or piped input), checks that it opens the file, and saves it:
+- **Saved password (no prompts, no clear-text file)**: `chief.secrets save [file]` asks for the file's password at a prompt (never as an argument, environment variable or piped input), checks that it opens the file, and saves it:
   - **macOS**: in your login Keychain.
   - **Linux desktop**: in the keyring through `secret-tool` (libsecret), when a keyring service is running. That's a Linux desktop session, where GNOME Keyring or KWallet runs and unlocks when you log in. It needs `secret-tool`: package `libsecret-tools` on Debian/Ubuntu, `libsecret` on Fedora and Arch.
-  - **Linux servers** (you SSH in, no desktop): usually no keyring service runs, so Chief uses the file store below, and `chief.secrets_password-save` and `chief.secrets_password-status` say why. A keyring can be set up on a server (for example `gnome-keyring` unlocked through PAM at login), but it's only open while you're logged in and is rarely worth it. Otherwise, don't save the password there and type it when you load.
+  - **Linux servers** (you SSH in, no desktop): usually no keyring service runs, so Chief uses the file store below, and `chief.secrets save` and `chief.secrets status` say why. A keyring can be set up on a server (for example `gnome-keyring` unlocked through PAM at login), but it's only open while you're logged in and is rarely worth it. Otherwise, don't save the password there and type it when you load.
   - **Elsewhere** (for example headless servers): in `~/.chief_secrets-store/` (folder 700), encrypted with a random key kept beside it (600). This is **obfuscation, not protection**: it keeps the password out of casual reads, backups and git, but anyone who can read your account can recover it. Force a store with `--store=keychain` or `--store=file`.
   - **Already saved?** It says where, and whether that password still opens the file, then asks before replacing it. The default is to keep a working one and replace one that no longer works; `-y` replaces without asking. A replaced password in the other store (Keychain vs. file) is removed, so the new one is the one used.
-  - `chief.secrets_password-status [file]` shows where the password will come from; `chief.secrets_password-remove [file]` forgets it. A saved Keychain item stays tied to the secrets file's path. When that file has moved and the old path is gone, load uses the one saved `chief-secrets` item for that filename instead of asking again, and does not create a second item. Two old items for the same filename are left alone, and load asks. `--rekey` updates a saved GPG password automatically; for Ansible Vault (which asks for the new password itself) it removes the outdated one and tells you to save the new one.
-- **Changing the password (re-key)**: `chief.secrets_file-edit <file> --rekey` changes the password of an existing file without opening the editor, for both backends. It asks for the current password (or reads the password file above), then the new one twice; `--new-password-file=PATH` reads the new one from a file instead. If anything fails, the file is left as it was. Afterwards, update any password file that still holds the old password. For a shared team file, tell your team the new password.
-- **Layers**: with a shared repo there are shared, personal (team repo) and host secrets, and `chief.secrets_file-load` loads all that exist. See [Shared repo: Secrets](#secrets-shared-and-personal-and-this-host).
+  - `chief.secrets status [file]` shows where the password will come from; `chief.secrets forget [file]` forgets it. A saved Keychain item stays tied to the secrets file's path. When that file has moved and the old path is gone, load uses the one saved `chief-secrets` item for that filename instead of asking again, and does not create a second item. Two old items for the same filename are left alone, and load asks. `--rekey` updates a saved GPG password automatically; for Ansible Vault (which asks for the new password itself) it removes the outdated one and tells you to save the new one.
+- **Changing the password (re-key)**: `chief.secrets edit <file> --rekey` changes the password of an existing file without opening the editor, for both backends. It asks for the current password (or reads the password file above), then the new one twice; `--new-password-file=PATH` reads the new one from a file instead. If anything fails, the file is left as it was. Afterwards, update any password file that still holds the old password. For a shared team file, tell your team the new password.
+- **Layers**: with a shared repo there are shared, personal (team repo) and host secrets, and `chief.secrets load` loads all that exist. See [Shared repo: Secrets](#secrets-shared-and-personal-and-this-host).
 - **Shared secrets**: `CHIEF_CFG_PLUGINS_PATH/.chief_shared-secrets`. Legacy name `.chief_shared-vault` is deprecated.
 - **Personal secrets**: `~/.chief_user-secrets` (or legacy `~/.chief_user-vault`).
 
 ### Load secrets at start-up
 
-Instead of a `chief.secrets_file-load` line in `~/.bash_profile`, let Chief load them. It loads every secrets file that exists (shared, personal, this host), quietly, after plugins load and before the banner, so the banner's secrets indicator shows `loaded`.
+Instead of a `chief.secrets load` line in `~/.bash_profile`, let Chief load them. It loads every secrets file that exists (shared, personal, this host), quietly, after plugins load and before the banner, so the banner's secrets indicator shows `loaded`.
 
 | Setting | Values | Shells |
 |---|---|---|
@@ -810,15 +811,15 @@ Instead of a `chief.secrets_file-load` line in `~/.bash_profile`, let Chief load
 | `CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE` | `false` (default) · `true`: files with a saved password only, never prompts, no output | non-interactive (scripts, editors, AI tools) |
 
 ```bash
-chief.secrets_password-save        # once per host, so start-up doesn't prompt
-chief.config-set secrets_load true # then remove any chief.secrets_file-load line from ~/.bash_profile
+chief.secrets save        # once per host, so start-up doesn't prompt
+chief.config set secrets_load true # then remove any chief.secrets load line from ~/.bash_profile
 ```
 
 - **Why two settings:** loading in non-interactive shells puts your secrets in the environment of every script and tool that starts Chief, AI tools included. Keep it off unless scripts on that host need them.
 - **`saved`** never stops a new terminal at a password prompt: a file with no saved password gets a one-line note saying how to load it, and the others still load.
 - **Per host:** they're ordinary settings, so they can go in shared settings with `chief.host_is`, for example `if chief.host_is 'build-*'; then CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE=true; fi`.
 - **Visible:** it loads quietly; with `CHIEF_CFG_VERBOSE=true`, start-up prints `Secrets loaded: shared (…), this host (…)`. Either way the banner says `secrets: loaded`, and `chief.status` lists each file as loaded `at start-up (CHIEF_CFG_SECRETS_LOAD)`.
-- They apply when a terminal starts. After changing them, open a new terminal, or run `chief.secrets_file-load` in this one.
+- They apply when a terminal starts. After changing them, open a new terminal, or run `chief.secrets load` in this one.
 
 ### Vault plugin: HashiCorp Vault KV
 
@@ -845,33 +846,33 @@ chief.vault_list-secrets secret/
 
 ```bash
 # Enable all productivity features
-chief.config-set prompt true
-chief.config-set git_prompt true
-chief.config-set multiline_prompt true
-chief.config-set colored_ls true
-chief.config-set ssh_keys_path "$HOME/.ssh"
-chief.config-set alias "cf"
+chief.config set prompt true
+chief.config set git_prompt true
+chief.config set multiline_prompt true
+chief.config set colored_ls true
+chief.config set ssh_keys_path "$HOME/.ssh"
+chief.config set alias "cf"
 ```
 
 ### Server/CI Environment
 
 ```bash
 # Minimal configuration for automation
-chief.config-set banner false
-chief.config-set hints false
-chief.config-set prompt false
-chief.config-set config_set_interactive false
-chief.config-set plugins_check_updates true
+chief.config set banner false
+chief.config set hints false
+chief.config set prompt false
+chief.config set config_set_interactive false
+chief.config set plugins_check_updates true
 ```
 
 ### Team Lead Setup
 
 ```bash
 # Full team collaboration features
-chief.config-set plugins_type "remote"
-chief.config-set plugins_git_repo "git@github.com:yourteam/plugins.git"
-chief.config-set plugins_check_updates true
-chief.config-set check_updates true
+chief.config set plugins_type "remote"
+chief.config set plugins_git_repo "git@github.com:yourteam/plugins.git"
+chief.config set plugins_check_updates true
+chief.config set check_updates true
 ```
 
 ---
@@ -891,7 +892,7 @@ cp ~/.chief/templates/chief_config_template.sh ~/.chief_config.sh
 bash -n ~/.chief_config.sh
 
 # Update configuration after upgrade
-chief.config-update
+chief.config update
 ```
 
 ### Plugin Sync Issues

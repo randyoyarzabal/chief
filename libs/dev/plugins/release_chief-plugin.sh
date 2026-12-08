@@ -27,7 +27,7 @@ fi
 # DEV plugin: release tooling for Chief maintainers. It is NOT a user feature.
 # Chief loads libs/dev/plugins only when BOTH are true (see __chief_dev_tools_state):
 #   1. Chief's own checkout ($CHIEF_PATH) is on the "dev" branch, and
-#   2. CHIEF_CFG_DEV_TOOLS=true in the config   (chief.config-set dev_tools true)
+#   2. CHIEF_CFG_DEV_TOOLS=true in the config   (chief.config set dev_tools true)
 # On main or any release checkout it never loads, and release archives leave libs/dev out
 # (.gitattributes export-ignore).
 #
@@ -834,7 +834,7 @@ function __chief_release_ready() {
   state="$(__chief_dev_tools_state)"
   [[ "$state" == active ]] && return 0
   case "$state" in
-    off)    __chief_print_error "Release tools are off. Turn them on with: chief.config-set dev_tools true" ;;
+    off)    __chief_print_error "Release tools are off. Turn them on with: chief.config set dev_tools true" ;;
     branch) __chief_print_error "Release tools only run when ${CHIEF_PATH} is on the dev branch (it is on '$(__chief_release_git symbolic-ref --short -q HEAD 2>/dev/null || echo detached)')." ;;
     *)      __chief_print_error "Release tools are not available in this checkout." ;;
   esac
@@ -1400,7 +1400,7 @@ function __chief_release_engine() {
     if [[ "${CHIEF_CFG_UPDATE_BRANCH:-}" == "$track" ]]; then
       __chief_release_already "already ${track}"
     elif __chief_release_todo; then
-      chief.config-set --yes update_branch "$track" >/dev/null 2>&1 || { __chief_steps_fail "could not update your config"; return 1; }
+      chief.config set --yes update_branch "$track" >/dev/null 2>&1 || { __chief_steps_fail "could not update your config"; return 1; }
       __chief_steps_done "CHIEF_CFG_UPDATE_BRANCH=${track}"
     fi
   fi
@@ -1494,7 +1494,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help     Show this help
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
   if [[ -n "$1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
@@ -1543,7 +1543,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   and the command to run. Changes nothing.
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
   __chief_release_ready || return 1
   local mode=status dry=false
@@ -1572,7 +1572,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --yes, -y      Don't ask before committing and pushing
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
   local next="" track="" dry=false yes=false admin=false noci=false runtests=false
   __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
@@ -1620,7 +1620,7 @@ ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME --next v3.2.1 --admin      # main requires a review; bypass it as repo admin
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
-  and dev_tools is on (chief.config-set dev_tools true)."
+  and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
   local next="" track="" dry=false yes=false admin=false noci=false runtests=false
   __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }

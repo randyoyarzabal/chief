@@ -1702,7 +1702,7 @@ ${CHIEF_COLOR_BLUE}Symbol Meanings:${CHIEF_NO_COLOR}
   |SPARSE   Sparse checkout
 
 ${CHIEF_COLOR_MAGENTA}Configuration:${CHIEF_NO_COLOR}
-Enable Git prompt indicators with: chief.config-set git_prompt true
+Enable Git prompt indicators with: chief.config set git_prompt true
 
 ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
   user@host ~/project (main *+) \$  # On main branch with unstaged and staged changes
@@ -1726,6 +1726,6 @@ ${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
   echo -e "  |MERGING  Also |REBASE, |AM, |BISECTING, |CHERRY-PICKING, |REVERTING"
   echo -e "  |SPARSE   Sparse checkout"
   echo ""
-  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config-set git_prompt true"
+  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config set git_prompt true"
 }
 

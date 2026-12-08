@@ -4,11 +4,13 @@
 
 
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.3.2-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.3.1/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.3.2-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.3.1/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![dev CI](https://badgen.net/github/checks/randyoyarzabal/chief/dev/test?label=dev%20CI)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev)
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
 ![Chief in 30 seconds: start-up with the banner and shared secrets loaded; the secrets file is encrypted on disk, decrypted in the shell, edited and pushed to the shared repo; a plugin's commands under its own namespace; chief.git_commit pushing the plugins repo](docs/assets/chief-demo-hero.gif)
+
+**More demos:** install, banner, prompt styles, updates, plugins, help, secrets, the shared profile and settings, each a short clip on the [Chief home page](https://chief.randyo.dev/).
 
 ## One host
 
@@ -77,8 +79,8 @@ A plugins folder that is not already a clone of that repo is moved to `<dir>_bac
 **Once, if the repo has no shared files yet** (on a host that already uses it):
 
 ```bash
-chief.shared profile    # start-up code for every host
-chief.shared config     # Chief settings for every host
+chief.config profile    # start-up code for every host
+chief.config shared     # Chief settings for every host
 ```
 
 Open a new terminal. A team repo (its plugins folder has a `users/` folder) adds `--user <name>` to either command, the same name on every host. One person, one repo, skips `--user`. `--repo` on a host with no Chief, and `chief.plugin repo` on a host that already has it, is how you adopt a shared repo.
@@ -88,7 +90,7 @@ Open a new terminal. A team repo (its plugins folder has a `users/` folder) adds
 | `*_chief-plugin.sh` | your plugins |
 | `.chief_shared-config.sh` | Chief settings for every host |
 | `.chief_shared-profile.sh` | start-up code, a shared `~/.bash_profile` |
-| `.chief_shared-secrets` | encrypted secrets, when you want them (`chief.secrets_file-edit --shared`) |
+| `.chief_shared-secrets` | encrypted secrets, when you want them (`chief.secrets edit --shared`) |
 
 A line that should differ on one machine goes in `if chief.host_is my-laptop; then ...; fi`. The rest is in [Shared repo](https://chief.randyo.dev/configuration.html#shared-repo-the-same-chief-everywhere).
 
@@ -114,7 +116,7 @@ chief.plugin mytools
 - **Vault System** - Encrypt sensitive environment variables
 - **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
 - **Git-Aware Prompts** - Branch and status in the prompt, in four styles: legacy, blocks, classic and lean ([see them](https://chief.randyo.dev/configuration.html#prompt-styles))
-- **Tab Completion** - Options, setting names and their values, plugin names (opt-in: `chief.config-set completion true`)
+- **Tab Completion** - Options, setting names and their values, plugin names (opt-in: `chief.config set completion true`)
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
 - **Plugin Architecture** - Organize tools into reusable, shareable plugins
@@ -143,10 +145,10 @@ Chief comes with **8 powerful plugins** providing **58+ functions** for your dai
 
 ### Secrets Plugin (5 functions)
 
-- `chief.secrets_file-edit` - Edit encrypted secrets file (Ansible Vault or GPG)
-- `chief.secrets_file-load` - Load encrypted environment variables into shell
-- `chief.secrets_password-save` - Save a file's password in the macOS Keychain / Linux keyring (or an obfuscated file) so loading doesn't prompt
-- `chief.secrets_password-status` / `chief.secrets_password-remove` - See where the password comes from; forget a saved one
+- `chief.secrets edit` - Edit encrypted secrets file (Ansible Vault or GPG)
+- `chief.secrets load` - Load encrypted environment variables into shell
+- `chief.secrets save` - Save a file's password in the macOS Keychain / Linux keyring (or an obfuscated file) so loading doesn't prompt
+- `chief.secrets status` / `chief.secrets forget` - See where the password comes from; forget a saved one
 
 ### Vault Plugin (HashiCorp) (3 functions) — opt-in
 
@@ -255,7 +257,7 @@ Off by default; enable with `chief.plugin enable core.aws`.
 ## Safe for Everyone
 
 - **Zsh and Oh My Zsh**: Chief loads only in Bash, so that setup stays as it is
-- **Oh My Bash, Starship, or your own prompt**: Chief leaves the prompt alone. Opt in to Chief's with `chief.config-set PROMPT true`, or keep the one you have
+- **Oh My Bash, Starship, or your own prompt**: Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
 - **Easy removal**: `chief.uninstall` removes Chief and leaves the rest of your shell setup
 - **Dry-run**: Destructive commands take `--dry-run` or `-n`, so you can preview them first
 - **Opt-in extras**: AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Hidden setup for the chief.config --list clip. Sources after chief-demo-styles-setup.sh.
+# Hidden setup for the chief.config list clip. Sources after chief-demo-styles-setup.sh.
 # A throwaway shared plugins folder whose .chief_shared-config.sh sets a few settings, so
 # the list shows the shared layer winning over the host copy.
 __shared="/tmp/riley-demo-shared"

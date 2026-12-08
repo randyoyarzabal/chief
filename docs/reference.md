@@ -63,24 +63,24 @@ chief.plugin mytools
 
 ```bash
 # Every setting: the value in effect and the layer it came from (host, shared, personal, default)
-chief.config --list                   # same as chief.config-set --list
+chief.config list                   # same as chief.config set --list
 
 # Set configuration values
-chief.config-set PROMPT true
-chief.config-set default_editor_path "vim"
-chief.config-set --shared prompt_style lean    # in the shared repo's settings (every host)
-chief.config-set --personal banner_style compact  # in your settings in the shared repo
+chief.config set PROMPT true
+chief.config set default_editor_path "vim"
+chief.config set --shared prompt_style lean    # in the shared repo's settings (every host)
+chief.config set --personal banner_style compact  # in your settings in the shared repo
 
 # Tab completion for chief.* commands (Bash 4+); plugins add words with chief.complete
-chief.config-set completion true
+chief.config set completion true
 chief.complete lab.vm start stop status
 
-# This host's config. Shared settings: chief.shared config
+# This host's config. Shared settings: chief.config shared
 chief.config [--code]
 
 # Update config with new features (after upgrade)
-chief.config-update
-chief.config-update --dry-run
+chief.config update
+chief.config update --dry-run
 
 # Reload Chief after changes
 chief.reload
@@ -155,10 +155,10 @@ chief.uninstall
 chief.plugin repo <git-url> [--path <folder>] [--user <name>] [--branch <b>] [--dir <clone-dir>]
 
 # Shared start-up code and Chief settings. A save offers to commit and push.
-chief.shared profile
-chief.shared profile --personal
-chief.shared config
-chief.shared config --personal
+chief.config profile
+chief.config profile --personal
+chief.config shared
+chief.config shared --personal
 
 # In shared files: is this host/login one of these? (no @ = host; login@host; wildcards * ?)
 chief.host_is <pattern> [pattern...]
@@ -171,11 +171,11 @@ New installs: `tools/install.sh --repo <url> [--user <name>]` (`--user` only for
 
 ### Secrets Plugin (encrypted file)
 
-Encrypted Bash secrets file (env vars, functions). Backends: Ansible Vault or GPG. Use `chief.secrets_file-edit -?` and `chief.secrets_file-load -?` for full help.
+Encrypted Bash secrets file (env vars, functions). Backends: Ansible Vault or GPG. Use `chief.secrets edit -?` and `chief.secrets load -?` for full help.
 
 ```bash
 # Edit or create encrypted secrets file
-chief.secrets_file-edit [secrets-file] [--load] [--backend=gpg|ansible] [-q]
+chief.secrets edit [secrets-file] [--load] [--backend=gpg|ansible] [-q]
   Arguments:
     [secrets-file]  Optional. With no file and no flag: the only secrets file that exists, or Chief asks
     --load          Load (source) secrets after editing
@@ -183,29 +183,29 @@ chief.secrets_file-edit [secrets-file] [--load] [--backend=gpg|ansible] [-q]
     -q, --quiet     No success or progress messages (errors and warnings still show)
 
 # Change the password of an existing file (Ansible Vault or GPG), no editing
-chief.secrets_file-edit [secrets-file] --rekey [--new-password-file=PATH] [--load]
+chief.secrets edit [secrets-file] --rekey [--new-password-file=PATH] [--load]
     --rekey         Asks for the current password, then the new one twice
     --new-password-file=PATH  Read the new password from PATH instead of prompting
 
 # Load secrets (no file: shared AND personal AND this host, all that exist; -q: no success message)
-chief.secrets_file-load [--shared|--personal|--local|<file>] [-q|--quiet]
+chief.secrets load [--shared|--personal|--local|<file>] [-q|--quiet]
 
 # Load them at start-up instead: true (saved password, else prompt) | saved (never prompts)
-chief.config-set secrets_load true
+chief.config set secrets_load true
 ```
 
 Where the password comes from (first match wins):
 1. A password file: Ansible Vault → `ANSIBLE_VAULT_PASSWORD_FILE`; GPG → `CHIEF_SECRETS_PASSWORD_FILE`.
-2. A saved password: `chief.secrets_password-save` (see below).
+2. A saved password: `chief.secrets save` (see below).
 3. A prompt.
 
 ```bash
 # Save a file's password so load/edit/--rekey don't prompt (typed at a prompt only; checked first)
-chief.secrets_password-save [secrets-file] [--store=auto|keychain|file]
+chief.secrets save [secrets-file] [--store=auto|keychain|file]
 # Where Chief will get the password from, and which keychain is available
-chief.secrets_password-status [secrets-file]
+chief.secrets status [secrets-file]
 # Forget a saved password (the secrets file is not touched)
-chief.secrets_password-remove [secrets-file]
+chief.secrets forget [secrets-file]
 ```
 
 Stores: the **keychain** (macOS Keychain, or the Linux desktop keyring via `secret-tool`) is encrypted by the OS and unlocked by your login. The **file** store (`~/.chief_secrets-store/`, used where there's no keychain, such as headless servers) is obfuscation only: anyone who can read your account can recover the password. Saved passwords are tied to the secrets file's path.
@@ -368,7 +368,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 > **Note:** This installation only affects your Bash environment. Your current shell (Zsh, Fish, etc.) and any custom configurations remain completely untouched.
 
-To carry a dedicated plugins repo's settings and start-up profile: a host with no Chief uses `install.sh --repo <url>`. A host that already has Chief uses `chief.plugin repo <url>`. `--repo-path` and `--path` are optional and default to the repo root; pass them only when Chief's files are a subfolder of a repo that also holds other things. Create the shared files once with `chief.shared profile` and `chief.shared config`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
+To carry a dedicated plugins repo's settings and start-up profile: a host with no Chief uses `install.sh --repo <url>`. A host that already has Chief uses `chief.plugin repo <url>`. `--repo-path` and `--path` are optional and default to the repo root; pass them only when Chief's files are a subfolder of a repo that also holds other things. Create the shared files once with `chief.config profile` and `chief.config shared`. See [Shared repo](configuration.html#shared-repo-the-same-chief-everywhere).
 
 ### Method 2: Manual Install
 
@@ -605,7 +605,7 @@ grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 
 #### Q: Secrets file or Vault functions not working
 
-**Secrets plugin** (encrypted file with `chief.secrets_file-edit` / `chief.secrets_file-load`):
+**Secrets plugin** (encrypted file with `chief.secrets edit` / `chief.secrets load`):
 
 ```bash
 # Ansible backend: check ansible-vault
@@ -822,9 +822,9 @@ sudo mount -t cifs -v //server/share /mnt/share -o username=user
 
 ```bash
 # Disable non-essential features
-chief.config-set banner false
-chief.config-set hints false
-chief.config-set check_updates false
+chief.config set banner false
+chief.config set hints false
+chief.config set check_updates false
 
 # Check for large plugin files
 find ~/chief_plugins -name "*.sh" -size +1M

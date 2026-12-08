@@ -136,7 +136,7 @@ write_cfg "$HOMEB" ""
 start "$HOMEB" -ic 'echo "layers=[$CHIEF_CONFIG_LAYERS] profile=[$CHIEF_PROFILE_LAYERS]" > "$HOME/out"' >/dev/null
 out="$(cat "$HOMEB/out" "$HOMEB/startup.err" 2>/dev/null)"
 check "User unset: shared layers still load, personal ones don't, and a warning says how to fix it" \
-  "$( [[ "$out" == *"layers=[local shared]"* && "$out" == *"profile=[shared]"* && "$out" == *"CHIEF_CFG_USER isn't set"*"chief.config-set user"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *"layers=[local shared]"* && "$out" == *"profile=[shared]"* && "$out" == *"CHIEF_CFG_USER isn't set"*"chief.config set user"* ]]; echo $?)" "$out"
 write_cfg "$HOMEB" "nobody"
 start "$HOMEB" -ic 'true' >/dev/null
 out="$(cat "$HOMEB/startup.err" 2>/dev/null)"
@@ -146,12 +146,12 @@ out="$(start "$HOMEA" -c 'chief.status')"
 check "chief.status: shows the user and the layers in use" \
   "$( [[ "$out" == *"Team repo: user alice · settings: local shared personal · profile: shared personal"* ]]; echo $?)" "$out"
 
-# --- chief.config-set notes a setting the shared layers override --------
-out="$(start "$HOMEA" -c 'chief.config-set -y hints false')"
+# --- chief.config set notes a setting the shared layers override --------
+out="$(start "$HOMEA" -c 'chief.config set -y hints false')"
 check "config-set: says when the shared settings also set it (and take precedence)" \
   "$( [[ "$out" == *"also set in the shared repo's shared settings"* ]]; echo $?)" "$out"
 
-# --- chief.config / chief.shared config warn when a later layer wins -------
+# --- chief.config / chief.config shared warn when a later layer wins -------
 # The editors wait a second first: chief.config spots a save by its modification time,
 # which macOS reports to the second.
 printf '#!/bin/sh\nsleep 1\nprintf "CHIEF_CFG_HINTS=false\\nCHIEF_CFG_BANNER=false\\nCHIEF_CFG_VERBOSE=false\\n" >> "$1"\n' > "$WORK/cfg-editor.sh"
@@ -159,9 +159,9 @@ printf '#!/bin/sh\nsleep 1\nprintf "CHIEF_CFG_BANNER=true\\n" >> "$1"\n' > "$WOR
 chmod +x "$WORK/cfg-editor.sh" "$WORK/cfg-same-editor.sh"
 out="$(start "$HOMEA" -c 'chief.config' EDITOR="$WORK/cfg-editor.sh")"
 check "chief.config: warns when the shared settings override a setting you changed" \
-  "$( [[ "$out" == *"⚠ Warning: 2 settings you changed have no effect"*'CHIEF_CFG_HINTS="false" here, but the shared settings set it to "true"'*"chief.shared config"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *"⚠ Warning: 2 settings you changed have no effect"*'CHIEF_CFG_HINTS="false" here, but the shared settings set it to "true"'*"chief.config shared"* ]]; echo $?)" "$out"
 check "chief.config: names your settings in the repo when they are the ones that win" \
-  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here, but your settings in the shared repo set it to "true"'*"chief.shared config --personal"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *'CHIEF_CFG_BANNER="false" here, but your settings in the shared repo set it to "true"'*"chief.config shared --personal"* ]]; echo $?)" "$out"
 check "chief.config: no warning for a setting that takes effect" \
   "$( [[ "$out" != *"CHIEF_CFG_VERBOSE="* ]]; echo $?)" "$out"
 write_cfg "$HOMEA"
@@ -169,48 +169,48 @@ out="$(start "$HOMEA" -c 'chief.config' EDITOR="$WORK/cfg-same-editor.sh")"
 check "chief.config: no warning when your value is the one in effect" \
   "$( [[ "$out" != *"Warning:"* ]]; echo $?)" "$out"
 write_cfg "$HOMEA"
-out="$(start "$HOMEA" -c 'chief.shared config' EDITOR="$WORK/cfg-editor.sh")"
-check "chief.shared config: warns when your personal settings override the shared one" \
-  "$( [[ "$out" == *"⚠ Warning: 1 setting you changed has no effect"*'CHIEF_CFG_BANNER="false" here, but your settings'*"chief.shared config --personal"* && "$out" != *"CHIEF_CFG_HINTS="* ]]; echo $?)" "$out"
+out="$(start "$HOMEA" -c 'chief.config shared' EDITOR="$WORK/cfg-editor.sh")"
+check "chief.config shared: warns when your personal settings override the shared one" \
+  "$( [[ "$out" == *"⚠ Warning: 1 setting you changed has no effect"*'CHIEF_CFG_BANNER="false" here, but your settings'*"chief.config shared --personal"* && "$out" != *"CHIEF_CFG_HINTS="* ]]; echo $?)" "$out"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
 
-# --- chief.config-set --shared / --personal ---------------------------------
+# --- chief.config set --shared / --personal ---------------------------------
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 PCF="$HOMEA/chief_plugins/$FOLDER/users/alice/config.sh"
-out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style lean; echo "rc=$? style=$CHIEF_CFG_PROMPT_STYLE"')"
+out="$(start "$HOMEA" -c 'chief.config set --shared -y prompt_style lean; echo "rc=$? style=$CHIEF_CFG_PROMPT_STYLE"')"
 check "config-set --shared: sets it in the shared settings, applies it, and says how to push (--yes)" \
   "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" && [[ "$out" == *"rc=0 style=lean"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
 $(cat "$SCF")"
 check "config-set --shared: the line takes the setting's place, under its Options comment" \
   "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" | grep -qx '# Options: legacy | blocks | classic | lean' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
-out="$(start "$HOMEA" -c 'chief.config --list; echo ===; chief.config-set --list')"
-check "chief.config --list and config-set --list: the value in effect, from the shared layer" \
+out="$(start "$HOMEA" -c 'chief.config list; echo ===; chief.config set --list')"
+check "chief.config list and config-set --list: the value in effect, from the shared layer" \
   "$( [[ "$(echo "$out" | grep -cE 'PROMPT_STYLE.*shared.*"lean"')" == 2 && "$out" == *"layers: host shared"* ]]; echo $?)" "$out"
-check "chief.config --list: a setting no layer sets shows default" \
+check "chief.config list: a setting no layer sets shows default" \
   "$( echo "$out" | grep -qE 'PROMPT_CLOCK.*default'; echo $?)" "$out"
-check "chief.config --list: true/false are not quoted, other values are" \
+check "chief.config list: true/false are not quoted, other values are" \
   "$( echo "$out" | grep -qE '^ +BANNER +[a-z]+ +(true|false)( |$)' && echo "$out" | grep -qE 'PROMPT_CLOCK +default +"24"'; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.config-set --shared -y prompt_style classic; chief.config-set --shared -y prompt_style lean')"
+out="$(start "$HOMEA" -c 'chief.config set --shared -y prompt_style classic; chief.config set --shared -y prompt_style lean')"
 check "config-set --shared: setting it again replaces the line instead of adding one" \
   "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"
-out="$(start "$HOMEA" -c 'chief.config-set --personal -y banner_style compact')"
+out="$(start "$HOMEA" -c 'chief.config set --personal -y banner_style compact')"
 check "config-set --personal: sets it in your settings in the repo" \
   "$( grep -qx 'CHIEF_CFG_BANNER_STYLE=compact' "$PCF"; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.config-set --shared -y plugins_git_branch dev; echo "rc=$?"')"
+out="$(start "$HOMEA" -c 'chief.config set --shared -y plugins_git_branch dev; echo "rc=$?"')"
 check "config-set --shared: refuses a setting that comes from each host's own config" \
   "$( [[ "$out" == *"can't go in the shared settings"*"rc=1"* ]] && ! grep -q '^CHIEF_CFG_PLUGINS_GIT_BRANCH=' "$SCF"; echo $?)" "$out"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" "$FOLDER/users/alice/config.sh" 2>/dev/null
 
 # --- The shared settings files list the settings they can use -------------
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
-out="$(start "$HOMEA" -c 'chief.shared config' EDITOR=true)"
-check "chief.shared config: every setting in order, unset ones commented with options above, local-only left out" \
+out="$(start "$HOMEA" -c 'chief.config shared' EDITOR=true)"
+check "chief.config shared: every setting in order, unset ones commented with options above, local-only left out" \
   "$( grep -B1 -x '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" | grep -qx '# Options: legacy | blocks | classic | lean' && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF" && ! grep -q '^# ---- Settings you can use' "$SCF"; echo $?)" "$(cat "$SCF")"
-check "chief.shared config: with no edits, says the file was updated and offers to share it" \
+check "chief.config shared: with no edits, says the file was updated and offers to share it" \
   "$( [[ "$out" == *"Chief updated"*"template's order"* ]]; echo $?)" "$out"
 printf '#!/bin/sh\nsleep 1\nsed -i.bak "s/^#CHIEF_CFG_COLORED_LS=false$/CHIEF_CFG_COLORED_LS=true/" "$1"; rm -f "$1.bak"\n' > "$WORK/uncomment-editor.sh"; chmod +x "$WORK/uncomment-editor.sh"
-out="$(start "$HOMEA" -c 'chief.shared config' EDITOR="$WORK/uncomment-editor.sh")"
-check "chief.shared config: a setting uncommented in place is kept there" \
+out="$(start "$HOMEA" -c 'chief.config shared' EDITOR="$WORK/uncomment-editor.sh")"
+check "chief.config shared: a setting uncommented in place is kept there" \
   "$( grep -qx 'CHIEF_CFG_COLORED_LS=true' "$SCF" && ! grep -q '^#CHIEF_CFG_COLORED_LS=' "$SCF"; echo $?)" "$(cat "$SCF")"
 "${GIT[@]}" -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-config.sh" 2>/dev/null
 
@@ -226,7 +226,7 @@ check "Unset settings: the repo location, CHIEF_CFG_USER and SSH_LOAD_KEYS stay 
   "$( [[ "$out" == *"sshload=[unset] repo=[unset] user=[unset]"* ]]; echo $?)" "$out"
 
 # --- Colors survive a reload with its output silenced -----------------------
-# chief.shared config and chief.plugin repo reload with >/dev/null; that used to turn every
+# chief.config shared and chief.plugin repo reload with >/dev/null; that used to turn every
 # color (prompt included) off until a new terminal, since stdout wasn't a TTY for that call.
 out="$(env -i PATH="$PATH" TERM=xterm HOME="$HOMEU" CHIEF_FORCE_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$HOMEU/.chief_config.sh" \
   "$BASH" --norc --noprofile -ic 'source "$CHIEF_PATH/chief.sh" >/dev/null 2>&1; unset CHIEF_FORCE_COLOR
@@ -235,13 +235,13 @@ out="$(env -i PATH="$PATH" TERM=xterm HOME="$HOMEU" CHIEF_FORCE_COLOR=1 CHIEF_PA
 check "Colors: a silenced reload in an interactive shell keeps them; NO_COLOR still turns them off" \
   "$( [[ "$out" == *"kept=[on]"* && "$out" == *"no_color=[]"* ]]; echo $?)" "$out"
 
-# --- chief.config-update and the shared settings ------------------------
+# --- chief.config update and the shared settings ------------------------
 # alice's personal settings set CHIEF_CFG_BANNER_INDICATORS; this host's config doesn't have it.
 out="$(echo n | env -i PATH="$PATH" TERM=dumb NO_COLOR=1 HOME="$HOMEA" USER=alice CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$HOMEA/.chief_config.sh" \
-  "$BASH" --norc --noprofile -c 'source "$CHIEF_PATH/chief.sh" --lib-only >/dev/null 2>&1; CHIEF_CFG_CONFIG_UPDATE_BACKUP=false chief.config-update' 2>&1)"
+  "$BASH" --norc --noprofile -c 'source "$CHIEF_PATH/chief.sh" --lib-only >/dev/null 2>&1; CHIEF_CFG_CONFIG_UPDATE_BACKUP=false chief.config update' 2>&1)"
 newpart="$(sed -n '/New options to be added/,/Set in the shared settings/p' <<<"$out")"
 check "config-update: an option the shared/personal settings set isn't 'new'; it's listed as set there" \
-  "$( [[ "$out" == *"Set in the shared settings (chief.shared config), so not needed here:"*"CHIEF_CFG_BANNER_INDICATORS"* && "$newpart" != *"CHIEF_CFG_BANNER_INDICATORS"* ]]; echo $?)" "$out"
+  "$( [[ "$out" == *"Set in the shared settings (chief.config shared), so not needed here:"*"CHIEF_CFG_BANNER_INDICATORS"* && "$newpart" != *"CHIEF_CFG_BANNER_INDICATORS"* ]]; echo $?)" "$out"
 check "config-update: local-only settings in the shared file don't count (PLUGINS_PATH)" \
   "$( [[ "$(sed -n '/Set in the shared settings/,$p' <<<"$out")" != *"CHIEF_CFG_PLUGINS_PATH"* ]]; echo $?)" "$out"
 
@@ -256,14 +256,14 @@ if command -v gpg >/dev/null 2>&1; then
   # Saved passwords (file store) so loading doesn't prompt; the team file gets the wrong one first.
   save() { start "$HOMEA" -c "__chief_secrets_store_put '$1' file <<<'$2'" CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store" >/dev/null; }
   save "$HA/users/alice/secrets" mypass; save "$HOMEA/.chief_user-secrets" mypass; save "$HA/.chief_shared-secrets" wrongpass
-  out="$(start "$HOMEA" -c 'chief.secrets_file-load --quiet; echo "rc=$? team=${S_TEAM:-} mine=${S_MINE:-} host=${S_HOST:-}"' CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")"
+  out="$(start "$HOMEA" -c 'chief.secrets load --quiet; echo "rc=$? team=${S_TEAM:-} mine=${S_MINE:-} host=${S_HOST:-}"' CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")"
   check "Secrets: a failing shared file doesn't stop personal and host secrets (rc=1, says which)" \
     "$( [[ "$out" == *"rc=1 team= mine=1 host=1"* && "$out" == *"Skipped the shared secrets"* ]]; echo $?)" "$out"
   save "$HA/.chief_shared-secrets" teampass
-  out="$(start "$HOMEA" -c 'chief.secrets_file-load --quiet; echo "rc=$? team=$S_TEAM mine=$S_MINE host=$S_HOST who=$S_WHO"; __chief_banner_secrets' CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")"
+  out="$(start "$HOMEA" -c 'chief.secrets load --quiet; echo "rc=$? team=$S_TEAM mine=$S_MINE host=$S_HOST who=$S_WHO"; __chief_banner_secrets' CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")"
   check "Secrets: no file name loads shared AND personal AND host; personal overrides shared" \
     "$( [[ "$out" == *"rc=0 team=1 mine=1 host=1 who=personal"* && "$out" == *"secrets: loaded (3)"* ]]; echo $?)" "$out"
-  out="$(start "$HOMEA" -c 'chief.secrets_file-load --personal --quiet; echo "team=${S_TEAM:-} mine=${S_MINE:-}"' CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")"
+  out="$(start "$HOMEA" -c 'chief.secrets load --personal --quiet; echo "team=${S_TEAM:-} mine=${S_MINE:-}"' CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")"
   check "Secrets: --personal loads just yours" "$( [[ "$out" == *"team= mine=1"* ]]; echo $?)" "$out"
   # Start-up load (CHIEF_CFG_SECRETS_LOAD / _NONINTERACTIVE), with the saved passwords above.
   SENV=(CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_STORE_DIR="$WORK/store")
@@ -304,7 +304,7 @@ if command -v gpg >/dev/null 2>&1; then
   write_cfg "$HOMEA"
   save "$HOMEA/.chief_user-secrets" mypass
 
-  out="$(start "$HOMEA" -c 'chief.secrets_file-edit')"
+  out="$(start "$HOMEA" -c 'chief.secrets edit')"
   check "Secrets: with several files and no terminal, edit asks for --shared/--personal/--local" \
     "$( [[ "$out" == *"Pass --shared, --personal, --local or a path"* ]]; echo $?)" "$out"
 
@@ -312,7 +312,7 @@ if command -v gpg >/dev/null 2>&1; then
   # with no plaintext left in the repo folder.
   printf '#!/bin/sh\nprintf "export NEW_ONE=1\\n" > "$1"\n' > "$WORK/fake-editor.sh"; chmod +x "$WORK/fake-editor.sh"
   write_cfg "$HOMEA" "newbie"
-  out="$(start "$HOMEA" -c 'chief.secrets_file-edit --personal' EDITOR="$WORK/fake-editor.sh" CHIEF_SECRETS_PASSWORD_FILE="$WORK/my.pass")"
+  out="$(start "$HOMEA" -c 'chief.secrets edit --personal' EDITOR="$WORK/fake-editor.sh" CHIEF_SECRETS_PASSWORD_FILE="$WORK/my.pass")"
   nf="$HA/users/newbie/secrets"
   check "Secrets: --personal creates users/<user>/secrets, encrypted, with a password reminder" \
     "$( [[ -f "$nf" ]] && head -1 "$nf" | grep -q 'BEGIN PGP' && [[ "$out" == *"long, unique password"* ]]; echo $?)" "$out"
@@ -328,29 +328,29 @@ fi
 printf '#!/bin/sh\nprintf "export ADDED=1\\n" >> "$1"\n' > "$WORK/append-editor.sh"; chmod +x "$WORK/append-editor.sh"
 HAP="$HOMEA/chief_plugins/$FOLDER"
 write_cfg "$HOMEA" "bob"
-out="$(start "$HOMEA" -c 'chief.shared profile --personal' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.config profile --personal' EDITOR=true)"
 check "shared-profile: an untouched new personal profile isn't kept (no users/bob, no commit offer)" \
   "$( [[ ! -e "$HAP/users/bob" && "$out" == *"wasn't kept"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.shared config --personal' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.config shared --personal' EDITOR=true)"
 check "config --personal: same for an untouched new personal settings file" \
   "$( [[ ! -e "$HAP/users/bob" && "$out" == *"wasn't kept"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.shared profile --personal' EDITOR="$WORK/append-editor.sh")"
+out="$(start "$HOMEA" -c 'chief.config profile --personal' EDITOR="$WORK/append-editor.sh")"
 check "shared-profile: an edited new profile is kept and offered for commit (declined: no terminal)" \
   "$( grep -q 'ADDED=1' "$HAP/users/bob/profile.sh" && [[ "$out" == *"Not pushed"* ]]; echo $?)" "$out"
 rm -rf "$HAP/users/bob"
 write_cfg "$HOMEA"
 sum="$(cksum < "$HAP/.chief_shared-profile.sh")"
-out="$(start "$HOMEA" -c 'chief.shared profile' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.config profile' EDITOR=true)"
 check "shared-profile: closing an existing profile without changes doesn't offer a commit" \
   "$( [[ "$(cksum < "$HAP/.chief_shared-profile.sh")" == "$sum" && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
 printf '# local tweak\n' >> "$HAP/.chief_shared-profile.sh"
-out="$(start "$HOMEA" -c 'chief.shared profile' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.config profile' EDITOR=true)"
 check "shared-profile: earlier unpushed changes get a how-to-share note, not a question" \
   "$( [[ "$out" == *"earlier changes that aren't pushed"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
 git -C "$HOMEA/chief_plugins" checkout -q -- "$FOLDER/.chief_shared-profile.sh"
 if command -v gpg >/dev/null 2>&1; then
   sum="$(cksum < "$HAP/users/alice/secrets")"
-  out="$(start "$HOMEA" -c 'chief.secrets_file-edit --personal' EDITOR=true CHIEF_SECRETS_PASSWORD_FILE="$WORK/my.pass")"
+  out="$(start "$HOMEA" -c 'chief.secrets edit --personal' EDITOR=true CHIEF_SECRETS_PASSWORD_FILE="$WORK/my.pass")"
   check "Secrets: closing the editor without changes leaves the file as it was (no re-encrypt, no commit offer)" \
     "$( [[ "$(cksum < "$HAP/users/alice/secrets")" == "$sum" && "$out" == *"No changes"* && "$out" != *"Not pushed"* ]]; echo $?)" "$out"
 fi
@@ -358,7 +358,7 @@ fi
 # --personal in a repo without users/ warns that it would make it a team repo (and keeps nothing).
 mv "$HAP/users" "$WORK/users.aside"
 write_cfg "$HOMEA" "bob"
-out="$(start "$HOMEA" -c 'chief.shared profile --personal' EDITOR=true)"
+out="$(start "$HOMEA" -c 'chief.config profile --personal' EDITOR=true)"
 check "shared-profile --personal: the repo's first users/ gets a team-repo note, and nothing is kept" \
   "$( [[ "$out" == *"makes it a team repo"* && ! -e "$HAP/users" ]]; echo $?)" "$out"
 mv "$WORK/users.aside" "$HAP/users"
@@ -370,7 +370,7 @@ printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_PLUGINS_TYPE="l
 out="$(start "$HOMEC" -c "chief.plugin repo '$BARE' --path $FOLDER")"
 cfg="$(cat "$HOMEC/.chief_config.sh")"
 check "plugin repo: without --user (no terminal) it still sets up, and warns that this is a team repo" \
-  "$( [[ -d "$HOMEC/chief_plugins/.git" && "$out" == *"This is a team repo"*"chief.config-set user"* ]] && ! grep -q '^CHIEF_CFG_USER="[^"]' <<<"$cfg"; echo $?)" "$out"
+  "$( [[ -d "$HOMEC/chief_plugins/.git" && "$out" == *"This is a team repo"*"chief.config set user"* ]] && ! grep -q '^CHIEF_CFG_USER="[^"]' <<<"$cfg"; echo $?)" "$out"
 out="$(start "$HOMEC" -c "chief.plugin repo '$BARE' --path $FOLDER/ --user alice; echo \"layers=[\$CHIEF_CONFIG_LAYERS]\"")"
 cfg="$(cat "$HOMEC/.chief_config.sh")"
 check "plugin repo: clones the repo and points the config at the deep folder, as the user" \

@@ -88,13 +88,13 @@ check_out "stale hint when disk version differs" yes "$(stale_out v0.0.1)"
 check_out "no hint when versions match"          no  "$(stale_out "$on_disk")"
 rm -rf "$STALE"
 
-# chief.config-set says when a setting only takes effect in a new terminal.
+# chief.config set says when a setting only takes effect in a new terminal.
 CFGDIR="$(mktemp -d "${TMPDIR:-/tmp}/chief-cfgset-test.XXXXXX")"
-cfgset_out() { # <name> <value> -> chief.config-set output, against a throwaway config
+cfgset_out() { # <name> <value> -> chief.config set output, against a throwaway config
     printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_PROMPT=false\nCHIEF_CFG_MULTILINE_PROMPT=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_CONFIG_UPDATE_BACKUP=false\n' > "$CFGDIR/config.sh"
     NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$CFGDIR/config.sh" "$BASH" -c '
         source "$CHIEF_CONFIG"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-        chief.config-set -y "$1" "$2"' _ "$1" "$2" </dev/null 2>&1
+        chief.config set -y "$1" "$2"' _ "$1" "$2" </dev/null 2>&1
 }
 note_is() { # <label> <expect:yes|no> <output>
     # yes: note shown, no reload (it couldn't apply the change). no: no note, normal reload.
@@ -138,13 +138,13 @@ bcheck "banner: 5 indicators still 5 lines, extras share the last line" "$( [[ $
 out="$(banner_out CHIEF_CFG_BANNER_STYLE=compact)"
 bcheck "banner compact: small logo, indicators beside it, version under it" "$( [[ "$(head -1 <<<"$out")" == *"┌─┐"* && "$out" == *"plugins:"* && "$(tail -1 <<<"$out")" == v* && $(wc -l <<<"$out") -eq 4 ]]; echo $?)"
 
-# chief.config-update must not turn the template's commented examples into real settings
+# chief.config update must not turn the template's commented examples into real settings
 # (CHIEF_CFG_PLUGINS_GIT_PATH has three "#   CHIEF_CFG_PLUGINS_GIT_PATH=..." examples).
 DUPDIR="$(mktemp -d "${TMPDIR:-/tmp}/chief-dup-test.XXXXXX")"
 cfgupdate() { # <config file>
     NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$1" "$BASH" -c '
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-        chief.config-update --force --no-backup >/dev/null 2>&1' </dev/null
+        chief.config update --force --no-backup >/dev/null 2>&1' </dev/null
 }
 gitpath_counts() { echo "$(grep -c '^CHIEF_CFG_PLUGINS_GIT_PATH=' "$1") active, $(grep -c '^#   CHIEF_CFG_PLUGINS_GIT_PATH=' "$1") examples"; }
 cp "$PROJECT_ROOT/templates/chief_config_template.sh" "$DUPDIR/healthy.sh"
@@ -191,7 +191,7 @@ cp "$PROJECT_ROOT/templates/chief_config_template.sh" "$DUPDIR/oldbash.sh"
 cp "$DUPDIR/oldbash.sh" "$DUPDIR/oldbash.orig"
 out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/oldbash.sh" CHIEF_TEST_BASH_VERSINFO_MAJOR=3 "$BASH" -c '
     source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-    chief.config-update --force --no-backup' </dev/null 2>&1)"; rc=$?
+    chief.config update --force --no-backup' </dev/null 2>&1)"; rc=$?
 if [[ $rc -ne 0 && "$out" == *"needs Bash 4"* && "$out" != *"update complete"* ]] && cmp -s "$DUPDIR/oldbash.sh" "$DUPDIR/oldbash.orig" \
    && [[ -z "$(find "$DUPDIR" -name 'oldbash.sh?*' ! -name oldbash.orig)" ]]; then
     echo -e "${GREEN}[PASS]${NC} config-update under Bash < 4: refuses and leaves the config unchanged"; PASS=$((PASS + 1))
@@ -215,13 +215,13 @@ if [[ "$own_section" == *$'\nexport MY_THING=1'* && "$own_section" == *$'\n# my 
     echo -e "${GREEN}[PASS]${NC} config-update: keeps your own lines once (run twice), drops retired settings"; PASS=$((PASS + 1))
 else echo -e "${RED}[FAIL]${NC} config-update own lines (section: '$own_section')"; FAIL=$((FAIL + 1)); fi
 
-# chief.config-set writes a value that reads back exactly: sed and shell metacharacters
+# chief.config set writes a value that reads back exactly: sed and shell metacharacters
 # (& \ | / quotes, backquotes) are not interpreted. ($ is left to expand, like a path setting.)
 cp "$PROJECT_ROOT/templates/chief_config_template.sh" "$DUPDIR/set.sh"
 roundtrip() { # <value> -> 0 when CHIEF_CFG_USER reads back as <value>
     NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/set.sh" "$BASH" -c '
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-        chief.config-set -y user "$1" >/dev/null 2>&1 || exit 2
+        chief.config set -y user "$1" >/dev/null 2>&1 || exit 2
         line="$(grep "^CHIEF_CFG_USER=" "$CHIEF_CONFIG")"; [[ $(grep -c "^CHIEF_CFG_USER=" "$CHIEF_CONFIG") -eq 1 ]] || exit 3
         unset CHIEF_CFG_USER; eval "$line"; [[ "$CHIEF_CFG_USER" == "$1" ]]' _ "$1" </dev/null
 }
@@ -244,11 +244,11 @@ if [[ ! -e "$DUPDIR/yes-ran" && "$out_yes" == *BANNER_OFF* && "$out_true" == *BA
     echo -e "${GREEN}[PASS]${NC} CHIEF_CFG_BANNER=yes is not run as a command and counts as off"; PASS=$((PASS + 1))
 else echo -e "${RED}[FAIL]${NC} CHIEF_CFG_BANNER=yes (ran yes: $([[ -e "$DUPDIR/yes-ran" ]] && echo yes || echo no); output: '$out_yes')"; FAIL=$((FAIL + 1)); fi
 
-# More chief.config-update cases. cfgupdate_out prints its output and "rc=N".
+# More chief.config update cases. cfgupdate_out prints its output and "rc=N".
 cfgupdate_out() { # <config file> [chief path]
     NO_COLOR=1 HOME="$DUPDIR" CHIEF_PATH="${2:-$PROJECT_ROOT}" CHIEF_CONFIG="$1" "$BASH" -c '
         source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-        chief.config-update --force --no-backup; echo "rc=$?"' </dev/null 2>&1
+        chief.config update --force --no-backup; echo "rc=$?"' </dev/null 2>&1
 }
 pass_fail() { # <label> <0|1> [detail]
     if [[ "$2" == 0 ]]; then echo -e "${GREEN}[PASS]${NC} $1"; PASS=$((PASS + 1))
@@ -353,7 +353,7 @@ cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"
 out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
     source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
     unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }
-    chief.config-set -y prompt_style blocks; echo "rc=$?"' </dev/null 2>&1)"
+    chief.config set -y prompt_style blocks; echo "rc=$?"' </dev/null 2>&1)"
 pass_fail "Prompt: config-set refuses blocks when the font is still missing, and leaves the config as it was" \
     "$( [[ "$out" == *"Not changed"*"rc=1"* ]] && grep -qx 'CHIEF_CFG_PROMPT_STYLE="legacy"' "$cfgp"; echo $?)" "$out"
 rm -f "$cfgp"
@@ -417,32 +417,34 @@ comp() { # <settings> <words...> -> COMPREPLY after __chief_complete
 }
 out="$(lib_eval '__chief_complete_register; complete -p | grep -c " -F __chief_complete " || true')"
 pass_fail "completion is off by default (nothing registered)" "$( [[ "$out" == 0 ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.config-set')"
-pass_fail "completion on registers chief.* commands" "$( [[ "$out" == *"-F __chief_complete chief.config-set"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.config')"
+pass_fail "completion on registers chief.* commands" "$( [[ "$out" == *"-F __chief_complete chief.config"* ]]; echo $?)" "$out"
 out="$(lib_eval 'complete -F mine chief.help; CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.help')"
 pass_fail "completion keeps a command's existing completion" "$( [[ "$out" == *"-F mine chief.help"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; CHIEF_CFG_COMPLETION=false; __chief_complete_register; complete -p | grep -c " -F __chief_complete " || true')"
 pass_fail "turning completion off removes Chief's completions" "$( [[ "$out" == 0 ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_st)"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_st)"
 pass_fail "config-set completes setting names" "$( [[ "$out" == "[prompt_style]" ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_style '')"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_style '')"
 pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[legacy blocks classic lean]" ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_host = '')"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_host = '')"
 pass_fail "config-set completes name=value, without notes in parentheses" "$( [[ "$out" == "[always never auto]" ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set prompt_clock '')"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_clock '')"
 pass_fail "config-set completes number values (prompt_clock)" "$( [[ "$out" == "[24 12]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config --)"
 pass_fail "options that only print an error are not offered" "$( [[ "$out" == *--code* && "$out" != *--shared* ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set hints '')"
-pass_fail "config-set completes true/false settings" "$( [[ "$out" == "[true false]" ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set --shared plugins_t)"
-pass_fail "config-set --shared leaves out host-only settings" "$( [[ "$out" == "[]" ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config-set --)"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set hints '')"
+pass_fail "config set completes true/false settings" "$( [[ "$out" == "[true false]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set --shared plugins_t)"
+pass_fail "config set --shared leaves out host-only settings" "$( [[ "$out" == "[]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set --)"
 pass_fail "options come from the command's code" "$( [[ "$out" == *--shared* && "$out" == *--personal* && "$out" == *--list* ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.plugin disable core.ss)"
 pass_fail "plugin enable/disable completes core plugins" "$( [[ "$out" == "[core.ssh core.ssl]" ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.shared c)"
-pass_fail "shared completes its commands" "$( [[ "$out" == "[config]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config s)"
+pass_fail "config completes its commands" "$( [[ "$out" == "[set shared]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config shared --)"
+pass_fail "config shared options come from the shared command" "$( [[ "$out" == *--personal* && "$out" == *--code* ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true; chief.complete lab.vm start stop status' lab.vm st)"
 pass_fail "chief.complete adds words for a plugin command" "$( [[ "$out" == "[start stop status]" ]]; echo $?)" "$out"
 out="$(lib_eval 'chief.complete lab.vm start; complete -p lab.vm 2>/dev/null || echo none')"

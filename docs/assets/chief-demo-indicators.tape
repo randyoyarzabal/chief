@@ -1,5 +1,5 @@
-# Banner indicators. The compact banner with alias and plugins, then chief.config-set adds
-# the secrets indicator: "not loaded" until chief.secrets_file-load, then "loaded".
+# Banner indicators. The compact banner with alias and plugins, then chief.config set adds
+# the secrets indicator: "not loaded" until chief.secrets load, then "loaded".
 # Throwaway secrets (chief-demo-secrets-setup.sh) and a throwaway config copy.
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-indicators.tape
@@ -32,13 +32,13 @@ Sleep 1s
 Type "chief.banner"
 Enter
 Sleep 1.5s
-Type 'chief.config-set banner_indicators "alias plugins secrets"'
+Type 'chief.config set banner_indicators "alias plugins secrets"'
 Enter
 Sleep 2s
 Type "clear; chief.banner"
 Enter
 Sleep 1.5s
-Type "chief.secrets_file-load --shared"
+Type "chief.secrets load --shared"
 Enter
 Sleep 1.5s
 Type "chief.banner"

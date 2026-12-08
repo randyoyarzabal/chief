@@ -28,7 +28,7 @@ Secrets do not live in the plugin file, in `files/`, or in the repo README. They
 | `--personal` | `users/<name>/secrets` | When the repo is a team repo |
 | `--local` | `~/.chief_user-secrets` | This host |
 
-Edit and load them with `chief.secrets_file-edit` and `chief.secrets_file-load`. With no file and no flag, edit opens the only secrets file that exists and does not ask. Load with no flag loads every secrets file that exists. `--shared`, `--personal`, and `--local` name one when more than one exists, or when you do not want that file. A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
+Edit and load them with `chief.secrets edit` and `chief.secrets load`. With no file and no flag, edit opens the only secrets file that exists and does not ask. Load with no flag loads every secrets file that exists. `--shared`, `--personal`, and `--local` name one when more than one exists, or when you do not want that file. A plugin reads environment variables those files set. It does not embed tokens, passwords, or key material.
 
 ## Shared repo
 

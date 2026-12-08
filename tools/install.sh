@@ -693,7 +693,7 @@ setup_repo() {
   [[ -n "$CHIEF_USER_NAME" ]] && config_write "$CHIEF_CONFIG" CHIEF_CFG_USER "$CHIEF_USER_NAME"
   echo -e "${GREEN}SUCCESS: Configuration points at the repo${REPO_PATH:+ (folder $REPO_PATH)}${CHIEF_USER_NAME:+, as user $CHIEF_USER_NAME}${NC}"
   if [[ -z "$CHIEF_USER_NAME" && -d "$folder/users" ]]; then
-    echo -e "${YELLOW}WARNING: This is a team repo (it has a users/ folder). Set your Chief user to load your own settings, profile and secrets: chief.config-set user <name>${NC}"
+    echo -e "${YELLOW}WARNING: This is a team repo (it has a users/ folder). Set your Chief user to load your own settings, profile and secrets: chief.config set user <name>${NC}"
   fi
   local found=() user_dir="$folder/users/${CHIEF_USER_NAME:-__none__}"
   [[ -f "$folder/.chief_shared-config.sh" ]] && found+=("shared settings")
@@ -756,7 +756,7 @@ echo ""
 echo -e "${CYAN}BRANCH TRACKING:${NC}"
 echo -e "${CYAN}  • Installed from: ${YELLOW}${CHIEF_INSTALL_GIT_BRANCH}${NC} branch"
 echo -e "${CYAN}  • Future updates will track: ${YELLOW}${CHIEF_INSTALL_GIT_BRANCH}${NC} branch"
-echo -e "${CYAN}  • To switch branches: chief.config-set update_branch <branch_name>${NC}"
+echo -e "${CYAN}  • To switch branches: chief.config set update_branch <branch_name>${NC}"
 elif $LOCAL_INSTALL; then
 echo ""
 echo -e "${CYAN}DISCONNECTED INSTALLATION:${NC}"

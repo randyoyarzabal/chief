@@ -31,7 +31,7 @@ Sleep 600ms
 Show
 
 Sleep 1s
-Type "chief.shared profile"
+Type "chief.config profile"
 Type@30ms "   # start-up code for every host"
 Enter
 Sleep 5s
@@ -47,7 +47,7 @@ Sleep 2.5s
 Type "clear"
 Enter
 Sleep 500ms
-Type "chief.shared config"
+Type "chief.config shared"
 Type@30ms "   # Chief settings for every host"
 Enter
 Sleep 7s

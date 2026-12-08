@@ -1,8 +1,8 @@
 #!/bin/bash
 # Hidden banner-clip setup. Sources after chief-demo-shell.sh --setup.
 # Also used by the indicators clip, after chief-demo-secrets-setup.sh.
-# The clip shows the full logo, switches to compact with chief.config-set, then shows
-# the compact logo. chief.config-set writes a throwaway config copy, never
+# The clip shows the full logo, switches to compact with chief.config set, then shows
+# the compact logo. chief.config set writes a throwaway config copy, never
 # ~/.chief_config.sh, and the reload is stubbed (it would list this machine's plugins).
 
 export CHIEF_CFG_ALIAS=c

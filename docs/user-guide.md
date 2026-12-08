@@ -115,12 +115,12 @@ chief.status
 
 ```bash
 # Every setting: the value in effect and where it comes from
-chief.config --list
+chief.config list
 
 # Set configuration options
-chief.config-set PROMPT true
-chief.config-set default_editor_path "code --wait"
-chief.config-set completion true      # Tab completion (Bash 4+)
+chief.config set PROMPT true
+chief.config set default_editor_path "code --wait"
+chief.config set completion true      # Tab completion (Bash 4+)
 
 # Customize prompt hostname (environment variable)
 export CHIEF_HOST="my-server"  # Override hostname in prompt
@@ -129,7 +129,7 @@ export CHIEF_HOST="my-server"  # Override hostname in prompt
 chief.config
 
 # Update configuration with new features
-chief.config-update
+chief.config update
 ```
 
 ### Discovery and Navigation
@@ -220,8 +220,8 @@ chief.whereis my_function
 chief.config
 
 # Quick config changes
-chief.config-set PROMPT true
-chief.config-set MULTILINE_PROMPT true
+chief.config set PROMPT true
+chief.config set MULTILINE_PROMPT true
 ```
 
 ### Enhanced Terminal
@@ -229,10 +229,10 @@ chief.config-set MULTILINE_PROMPT true
 ```bash
 # Git-aware prompts (when enabled)
 # Shows: user@host:~/project (main*) $
-# Styles: chief.config-set prompt_style legacy|blocks|classic|lean (Bash 4.4+)
-# Right side (status, time taken, clock): chief.config-set prompt_right true
+# Styles: chief.config set prompt_style legacy|blocks|classic|lean (Bash 4.4+)
+# Right side (status, time taken, clock): chief.config set prompt_right true
 
-# SSH key auto-loading (opt-in: chief.config-set ssh_load_keys true)
+# SSH key auto-loading (opt-in: chief.config set ssh_load_keys true)
 # Loads *.key files from ~/.ssh (or CHIEF_CFG_SSH_KEYS_PATH) at start-up
 
 # Better colors and formatting
@@ -253,22 +253,22 @@ chief.git_reset-hard -n       # Preview a hard reset (dry run)
 # When that file is .chief_shared-secrets in the plugins repo, it is on every host.
 # Edit asks only when more than one file exists. Load loads every file that exists.
 # --shared, --personal, --local, and a path are only for a different file.
-chief.secrets_file-edit
-chief.secrets_file-load
-chief.secrets_file-edit --rekey # Change its password (both backends), without editing
-chief.config-set secrets_load true  # Load them in every new terminal (no ~/.bash_profile line)
-chief.secrets_password-save     # Save its password (Keychain / keyring / obfuscated file); no more prompts
-chief.secrets_file-edit --shared    # name the shared file when more than one exists (also --personal, --local)
+chief.secrets edit
+chief.secrets load
+chief.secrets edit --rekey # Change its password (both backends), without editing
+chief.config set secrets_load true  # Load them in every new terminal (no ~/.bash_profile line)
+chief.secrets save     # Save its password (Keychain / keyring / obfuscated file); no more prompts
+chief.secrets edit --shared    # name the shared file when more than one exists (also --personal, --local)
 
 # Shared repo (solo or team): same plugins, settings, profile and secrets on every host
 chief.plugin repo <url> [--user <name>]                 # dedicated repo (files at the root)
 chief.plugin repo <url> --path bash/plugins            # only if Chief is a subfolder
-chief.shared profile                 # start-up code for every host
-chief.shared profile --personal      # your start-up code, on every host
-chief.shared config                  # Chief settings for every host
-chief.shared config --personal       # your settings, on every host
+chief.config profile                 # start-up code for every host
+chief.config profile --personal      # your start-up code, on every host
+chief.config shared                  # Chief settings for every host
+chief.config shared --personal       # your settings, on every host
 chief.host_is my-laptop 'deploy@*'  # in shared files: this host, or this login on any host
-chief.secrets_password-status   # Where the password will come from
+chief.secrets status   # Where the password will come from
 
 # Vault plugin (HashiCorp Vault; off by default): read/write/list KV secrets
 chief.vault_read-secret         # Read secret from HashiCorp Vault KV
@@ -516,15 +516,15 @@ chief.plugin mytools
 grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 
 # Set configuration values
-chief.config-set PROMPT true
-chief.config-set default_editor_path "vim"
+chief.config set PROMPT true
+chief.config set default_editor_path "vim"
 
 # Interactive configuration editor
 chief.config
 
 # Update config with new features (after upgrade)
-chief.config-update
-chief.config-update --dry-run
+chief.config update
+chief.config update --dry-run
 
 # Reload Chief after changes
 chief.reload
@@ -653,8 +653,8 @@ Chief is designed specifically for **Bash** and won't interfere with other shell
 - **Isolated to Bash only** - No impact on Zsh, Fish, or other shell environments
 - Full compatibility with existing `.bash_profile` files
 - Git-aware prompts using `__git_ps1` (when enabled)
-- Tab completion for Chief's commands, off until you turn it on: `chief.config-set completion true` (Bash 4+; see [Tab completion](configuration.md#tab-completion))
-- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone until you opt in with `chief.config-set PROMPT true`
+- Tab completion for Chief's commands, off until you turn it on: `chief.config set completion true` (Bash 4+; see [Tab completion](configuration.md#tab-completion))
+- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone until you opt in with `chief.config set PROMPT true`
 
 ### Shell Isolation
 

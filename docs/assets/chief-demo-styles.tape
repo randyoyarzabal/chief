@@ -1,4 +1,4 @@
-# Prompt styles with Tab completion: chief.config-set completes the setting name and its
+# Prompt styles with Tab completion: chief.config set completes the setting name and its
 # values, and the prompt changes right away. Starts in blocks, then classic, then lean.
 # Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here).
 # Re-render from the repo root:
@@ -28,7 +28,7 @@ Sleep 600ms
 Show
 
 Sleep 1.5s
-Type "chief.config-set prompt_st"
+Type "chief.config set prompt_st"
 Sleep 500ms
 Tab
 Sleep 800ms
@@ -42,7 +42,7 @@ Sleep 3s
 Type "clear"
 Enter
 Sleep 300ms
-Type "chief.config-set prompt_style lea"
+Type "chief.config set prompt_style lea"
 Tab
 Sleep 800ms
 Enter

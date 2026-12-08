@@ -35,7 +35,7 @@ Sleep 8s
 Type "clear"
 Enter
 Sleep 500ms
-Type "source ~/.bash_profile && chief.config-set prompt_style blocks"
+Type "source ~/.bash_profile && chief.config set prompt_style blocks"
 Sleep 500ms
 Enter
 Sleep 6s

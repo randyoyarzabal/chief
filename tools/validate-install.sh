@@ -129,7 +129,7 @@ if command -v gpg >/dev/null 2>&1; then
   printf '#!/bin/sh\nls -ln "$1" | cut -c1-10 > %s/mode\n' "$WORK" > "$WORK/ed"; chmod +x "$WORK/ed"
   # login_shell starts from an empty environment (no TMPDIR, like a fresh Linux login), so the
   # settings for this check go inside the command.
-  login_shell "umask 022; export GNUPGHOME='$WORK/gnupg' EDITOR='$WORK/ed' CHIEF_SECRETS_PASSWORD_FILE='$WORK/pw' CHIEF_SECRETS_NO_KEYCHAIN=1; chief.secrets_file-edit '$WORK/s.gpg' --no-load"
+  login_shell "umask 022; export GNUPGHOME='$WORK/gnupg' EDITOR='$WORK/ed' CHIEF_SECRETS_PASSWORD_FILE='$WORK/pw' CHIEF_SECRETS_NO_KEYCHAIN=1; chief.secrets edit '$WORK/s.gpg' --no-load"
   mode="$(cat "$WORK/mode" 2>/dev/null)"
   [[ "$mode" == "-rw-------" ]] && pass "temp file was $mode (600) with TMPDIR unset and umask 022" \
     || fail "temp file mode was '${mode:-unknown}' (want -rw-------)"

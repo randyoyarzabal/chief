@@ -1,4 +1,4 @@
-# chief.config --list: every setting's value in effect, the layer it came from, and what a
+# chief.config list: every setting's value in effect, the layer it came from, and what a
 # later layer overrides. A throwaway shared settings file (chief-demo-list-setup.sh).
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-list.tape
@@ -27,7 +27,7 @@ Sleep 600ms
 Show
 
 Sleep 1.5s
-Type "chief.config --list | grep -E 'PROMPT|COMPLETION|BANNER '"
+Type "chief.config list | grep -E 'PROMPT|COMPLETION|BANNER '"
 Sleep 400ms
 Enter
 Sleep 6s

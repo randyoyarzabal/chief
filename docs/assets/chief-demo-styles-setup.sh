@@ -1,7 +1,7 @@
 #!/bin/bash
 # Hidden setup for the prompt-style clips. Sources after chief-demo-shell.sh --setup.
 # A made-up login (the styled prompts read $USER), the right side on, the PS0 timer
-# for "time taken", and a throwaway config copy so chief.config-set can change the
+# for "time taken", and a throwaway config copy so chief.config set can change the
 # style without touching yours. The reload is stubbed (it would list this machine's
 # plugins). CHIEF_DEMO_STYLE picks the starting style (default blocks).
 

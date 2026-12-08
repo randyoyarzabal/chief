@@ -4,7 +4,7 @@
 # its keychain, or ~/.chief_config.sh.
 #
 # The only secrets file is <plugins>/.chief_shared-secrets. No password is saved at
-# first, so the first load asks; chief.secrets_password-save then "saves" it in a
+# first, so the first load asks; chief.secrets save then "saves" it in a
 # stand-in keychain under $HOME (never the real one), and the next load does not ask.
 
 __chief_demo_secrets_encrypt() {

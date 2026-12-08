@@ -171,7 +171,7 @@ function __chief_load_library() {
 
   # Shared and personal settings from the shared repo, on top of this host's config.
   __chief_apply_layered_config
-  # Old names still count until chief.config-update rewrites the file.
+  # Old names still count until chief.config update rewrites the file.
   __chief_apply_config_renames
   # Anything still unset gets the template's default, as on a fresh install.
   __chief_apply_template_defaults
@@ -308,7 +308,7 @@ function __chief_check_bash_version() {
   else
     echo -e "Upgrade Bash with your package manager (for example: apt-get install bash, dnf install bash)." >&2
   fi
-  echo -e "Silence this warning with: ${CHIEF_COLOR_CYAN}chief.config-set -y BASH_WARN=false${CHIEF_NO_COLOR}" >&2
+  echo -e "Silence this warning with: ${CHIEF_COLOR_CYAN}chief.config set -y BASH_WARN=false${CHIEF_NO_COLOR}" >&2
   return 0
 }
 
@@ -782,7 +782,7 @@ function __chief_user_dir() {
 # Shared or personal settings can't change them (the repo can't redirect itself).
 CHIEF_LOCAL_ONLY_SETTINGS="CHIEF_CFG_PLUGINS_TYPE CHIEF_CFG_PLUGINS_PATH CHIEF_CFG_PLUGINS_EXTRA_PATHS CHIEF_CFG_PLUGINS_GIT_REPO CHIEF_CFG_PLUGINS_GIT_BRANCH CHIEF_CFG_PLUGINS_GIT_PATH CHIEF_CFG_USER"
 
-# A renamed setting keeps its value until chief.config-update rewrites the file.
+# A renamed setting keeps its value until chief.config update rewrites the file.
 # A later layer that already sets the new name wins.
 function __chief_apply_config_renames() {
   local line old new
@@ -954,7 +954,7 @@ Run a command once, at the end of Chief's start-up (after plugins load), not on 
 Use it in .chief_shared-profile.sh or users/<you>/profile.sh for actions that need plugin
 commands: those profiles run before plugins load, so the commands don't exist yet there.
 Called after start-up, it runs the command right away.
-(For secrets, use the CHIEF_CFG_SECRETS_LOAD setting instead: chief.secrets_file-load -?)
+(For secrets, use the CHIEF_CFG_SECRETS_LOAD setting instead: chief.secrets load -?)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   One argument is run as shell code; several are run as one command with those arguments.
@@ -997,14 +997,14 @@ function __chief_user_check() {
   __chief_team_mode || return 0
   [[ $- == *i* ]] || return 0
   if [[ -z "${CHIEF_CFG_USER:-}" ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_USER isn't set, so your personal profile, secrets and settings aren't loaded. Set it with: ${CHIEF_COLOR_CYAN}chief.config-set user <name>${CHIEF_NO_COLOR}" >&2
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_USER isn't set, so your personal profile, secrets and settings aren't loaded. Set it with: ${CHIEF_COLOR_CYAN}chief.config set user <name>${CHIEF_NO_COLOR}" >&2
   elif ! __chief_user_valid "${CHIEF_CFG_USER}"; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_USER='${CHIEF_CFG_USER}' isn't a valid name (letters, digits, . _ -). Personal layers are off. Fix it with: ${CHIEF_COLOR_CYAN}chief.config-set user <name>${CHIEF_NO_COLOR}" >&2
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_USER='${CHIEF_CFG_USER}' isn't a valid name (letters, digits, . _ -). Personal layers are off. Fix it with: ${CHIEF_COLOR_CYAN}chief.config set user <name>${CHIEF_NO_COLOR}" >&2
   else
     local user_dir
     user_dir="$(__chief_user_dir)"
     if [[ -n "$user_dir" && -d "$(__chief_shared_dir)" && ! -d "$user_dir" ]]; then
-      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No personal folder for '${CHIEF_CFG_USER}' in the shared repo yet ($(__chief_tilde "$user_dir")). A typo? To start one: ${CHIEF_COLOR_CYAN}chief.shared profile --personal${CHIEF_NO_COLOR}" >&2
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} No personal folder for '${CHIEF_CFG_USER}' in the shared repo yet ($(__chief_tilde "$user_dir")). A typo? To start one: ${CHIEF_COLOR_CYAN}chief.config profile --personal${CHIEF_NO_COLOR}" >&2
     fi
   fi
 }
@@ -1118,7 +1118,7 @@ function __chief_shared_file() {
   fi
   if [[ "$personal" == "true" ]]; then
     if ! user_dir="$(__chief_user_dir)" || [[ -z "$user_dir" ]]; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} CHIEF_CFG_USER isn't set (or isn't a valid name). Set it first: chief.config-set user <name>" >&2
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} CHIEF_CFG_USER isn't set (or isn't a valid name). Set it first: chief.config set user <name>" >&2
       return 1
     fi
     file="${user_dir}/${personal_name}"
@@ -1160,7 +1160,7 @@ EOF
 # Order: host config, then shared (.chief_shared-config.sh), then personal (users/<you>/config.sh, team repos).
 # Every setting is below, in the order of ~/.chief_config.sh (what each does is explained there).
 # Remove the # to set one here; a commented one comes from each host's own config. Chief keeps
-# the order (chief.config-update). Put if-blocks and other code at the end.
+# the order (chief.config update). Put if-blocks and other code at the end.
 #
 # Host exceptions:  if chief.host_is my-laptop; then CHIEF_CFG_PROMPT=false; fi
 # All hosts except:  if ! chief.host_is my-laptop; then CHIEF_CFG_PROMPT=true; fi   (! negates)
@@ -1230,7 +1230,7 @@ function __chief_shared_settings_skeleton() {
   done
 }
 
-# Rewrite a shared or personal settings file to match the template, like chief.config-update
+# Rewrite a shared or personal settings file to match the template, like chief.config update
 # does for ~/.chief_config.sh, but short: the file's own header, then every setting in the
 # template's order under its section name. A setting the file sets keeps its line; the rest
 # are commented out with the template's default. A setting that isn't true/false has its
@@ -1317,7 +1317,7 @@ function __chief_shared_settings_refresh() {
   return $rc
 }
 
-# chief.config-update: bring the shared settings file (and yours, users/<you>/config.sh) in
+# chief.config update: bring the shared settings file (and yours, users/<you>/config.sh) in
 # line with the template too, then offer to commit and push. With dry_run=true only say which
 # would change. Files that don't exist are left alone. Usage: __chief_shared_settings_update_all <dry_run>
 function __chief_shared_settings_update_all() {
@@ -1372,7 +1372,7 @@ function __chief_shared_wants_help() {
 
 # Edit the shared profile, or the personal one with --personal.
 function __chief_shared_profile_edit() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.shared profile [--personal] [--code]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config profile [--personal] [--code]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit .chief_shared-profile.sh in the plugins repo: start-up code for every host
@@ -1390,8 +1390,8 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.shared profile
-  chief.shared profile --personal
+  chief.config profile
+  chief.config profile --personal
 "
   if __chief_shared_wants_help "$@"; then
     echo -e "${USAGE}"
@@ -1418,7 +1418,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
 # Edit the shared settings, or the personal ones with --personal.
 function __chief_shared_config_command() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.shared config [--personal] [--code]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config shared [--personal] [--code]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit .chief_shared-config.sh in the plugins repo: Chief settings for every host
@@ -1436,8 +1436,8 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.shared config
-  chief.shared config --personal
+  chief.config shared
+  chief.config shared --personal
 "
   if __chief_shared_wants_help "$@"; then
     echo -e "${USAGE}"
@@ -1454,50 +1454,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   __chief_shared_config_edit "$personal" "$gui"
 }
 
-function chief.shared() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <profile|config> [--personal] [--code]
-
-${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Edit the shared files in the plugins repo. profile is start-up code. config is
-Chief settings. Closing the editor with no changes asks nothing. A save offers
-to commit and push. --personal edits your copy under users/\$CHIEF_CFG_USER/.
-
-${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
-  profile                 .chief_shared-profile.sh, start-up code for every host
-  profile --personal      users/\$CHIEF_CFG_USER/profile.sh
-  config                  .chief_shared-config.sh, Chief settings for every host
-  config --personal       users/\$CHIEF_CFG_USER/config.sh
-
-${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  --personal      Your file in the repo, instead of the shared one
-  --code          Use the GUI editor (Cursor or VS Code)
-  -?, --help      Show this help
-
-${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.shared profile
-  chief.shared profile --personal
-  chief.shared config
-  chief.shared config --personal
-"
-  local verb="${1:-}"
-  if [[ $# -eq 0 || "$verb" == "-?" || "$verb" == "--help" ]]; then
-    echo -e "${USAGE}"
-    return 0
-  fi
-  shift
-  case "$verb" in
-    profile) __chief_shared_profile_edit "$@" ;;
-    config) __chief_shared_config_command "$@" ;;
-    *)
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.shared command: $verb" >&2
-      echo -e "${USAGE}"
-      return 1
-      ;;
-  esac
-}
-
 # Edit the shared (or, with personal=true, your own) settings file in the shared repo, reload,
-# and offer to commit and push. Used by chief.shared config.
+# and offer to commit and push. Used by chief.config shared.
 # Usage: __chief_shared_config_edit <personal:true|false> <gui:true|false>
 function __chief_shared_config_edit() {
   local personal="$1" gui="$2" out file made edited=true
@@ -1812,15 +1770,15 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   if [[ -z "$user" ]]; then
     if [[ -d "$folder/users" ]]; then
-      echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} This is a team repo (it has a users/ folder), so set your Chief user to load your own settings, profile and secrets: ${CHIEF_COLOR_CYAN}chief.config-set user <name>${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} This is a team repo (it has a users/ folder), so set your Chief user to load your own settings, profile and secrets: ${CHIEF_COLOR_CYAN}chief.config set user <name>${CHIEF_NO_COLOR}"
     fi
   elif [[ ! -d "$user_dir" ]]; then
-    echo -e "${CHIEF_COLOR_BLUE}No folder for ${user} in the repo yet.${CHIEF_NO_COLOR} Start one with: chief.shared profile --personal (or chief.secrets_file-edit --personal)"
+    echo -e "${CHIEF_COLOR_BLUE}No folder for ${user} in the repo yet.${CHIEF_NO_COLOR} Start one with: chief.config profile --personal (or chief.secrets edit --personal)"
   fi
-  echo -e "${CHIEF_COLOR_BLUE}Next:${CHIEF_NO_COLOR} open a new terminal so the shared profiles run. Save secrets passwords on this host with chief.secrets_password-save."
+  echo -e "${CHIEF_COLOR_BLUE}Next:${CHIEF_NO_COLOR} open a new terminal so the shared profiles run. Save secrets passwords on this host with chief.secrets save."
 }
 
-# End of load: one-line hint if a portable secrets file exists (still requires secrets_file-load).
+# End of load: one-line hint if a portable secrets file exists (still requires secrets load).
 function __chief_print_shared_secrets_summary() {
   local verbose_flag="$1"
   [[ -n "${CHIEF_SECRETS_FILE:-}" && -f "${CHIEF_SECRETS_FILE}" ]] || return 0
@@ -1833,7 +1791,7 @@ function __chief_print_shared_secrets_summary() {
   if [[ -n "$loaded" ]]; then
     base_msg="The core ${CHIEF_COLOR_CYAN}secrets${CHIEF_NO_COLOR} plugin found a shared secrets file under your plugins tree: ${loaded}."
   else
-    base_msg="The core ${CHIEF_COLOR_CYAN}secrets${CHIEF_NO_COLOR} plugin auto-detected a shared vault file under your plugins tree (not applied to this shell yet). Run ${CHIEF_COLOR_CYAN}${prefix}secrets_file-load${CHIEF_NO_COLOR} to load; see ${CHIEF_COLOR_CYAN}${prefix}help${CHIEF_NO_COLOR} for details."
+    base_msg="The core ${CHIEF_COLOR_CYAN}secrets${CHIEF_NO_COLOR} plugin auto-detected a shared vault file under your plugins tree (not applied to this shell yet). Run ${CHIEF_COLOR_CYAN}${prefix}secrets load${CHIEF_NO_COLOR} to load; see ${CHIEF_COLOR_CYAN}${prefix}help${CHIEF_NO_COLOR} for details."
   fi
   if [[ "${CHIEF_SECRETS_FILE##*/}" == ".chief_shared-vault" ]] && [[ -z "${CHIEF_SECRETS_WARNED_LEGACY_DISCOVERY:-}" ]]; then
     export CHIEF_SECRETS_WARNED_LEGACY_DISCOVERY=1
@@ -2067,7 +2025,7 @@ function __chief_plugin_enable_disable() {
       new_value=$(echo "$current" | tr ' ' '\n' | grep -v "^$" | grep -v "^${name}$" | tr '\n' ' ')
       new_value="$(echo "$new_value" | xargs)"
     fi
-    chief.config-set --yes plugins_enabled_contrib "$new_value"
+    chief.config set --yes plugins_enabled_contrib "$new_value"
     return
   fi
 
@@ -2096,7 +2054,7 @@ function __chief_plugin_enable_disable() {
     new_value=$(echo "$current" | tr ' ' '\n' | grep -v "^$" | grep -v "^${name}$" | tr '\n' ' ')
     new_value="$(echo "$new_value" | xargs)"
   fi
-  chief.config-set --yes "$config_key" "$new_value"
+  chief.config set --yes "$config_key" "$new_value"
 }
 
 # Print plugin files in $1, one path per line.
@@ -2619,7 +2577,7 @@ function __chief.hints_text() {
     if __chief_true "${CHIEF_CFG_COMPLETION:-false}"; then
       tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands; Tab also completes options, settings, values and plugin names."
     elif (( ${BASH_VERSINFO[0]:-0} >= 4 )); then
-      tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands. Want Tab to fill in options, settings and plugin names too? ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set completion true${CHIEF_NO_COLOR}"
+      tab_hint="${CHIEF_COLOR_GREEN}${cmd_prefix}[tab]${CHIEF_NO_COLOR} for commands. Want Tab to fill in options, settings and plugin names too? ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR}"
     fi
     # If plugins are not set to auto-update, display a message.
     if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]] && ! __chief_true "${CHIEF_CFG_PLUGINS_CHECK_UPDATES}"; then   
@@ -2635,7 +2593,7 @@ function __chief.hints_text() {
     fi
     # Chief's prompt in its default (legacy) style: say there are others.
     if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
+      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
     fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
@@ -2647,29 +2605,29 @@ function __chief.hints_text() {
         [[ "${update_branch}" == "main" ]] && other=dev
         echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_GREEN}${update_branch}${CHIEF_COLOR_CYAN} (auto: follows ${CHIEF_PATH}) | switch: ${CHIEF_COLOR_GREEN}git -C ${CHIEF_PATH} switch ${other}${CHIEF_NO_COLOR}"
       elif [[ "${update_branch}" == "dev" ]]; then
-        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_YELLOW}${update_branch}${CHIEF_COLOR_RED} (bleeding-edge)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_YELLOW}${update_branch}${CHIEF_COLOR_RED} (bleeding-edge)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
       elif [[ "${update_branch}" == "main" ]]; then
-        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_GREEN}${update_branch}${CHIEF_COLOR_CYAN} (stable) branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set update_branch dev${CHIEF_COLOR_CYAN} for latest features${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_GREEN}${update_branch}${CHIEF_COLOR_CYAN} (stable) branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config set update_branch dev${CHIEF_COLOR_CYAN} for latest features${CHIEF_NO_COLOR}"
       else
-        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_CYAN}${update_branch}${CHIEF_COLOR_YELLOW} (custom)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_CYAN}Tracking: ${CHIEF_COLOR_CYAN}${update_branch}${CHIEF_COLOR_YELLOW} (custom)${CHIEF_COLOR_CYAN} branch | ${CHIEF_COLOR_GREEN}${cmd_prefix}config set update_branch main${CHIEF_COLOR_CYAN} for stable${CHIEF_NO_COLOR}"
       fi
     fi
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Essential Commands:${CHIEF_NO_COLOR}"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR} to edit configuration file | ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set <option> <value>${CHIEF_NO_COLOR} to set config directly
-    - ${CHIEF_COLOR_GREEN}${cmd_prefix}config-update${CHIEF_NO_COLOR} to update config with new template options"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR} to edit configuration file | ${CHIEF_COLOR_GREEN}${cmd_prefix}config set <option> <value>${CHIEF_NO_COLOR} to set config directly
+    - ${CHIEF_COLOR_GREEN}${cmd_prefix}config update${CHIEF_NO_COLOR} to update config with new template options"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}help${CHIEF_NO_COLOR} for comprehensive help | ${CHIEF_COLOR_GREEN}${cmd_prefix}help --compact${CHIEF_NO_COLOR} for quick reference"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}whereis <name>${CHIEF_NO_COLOR} to find any function/alias location"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets_*${CHIEF_NO_COLOR} to encrypt/decrypt secrets file (ansible-vault or gpg) | ${CHIEF_COLOR_GREEN}${cmd_prefix}vault_*${CHIEF_NO_COLOR} for HashiCorp Vault read/write"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets${CHIEF_NO_COLOR} edit|load|save|status|forget for encrypted secrets files (Ansible Vault or GPG) | ${CHIEF_COLOR_GREEN}${cmd_prefix}vault_*${CHIEF_NO_COLOR} for HashiCorp Vault read/write"
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Quick Customization:${CHIEF_NO_COLOR}"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}${cmd_prefix}git_legend${CHIEF_NO_COLOR} for colors"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set short_path true${CHIEF_NO_COLOR} for compact directory paths"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config --list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}${cmd_prefix}git_legend${CHIEF_NO_COLOR} for colors"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set short_path true${CHIEF_NO_COLOR} for compact directory paths"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Plugin Management:${CHIEF_NO_COLOR}"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin [name]${CHIEF_NO_COLOR} to create/edit plugins | ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin -?${CHIEF_NO_COLOR} to list"
@@ -2685,7 +2643,7 @@ function __chief.hints_text() {
     fi
     echo ""
     if [[ ${1} != '--verbose' ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}** Run ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set hints=false${CHIEF_COLOR_CYAN} to disable these hints. **${CHIEF_NO_COLOR}"
+      echo -e "${CHIEF_COLOR_CYAN}** Run ${CHIEF_COLOR_GREEN}${cmd_prefix}config set hints=false${CHIEF_COLOR_CYAN} to disable these hints. **${CHIEF_NO_COLOR}"
       echo ""
     fi
   else
@@ -2844,7 +2802,7 @@ function chief.status() {
   if __chief_team_mode; then
     local who="${CHIEF_CFG_USER:-}"
     if [[ -z "$who" ]]; then
-      who="${CHIEF_COLOR_YELLOW}not set${CHIEF_NO_COLOR} (personal layers off: chief.config-set user <name>)"
+      who="${CHIEF_COLOR_YELLOW}not set${CHIEF_NO_COLOR} (personal layers off: chief.config set user <name>)"
     elif ! __chief_user_valid "$who"; then
       who="${CHIEF_COLOR_YELLOW}${who} (invalid name)${CHIEF_NO_COLOR}"
     fi
@@ -3095,7 +3053,7 @@ function __chief_prompt_font_check() {
   local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true
   [[ "${1:-}" == --no-ask ]] && ask=false
   if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config-set prompt_style lean"
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config set prompt_style lean"
     return 0
   fi
   __chief_prompt_font_installed && return 0
@@ -3109,7 +3067,7 @@ function __chief_prompt_font_check() {
   fi
   echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font, and none is installed on this computer. Without one the arrows show as boxes."
   if [[ -z "$cmd" ]]; then
-    echo "  Install one from https://www.nerdfonts.com, pick it in your terminal's settings, or use: chief.config-set prompt_style lean"
+    echo "  Install one from https://www.nerdfonts.com, pick it in your terminal's settings, or use: chief.config set prompt_style lean"
     return 2
   fi
   local answer=""
@@ -3126,7 +3084,7 @@ function __chief_prompt_font_check() {
     echo "  To install it: ${cmd}"
     echo "  Then set it as your terminal's font:"
     __chief_prompt_font_steps "$font"
-    echo "  Or use a style that needs no font: chief.config-set prompt_style lean"
+    echo "  Or use a style that needs no font: chief.config set prompt_style lean"
     return 2
   fi
 }
@@ -3454,7 +3412,7 @@ __chief_stdout_color_ok() {
 }
 
 # True for a reload with its output silenced (e.g. __chief_load_library >/dev/null, as
-# chief.shared config and chief.plugin repo do) in an interactive shell that already has
+# chief.config shared and chief.plugin repo do) in an interactive shell that already has
 # colors: stdout isn't a terminal just for that call, so keep the colors instead of switching
 # the prompt and every later message to plain text until a new terminal. NO_COLOR still wins.
 __chief_keep_colors_on_silent_reload() {
@@ -4108,7 +4066,7 @@ function chief.ssh_load-keys() {
   local USAGE="Usage: $FUNCNAME
 
 Load SSH keys from ~/.ssh (or CHIEF_CFG_SSH_KEYS_PATH if set) into ssh-agent.
-To load them automatically at start-up: chief.config-set ssh_load_keys true
+To load them automatically at start-up: chief.config set ssh_load_keys true
 Supported key file patterns:
 - *.key (Chief preferred naming)
 - *.private (legacy support)
@@ -4673,7 +4631,7 @@ You can also manually update by running git pull in the Chief directory.
         echo -e "${CHIEF_COLOR_RED}Error: Branch '${TARGET_BRANCH}' does not exist in remote repository${CHIEF_NO_COLOR}"
         echo -e "${CHIEF_COLOR_CYAN}Available remote branches:${CHIEF_NO_COLOR}"
         git ls-remote --heads origin | sed 's|.*refs/heads/||' | sed 's/^/  /'
-        echo -e "${CHIEF_COLOR_YELLOW}Try: chief.config-set update_branch <valid_branch_name>${CHIEF_NO_COLOR}"
+        echo -e "${CHIEF_COLOR_YELLOW}Try: chief.config set update_branch <valid_branch_name>${CHIEF_NO_COLOR}"
         return 1
       fi
       echo -e "${CHIEF_COLOR_GREEN}✓ Branch ${TARGET_BRANCH} found remotely${CHIEF_NO_COLOR}"
@@ -4728,9 +4686,9 @@ You can also manually update by running git pull in the Chief directory.
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
       if $template_changed; then
         echo ""
-        echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config-update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
-        if chief.etc_ask-yes-or-no "Run chief.config-update now?"; then
-          chief.config-update
+        echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
+        if chief.etc_ask-yes-or-no "Run chief.config update now?"; then
+          chief.config update
         fi
       fi
       return 0
@@ -4783,7 +4741,7 @@ You can also manually update by running git pull in the Chief directory.
           echo -e "${CHIEF_COLOR_RED}Error: Branch '${TARGET_BRANCH}' does not exist in remote repository${CHIEF_NO_COLOR}"
           echo -e "${CHIEF_COLOR_CYAN}Available remote branches:${CHIEF_NO_COLOR}"
           git ls-remote --heads origin | sed 's|.*refs/heads/||' | sed 's/^/  /'
-          echo -e "${CHIEF_COLOR_YELLOW}Try: chief.config-set update_branch <valid_branch_name>${CHIEF_NO_COLOR}"
+          echo -e "${CHIEF_COLOR_YELLOW}Try: chief.config set update_branch <valid_branch_name>${CHIEF_NO_COLOR}"
           return 1
         fi
         echo -e "${CHIEF_COLOR_GREEN}✓ Branch ${TARGET_BRANCH} found remotely${CHIEF_NO_COLOR}"
@@ -4837,9 +4795,9 @@ You can also manually update by running git pull in the Chief directory.
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
       if $template_changed; then
         echo ""
-        echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config-update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
-        if chief.etc_ask-yes-or-no "Run chief.config-update now?"; then
-          chief.config-update
+        echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
+        if chief.etc_ask-yes-or-no "Run chief.config update now?"; then
+          chief.config update
         fi
       fi
     else
@@ -4899,9 +4857,9 @@ Run the install script again to reinstall Chief with your backed up configuratio
 # (~/.chief_config.sh), shared, personal, or default (the template's, when no layer sets it).
 # When a higher layer overrides a lower one, the lower value is shown too. The layers are
 # read in a subshell, the same way start-up applies them, so if-blocks count as they do on
-# this host. Used by chief.config --list and chief.config-set --list.
+# this host. Used by chief.config list and chief.config set --list.
 function __chief_config_list() {
-  __chief_require_bash4 "chief.config --list" || return 1
+  __chief_require_bash4 "chief.config list" || return 1
   local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" dir user_dir var layer val
   local -a vars=()
   local -A seen=() host=() shared=() personal=()
@@ -4971,51 +4929,43 @@ function __chief_config_list() {
 }
 
 function chief.config() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code] | --list
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code]
+       $FUNCNAME <set|update|list|shared|profile> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Edit this host's Chief config (\$CHIEF_CONFIG), with automatic reload on changes.
-Shared settings for every host are chief.shared config. Your settings in the repo
-are chief.shared config --personal. Those files offer to commit and push after a
-save. Closing the editor with no changes asks nothing. Host exceptions go in the
-shared file: if chief.host_is <host>; then ...; fi. Where the repo is and
-CHIEF_CFG_USER always come from this host's config.
+With no command, edit this host's config (\$CHIEF_CONFIG); Chief reloads after a
+save. The commands change one setting, add new settings, list them all, or edit
+the shared files in the plugins repo (a save there offers to commit and push).
+Settings layer: this host < shared < personal. Each command has its own -? help.
 
-${CHIEF_COLOR_GREEN}Configuration Options:${CHIEF_NO_COLOR}
-- CHIEF_CFG_BANNER: Show startup banner
-- CHIEF_CFG_BANNER_INDICATORS: Banner status items, in order: alias plugins tracking secrets
-- CHIEF_CFG_BANNER_STYLE: Banner logo: full (default) or compact (narrow screens)
-- CHIEF_CFG_BASH_WARN: Warn at start-up when running on Bash older than 4.0 (default true)
-- CHIEF_CFG_PROMPT: Use Chief's custom prompt
-- CHIEF_CFG_GIT_PROMPT: Git-aware prompt features
-- CHIEF_CFG_MULTILINE_PROMPT: Enable multiline prompt
-- CHIEF_CFG_PROMPT_STYLE: legacy, blocks, classic or lean
-- CHIEF_CFG_PROMPT_RIGHT, CHIEF_CFG_PROMPT_HOST, CHIEF_CFG_PROMPT_USER: right side; show host/user
-- CHIEF_CFG_PROMPT_CLOCK: the right side's clock, 24 (default, 15:07) or 12 (3:07p)
-- CHIEF_CFG_COMPLETION: Tab completion for chief.* commands (default false; Bash 4+)
-- CHIEF_CFG_PLUGINS_TYPE: 'local' or 'remote' plugins
-- CHIEF_CFG_SSH_LOAD_KEYS: Auto-load SSH keys at start-up (from ~/.ssh or CHIEF_CFG_SSH_KEYS_PATH)
-- CHIEF_CFG_SECRETS_LOAD: Load secrets at start-up: false (default), true or saved (never prompts)
-- And many more...
+${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
+  (none)                 Edit this host's config
+  set <name> <value>     Change one setting
+  update                 Add new settings from the template to this host's config
+  list                   Every setting, its value in effect and the layer it came from
+  shared [--personal]    .chief_shared-config.sh: Chief settings for every host
+  profile [--personal]   .chief_shared-profile.sh: start-up code for every host
+                         (--personal: your copy under users/\$CHIEF_CFG_USER/)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
-  --list, -l     Every setting with the value in effect and the layer it came from
-                 (host, shared, personal or default), and what it overrides
   --code         Use the GUI editor (Cursor or VS Code)
+  -?, --help     Show this help
 
-${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
-- Opens in your configured editor (CHIEF_CFG_DEFAULT_EDITOR_PATH or \$EDITOR)
-- Automatically reloads configuration on save
-- Validates syntax before applying changes
-
-${CHIEF_COLOR_MAGENTA}File Location:${CHIEF_NO_COLOR}
-$CHIEF_CONFIG
-
-${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR}
-Some changes require terminal restart to take full effect.
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME set banner_style compact
+  $FUNCNAME list
+  $FUNCNAME shared
+  $FUNCNAME profile --personal
 "
 
   local arg
+  case "${1:-}" in
+    set) shift; __chief_config_set_cmd "$@"; return ;;
+    update) shift; __chief_config_update_cmd "$@"; return ;;
+    list) shift; __chief_config_list "$@"; return ;;
+    shared) shift; __chief_shared_config_command "$@"; return ;;
+    profile) shift; __chief_shared_profile_edit "$@"; return ;;
+  esac
   if __chief_shared_wants_help "$@"; then
     echo -e "${USAGE}"
     return 0
@@ -5023,15 +4973,14 @@ Some changes require terminal restart to take full effect.
   for arg in "$@"; do
     case "$arg" in
       --shared)
-        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config edits this host only. Shared settings: chief.shared config" >&2
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config edits this host only. Shared settings: chief.config shared" >&2
         return 1
         ;;
       --personal)
-        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config edits this host only. Your settings: chief.shared config --personal" >&2
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config edits this host only. Your settings: chief.config shared --personal" >&2
         return 1
         ;;
       --code|--vscode) ;;
-      --list|-l) __chief_config_list; return ;;
       *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg (see: $FUNCNAME -?)" >&2; return 1 ;;
     esac
   done
@@ -5051,9 +5000,9 @@ Some changes require terminal restart to take full effect.
   return $rc
 }
 
-function chief.config-set() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--list|-l] | <config_option>=<value> [--shared|--personal] [--yes|-y]
-       $FUNCNAME <config_option> <value> [--shared|--personal] [--yes|-y]
+function __chief_config_set_cmd() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config set [--list|-l] | <config_option>=<value> [--shared|--personal] [--yes|-y]
+       chief.config set <config_option> <value> [--shared|--personal] [--yes|-y]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Set a Chief configuration variable and reload the configuration automatically.
@@ -5062,10 +5011,10 @@ By default, prompts for confirmation before modifying config file. Use --yes to 
 
 ${CHIEF_COLOR_GREEN}Options:${CHIEF_NO_COLOR}
   --list, -l     Every setting with the value in effect and the layer it came from
-                 (host, shared, personal or default); same as chief.config --list
+                 (host, shared, personal or default); same as chief.config list
   --yes, -y      Skip confirmation prompt (non-interactive mode for scripting)
                  Can be placed anywhere in the argument list
-  --shared       Set it in the shared settings (chief.shared config): every host using the
+  --shared       Set it in the shared settings (chief.config shared): every host using the
                  shared repo. Then offers to commit and push (--yes prints the commands instead)
   --personal     Set it in your settings in the shared repo (users/<CHIEF_CFG_USER>/config.sh)
                  Where the repo is, CHIEF_CFG_USER and BASH_WARN stay in each host's config
@@ -5115,20 +5064,20 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   ALIAS                     Custom alias for chief commands
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME --list                      # List all configuration variables
-  $FUNCNAME banner true                 # Enable startup banner (with prompt)
-  $FUNCNAME banner=true                 # Same as above using key=value syntax
-  $FUNCNAME --yes banner false          # Disable startup banner (no prompt)
-  $FUNCNAME colored_ls=true --yes       # Enable colored ls (no prompt)
-  $FUNCNAME prompt -y true              # Enable custom prompt (no prompt)
-  $FUNCNAME ssh_keys_path \"\$HOME/.ssh\"  # Set SSH keys path (with prompt)
-  $FUNCNAME update_branch=dev           # Track dev branch for updates (with prompt)
-  $FUNCNAME --yes update_branch main    # Track stable main branch (no prompt)
-  $FUNCNAME update_branch=staging       # Track custom staging branch (with prompt)
-  $FUNCNAME config_set_interactive=false # Disable prompts globally
-  $FUNCNAME --shared prompt_style lean  # Every host using the shared repo (then commit/push)
-  $FUNCNAME --personal prompt_host auto # Only you, on every host
-  $FUNCNAME config_update_backup=false  # Disable backups during config updates
+  chief.config set --list                      # List all configuration variables
+  chief.config set banner true                 # Enable startup banner (with prompt)
+  chief.config set banner=true                 # Same as above using key=value syntax
+  chief.config set --yes banner false          # Disable startup banner (no prompt)
+  chief.config set colored_ls=true --yes       # Enable colored ls (no prompt)
+  chief.config set prompt -y true              # Enable custom prompt (no prompt)
+  chief.config set ssh_keys_path \"\$HOME/.ssh\"  # Set SSH keys path (with prompt)
+  chief.config set update_branch=dev           # Track dev branch for updates (with prompt)
+  chief.config set --yes update_branch main    # Track stable main branch (no prompt)
+  chief.config set update_branch=staging       # Track custom staging branch (with prompt)
+  chief.config set config_set_interactive=false # Disable prompts globally
+  chief.config set --shared prompt_style lean  # Every host using the shared repo (then commit/push)
+  chief.config set --personal prompt_host auto # Only you, on every host
+  chief.config set config_update_backup=false  # Disable backups during config updates
 
 ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 - Configuration options are case insensitive
@@ -5138,7 +5087,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 - Applied only when a terminal starts, so they need a new terminal: PROMPT, COLORED_PROMPT,
   GIT_PROMPT, SHORT_PATH, COLORED_LS, plus the start-up-only BANNER, HINTS,
   CHECK_UPDATES, BASH_WARN. SSH_LOAD_KEYS/SSH_KEYS_PATH: run chief.ssh_load-keys.
-  SECRETS_LOAD/SECRETS_LOAD_NONINTERACTIVE: run chief.secrets_file-load.
+  SECRETS_LOAD/SECRETS_LOAD_NONINTERACTIVE: run chief.secrets load.
   For these Chief skips the reload (it couldn't apply them) and prints a Note instead.
 - Reports previous and new values for each change
 "
@@ -5203,7 +5152,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   local config_template="${CHIEF_PATH}/templates/chief_config_template.sh"
   if ! grep -q "^[#]*${config_var}=" "${target_cfg}" 2>/dev/null && ! grep -q "^[#]*${config_var}=" "${config_template}" 2>/dev/null; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown configuration option: ${config_name}"
-    echo -e "Run ${CHIEF_COLOR_GREEN}$FUNCNAME --list${CHIEF_NO_COLOR} to see all available variables"
+    echo -e "Run ${CHIEF_COLOR_GREEN}chief.config set --list${CHIEF_NO_COLOR} to see all available variables"
     return 1
   fi
 
@@ -5399,7 +5348,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   local user_dir
   user_dir="$(__chief_user_dir 2>/dev/null)"
   if [[ $layer == shared && -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${config_var}=" "$user_dir/config.sh" 2>/dev/null; then
-    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} your personal settings also set ${config_var}, and they win over the shared ones for you. Change it there: chief.config-set --personal $(echo "${config_name}" | tr '[:upper:]' '[:lower:]') <value>"
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} your personal settings also set ${config_var}, and they win over the shared ones for you. Change it there: chief.config set --personal $(echo "${config_name}" | tr '[:upper:]' '[:lower:]') <value>"
   fi
   # Share it: other hosts get it after a commit, a push, and chief.plugin update.
   if [[ "${skip_confirmation}" == true ]]; then
@@ -5414,7 +5363,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   return 0
 }
 
-# After the prompt style changes (chief.config-set, chief.config): warn when this Bash can't
+# After the prompt style changes (chief.config set, chief.config): warn when this Bash can't
 # draw it, and check for the font blocks and classic need. Usage: __chief_prompt_style_note [--no-ask]
 function __chief_prompt_style_note() {
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
@@ -5426,7 +5375,7 @@ function __chief_prompt_style_note() {
     echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} the ${CHIEF_CFG_PROMPT_STYLE} style needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}), so the legacy prompt is used."
     return 0
   fi
-  __chief_true "${CHIEF_CFG_PROMPT}" || echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} Chief's prompt is off. Turn it on with: chief.config-set prompt true (then open a new terminal)"
+  __chief_true "${CHIEF_CFG_PROMPT}" || echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} Chief's prompt is off. Turn it on with: chief.config set prompt true (then open a new terminal)"
   __chief_prompt_font_check "$@"
 }
 
@@ -5448,8 +5397,8 @@ function __chief_config_override_warn() {
   [[ -n "$dir" && -f "$file" ]] || return 0
   user_dir="$(__chief_user_dir 2>/dev/null)"
   local later=() lines=()
-  [[ $layer == local ]] && later+=("$dir/.chief_shared-config.sh|the shared settings|chief.shared config")
-  [[ -n "$user_dir" ]] && later+=("$user_dir/config.sh|your settings in the shared repo|chief.shared config --personal")
+  [[ $layer == local ]] && later+=("$dir/.chief_shared-config.sh|the shared settings|chief.config shared")
+  [[ -n "$user_dir" ]] && later+=("$user_dir/config.sh|your settings in the shared repo|chief.config shared --personal")
   while IFS= read -r var; do
     [[ -n "$var" ]] || continue
     [[ " ${CHIEF_LOCAL_ONLY_SETTINGS} " == *" ${var} "* ]] && continue
@@ -5478,7 +5427,7 @@ function __chief_config_override_warn() {
   echo
 }
 
-# After chief.config-set: if the shared or personal settings in the shared repo also set this
+# After chief.config set: if the shared or personal settings in the shared repo also set this
 # variable, they take precedence over this host's config, so say where to change it instead.
 function __chief_config_layer_note() {
   local var="$1" dir user_dir where=()
@@ -5486,15 +5435,15 @@ function __chief_config_layer_note() {
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" ]] || return 0
   user_dir="$(__chief_user_dir)"
-  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null && where+=("shared settings (chief.shared config)")
-  [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null && where+=("your settings (chief.shared config --personal)")
+  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null && where+=("shared settings (chief.config shared)")
+  [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null && where+=("your settings (chief.config shared --personal)")
   (( ${#where[@]} > 0 )) || return 0
   echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${var} is also set in the shared repo's $(IFS=';'; echo "${where[*]}" | sed 's/;/ and /'), which take precedence over this host's config. Change it there to change it everywhere."
 }
 
 # Settings the shared repo's settings files set (shared, and personal in a team repo), one name
 # per line; lines inside chief.host_is blocks count too. Local-only settings are left out: the
-# shared files can't set those. Used by chief.config-update, so an option that's set there
+# shared files can't set those. Used by chief.config update, so an option that's set there
 # isn't reported as missing from this host's config.
 function __chief_config_layer_vars() {
   local dir user_dir f
@@ -5509,7 +5458,7 @@ function __chief_config_layer_vars() {
   done
 }
 
-# Return 0 for settings that chief.config-set's reload (__chief_load_library) can't apply:
+# Return 0 for settings that chief.config set's reload (__chief_load_library) can't apply:
 # chief.sh applies them once, at shell start-up (the prompt, ls colors, the banner, hints,
 # the update check), and SSH keys load only at start-up or via chief.reload. config-set skips
 # the reload for these, since it would only print noise.
@@ -5538,7 +5487,7 @@ function __chief_config_restart_note() {
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH)
       note="$1 is used when a terminal starts and by chief.reload, so no reload was done now. To load keys now, run: chief.ssh_load-keys" ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE)
-      note="$1 is used when a terminal starts, so no reload was done now. To load secrets in this terminal, run: chief.secrets_file-load. If ~/.bash_profile also loads them, remove that line." ;;
+      note="$1 is used when a terminal starts, so no reload was done now. To load secrets in this terminal, run: chief.secrets load. If ~/.bash_profile also loads them, remove that line." ;;
   esac
   [[ -n "$note" ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${note}"
   return 0
@@ -5579,7 +5528,7 @@ function __chief_parse_config_template() {
 
   # Variables the template defines for real (an uncommented line). A commented line for one of
   # these is an example (e.g. "#   CHIEF_CFG_PLUGINS_GIT_PATH="tools/bash""), not an option:
-  # it stays part of the comment text. Treating examples as options made chief.config-update
+  # it stays part of the comment text. Treating examples as options made chief.config update
   # write the user's value once per example, duplicating the setting on every run.
   local -A active_vars=() seen_vars=()
   while IFS= read -r line; do
@@ -5672,12 +5621,12 @@ function __chief_parse_user_config() {
   done < "$user_config"
 }
 
-CHIEF_CONFIG_OWN_LINES_HEADER="# Your own lines, kept from your previous config by chief.config-update"
+CHIEF_CONFIG_OWN_LINES_HEADER="# Your own lines, kept from your previous config by chief.config update"
 
 function __chief_config_chunks() {
   # Usage: __chief_config_chunks <config_file>
   #
-  # Developer usage: Splits a config into whole shell statements ("chunks") so chief.config-update
+  # Developer usage: Splits a config into whole shell statements ("chunks") so chief.config update
   # never cuts an if/fi, a function, a here-doc or a multi-line quoted value in half. Prints one
   # record per chunk, NUL-terminated: <type> US <var> US <first line> US <text> (US is \x1f).
   #   blank     an empty line
@@ -5736,7 +5685,7 @@ function __chief_config_known_lines() {
   # Developer usage: Prints the comment lines and old CHIEF_ setting lines Chief itself has
   # written into configs, trimmed: the current template, and every earlier version of it in
   # Chief's git history (when Chief is a git checkout; a --local install has only the current
-  # template, see chief.config-update for how it copes). chief.config-update drops these
+  # template, see chief.config update for how it copes). chief.config update drops these
   # instead of keeping them as your own lines.
   local template_file="$1"
   { cat "$template_file"
@@ -5747,8 +5696,8 @@ function __chief_config_known_lines() {
   } | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -E '^(#|CHIEF_[A-Z0-9_]+=)'
 }
 
-function chief.config-update() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [OPTIONS]
+function __chief_config_update_cmd() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config update [OPTIONS]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Update your Chief configuration file with new options from the latest template.
@@ -5782,9 +5731,9 @@ ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
 - Validates config syntax before applying changes
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                     # Update config with backup and reload
-  $FUNCNAME --dry-run           # Preview changes without applying
-  $FUNCNAME --force             # Force update even if up-to-date
+  chief.config update                     # Update config with backup and reload
+  chief.config update --dry-run           # Preview changes without applying
+  chief.config update --force             # Force update even if up-to-date
 "
 
   # Parse arguments
@@ -5820,7 +5769,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # The merge below needs associative arrays: under Bash 3.2 they fail and the rewrite would drop
   # almost every setting from the config.
-  __chief_require_bash4 "$FUNCNAME" || return 1
+  __chief_require_bash4 "chief.config update" || return 1
 
   # Validate required files exist
   if [[ ! -f "$CHIEF_CONFIG" ]]; then
@@ -5857,7 +5806,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if ! syntax_errs="$("${BASH:-bash}" -n "$CHIEF_CONFIG" 2>&1)"; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${CHIEF_CONFIG} has a shell syntax error, so it was not changed:" >&2
     printf '%s\n' "$syntax_errs" | sed 's/^/  /' >&2
-    echo -e "Fix it (${CHIEF_COLOR_GREEN}chief.config${CHIEF_NO_COLOR}), then run $FUNCNAME again." >&2
+    echo -e "Fix it (${CHIEF_COLOR_GREEN}chief.config${CHIEF_NO_COLOR}), then run chief.config update again." >&2
     return 1
   fi
 
@@ -5960,7 +5909,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       comment)
         [[ "$trimmed" == '#!'* || "$trimmed" == "$CHIEF_CONFIG_OWN_LINES_HEADER" ]] && continue
         [[ "$trimmed" == "# Renamed from "* || "$trimmed" == "# Set on upgrade:"* \
-          || "$trimmed" == "# Set in the shared settings (chief.shared config)"* \
+          || "$trimmed" == "# Set in the shared settings (chief.config shared)"* \
           || "$trimmed" == "# Also set in your own lines"* ]] && continue
         [[ -n "${known[$trimmed]:-}" ]] && continue
         if ! $have_history; then
@@ -5999,7 +5948,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     own_anchor+=("$anchor")
   done
 
-  # Options the shared settings set (chief.shared config) aren't missing here: those win over
+  # Options the shared settings set (chief.config shared) aren't missing here: those win over
   # this file anyway. They're reported, not added.
   declare -A layer_vars=()
   local layer_var
@@ -6100,7 +6049,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Only while something else is changing. An up-to-date host whose copy of a
   # shared setting is empty would otherwise list that setting on every run.
   if [[ ${#layer_options[@]} -gt 0 ]]; then
-    echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.shared config), so not needed here:${CHIEF_NO_COLOR}"
+    echo -e "\n${CHIEF_COLOR_BLUE}Set in the shared settings (chief.config shared), so not needed here:${CHIEF_NO_COLOR}"
     printf '  • %s\n' $(printf '%s\n' "${layer_options[@]}" | sort)
   fi
 
@@ -6214,7 +6163,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       local from_layer=false
       if [[ -z "$user_value" && -n "${layer_vars[$var_name]:-}" ]]; then
         from_layer=true
-        echo "# Set in the shared settings (chief.shared config), which win over this file."
+        echo "# Set in the shared settings (chief.config shared), which win over this file."
       fi
 
       # Set only inside a block of your own (kept at the end): the template's line stays a
@@ -7647,7 +7596,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Load a plugin that lives outside the plugins directory. Pass a package folder,
 <name>/ holding <name>_chief-plugin.sh, or a bare <name>_chief-plugin.sh file,
 the same flat file the plugins directory still loads. Chief adds that path to
-CHIEF_CFG_PLUGINS_EXTRA_PATHS on this host (the same write as chief.config-set)
+CHIEF_CFG_PLUGINS_EXTRA_PATHS on this host (the same write as chief.config set)
 and reloads. Running it again with the same path changes nothing.
 Pack, install, and delete still use the plugins directory only.
 
@@ -7733,9 +7682,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   [[ -n "$current" ]] && current+=" "
   current+="$phys"
   if $yes; then
-    chief.config-set --yes plugins_extra_paths "$current"
+    chief.config set --yes plugins_extra_paths "$current"
   else
-    chief.config-set plugins_extra_paths "$current"
+    chief.config set plugins_extra_paths "$current"
   fi
 }
 
@@ -7806,9 +7755,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
   if $yes; then
-    chief.config-set --yes plugins_extra_paths "$current"
+    chief.config set --yes plugins_extra_paths "$current"
   else
-    chief.config-set plugins_extra_paths "$current"
+    chief.config set plugins_extra_paths "$current"
   fi
 }
 
@@ -8286,7 +8235,7 @@ Use ~/.profile for cross-shell environment settings and ~/.bash_profile for bash
 # else falls back to file names. Plugins add words for their own commands with
 # chief.complete. Off unless CHIEF_CFG_COMPLETION=true.
 
-# The setting names chief.config-set takes, lowercase, from Chief's template.
+# The setting names chief.config set takes, lowercase, from Chief's template.
 function __chief_complete_settings() {
   local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" v
   [[ -f "$tpl" ]] || return 0
@@ -8297,7 +8246,7 @@ function __chief_complete_settings() {
   done < <(grep -oE '^CHIEF_CFG_[A-Z0-9_]+' "$tpl")
 }
 
-# Values chief.config-set can take for one setting (lowercase name): true/false for a
+# Values chief.config set can take for one setting (lowercase name): true/false for a
 # true/false setting, else the listed choices. Nothing for paths and free text, so
 # file names complete instead.
 function __chief_complete_setting_values() {
@@ -8378,24 +8327,49 @@ function __chief_complete() {
     args+=("$w")
   done
   [[ -n "$pre" ]] && args+=("${pre%=}")
-  # The alias form (cf.config-set) completes like chief.config-set.
+  # The alias form (cf.config) completes like chief.config.
   base="$cmd"
   [[ "$cmd" != chief.* ]] && declare -F "chief.${cmd#*.}" >/dev/null && base="chief.${cmd#*.}"
 
+  # chief.config and chief.secrets: the subcommand's options come from the function behind it.
+  local optsrc="$base"
+  if [[ "$base" == chief.config ]]; then
+    case "${args[0]:-}" in
+      set) optsrc=__chief_config_set_cmd ;;
+      update) optsrc=__chief_config_update_cmd ;;
+      shared) optsrc=__chief_shared_config_command ;;
+      profile) optsrc=__chief_shared_profile_edit ;;
+      list) optsrc="" ;;
+    esac
+  elif [[ "$base" == chief.secrets && -n "${args[0]:-}" ]]; then
+    optsrc="__chief_secrets_cmd_${args[0]}"
+    declare -F "$optsrc" >/dev/null || optsrc=""
+  fi
+
   if [[ "$cur" == -* ]]; then
-    words="$(__chief_complete_options "$base")"
+    [[ -n "$optsrc" ]] && words="$(__chief_complete_options "$optsrc")"
+    # chief.secrets edit/load parse their options in __chief_secrets_file_<command>.
+    if [[ -z "$words" && "$base" == chief.secrets ]] && declare -F "__chief_secrets_file_${args[0]:-}" >/dev/null; then
+      words="$(__chief_complete_options "__chief_secrets_file_${args[0]}")"
+    fi
   else
     case "$base" in
-      chief.config-set)
-        case ${#args[@]} in
-          0)
+      chief.config)
+        if (( ${#args[@]} == 0 )); then
+          words="set update list shared profile"
+        elif [[ "${args[0]}" == set ]]; then
+          case ${#args[@]} in
+          1)
             if [[ " ${COMP_WORDS[*]} " == *" --shared "* || " ${COMP_WORDS[*]} " == *" --personal "* ]]; then
               words="$(__chief_complete_settings shared)"
             else
               words="$(__chief_complete_settings)"
             fi ;;
-          1) words="$(__chief_complete_setting_values "${args[0]}")" ;;
-        esac ;;
+          2) words="$(__chief_complete_setting_values "${args[1]}")" ;;
+          esac
+        fi ;;
+      chief.secrets)
+        (( ${#args[@]} == 0 )) && words="edit load save status forget" ;;
       chief.plugin)
         case ${#args[@]} in
           0) words="enable disable status list init delete link unlink pack install repo update root $(__chief_complete_user_plugins)" ;;
@@ -8406,8 +8380,6 @@ function __chief_complete() {
               delete|pack|unlink) words="$(__chief_complete_user_plugins)" ;;
             esac ;;
         esac ;;
-      chief.shared)
-        (( ${#args[@]} == 0 )) && words="profile config" ;;
       *)
         key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
         [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
@@ -8457,7 +8429,7 @@ Add tab completion for a command, usually one of your plugin's. Pressing Tab aft
 command offers these words. Options (--name) the command shows in its help, or matches
 in a case statement, complete too for chief.* commands. Needs Bash 4 or later.
 Call it in your plugin file, after the function. It still applies after chief.reload.
-Completion is off until you turn it on: chief.config-set completion true
+Completion is off until you turn it on: chief.config set completion true
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help    Show this help
@@ -8583,8 +8555,9 @@ function __chief_show_core_commands() {
   echo
   echo -e "${CHIEF_COLOR_CYAN}Configuration & Setup:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR}         Edit Chief configuration file"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config-set${CHIEF_NO_COLOR}     Set configuration variables directly"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config-update${CHIEF_NO_COLOR}  Update config with new options from template"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config set${CHIEF_NO_COLOR}     Change one setting"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config update${CHIEF_NO_COLOR}  Add new settings from the template"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config list${CHIEF_NO_COLOR}    Every setting, its value and where it comes from"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}reload${CHIEF_NO_COLOR}         Reload Chief environment"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}update${CHIEF_NO_COLOR}         Update Chief to latest version"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}uninstall${CHIEF_NO_COLOR}      Remove Chief from system"
@@ -8603,13 +8576,13 @@ function __chief_show_core_commands() {
   echo
   echo -e "${CHIEF_COLOR_CYAN}Shared Repo (solo or team):${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin repo${CHIEF_NO_COLOR}    Adopt a shared plugins repo on this host"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared${CHIEF_NO_COLOR}         Shared profile and settings (${cmd_prefix}shared -?)"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared profile${CHIEF_NO_COLOR} Start-up code for every host"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}shared config${CHIEF_NO_COLOR}  Chief settings for every host"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config profile${CHIEF_NO_COLOR} Start-up code for every host"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config shared${CHIEF_NO_COLOR}  Chief settings for every host"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Test this host in a shared file"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}on_startup${CHIEF_NO_COLOR}     Run a command after start-up (shared profile)"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Utilities:${CHIEF_NO_COLOR}"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets${CHIEF_NO_COLOR}        Encrypted secrets: edit, load, save, status, forget"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}status${CHIEF_NO_COLOR}         Chief status: banner, stats, disabled plugins"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}whereis${CHIEF_NO_COLOR}        Find aliases, functions, and variables"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}hints${CHIEF_NO_COLOR}          Show quick tips and workflow"
@@ -8698,8 +8671,8 @@ function __chief_show_plugin_help() {
   
   if compgen -A function | grep -q "^chief\.secrets_"; then
     echo -e "  ${CHIEF_COLOR_GREEN}Secrets Plugin:${CHIEF_NO_COLOR} ${CHIEF_COLOR_YELLOW}(ansible-vault or gpg)${CHIEF_NO_COLOR}"
-    echo "    secrets_file-edit, secrets_file-load (--shared / --personal / --local),"
-    echo "    secrets_password-save, secrets_password-status, secrets_password-remove"
+    echo "    secrets edit, secrets load (--shared / --personal / --local),"
+    echo "    secrets save, secrets status, secrets forget"
     found_plugins=true
   fi
   if compgen -A function | grep -q "^chief\.vault_"; then
@@ -8778,7 +8751,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}HINTS${CHIEF_NO_COLOR}                  Show/hide startup hints (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}VERBOSE${CHIEF_NO_COLOR}              Enable verbose output (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}COLORED_LS${CHIEF_NO_COLOR}           Enable colored ls output (true/false)"
-  echo -e "  ${CHIEF_COLOR_GREEN}CONFIG_SET_INTERACTIVE${CHIEF_NO_COLOR} Enable confirmation prompts for config_set (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}CONFIG_SET_INTERACTIVE${CHIEF_NO_COLOR} Enable confirmation prompts for chief.config set (true/false)"
   echo
   
   echo -e "${CHIEF_COLOR_CYAN}Prompt Configuration:${CHIEF_NO_COLOR}"
@@ -8834,18 +8807,18 @@ function __chief_show_configuration_help() {
   
   echo -e "${CHIEF_COLOR_BLUE}Configuration Commands:${CHIEF_NO_COLOR}"
   echo -e "• Edit config file: ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR}"
-  echo -e "• Set config directly: ${CHIEF_COLOR_GREEN}${cmd_prefix}config_set <option> <value>${CHIEF_NO_COLOR}"
-  echo -e "• List all config vars: ${CHIEF_COLOR_GREEN}${cmd_prefix}config_set --list${CHIEF_NO_COLOR}"
-  echo -e "• Update config with latest options: ${CHIEF_COLOR_GREEN}${cmd_prefix}config-update${CHIEF_NO_COLOR}"
+  echo -e "• Set config directly: ${CHIEF_COLOR_GREEN}${cmd_prefix}config set <option> <value>${CHIEF_NO_COLOR}"
+  echo -e "• List all config vars: ${CHIEF_COLOR_GREEN}${cmd_prefix}config list${CHIEF_NO_COLOR}"
+  echo -e "• Update config with latest options: ${CHIEF_COLOR_GREEN}${cmd_prefix}config update${CHIEF_NO_COLOR}"
   echo -e "• View current config: ${CHIEF_COLOR_GREEN}cat $CHIEF_CONFIG${CHIEF_NO_COLOR}"
   echo -e "• Reload after changes: ${CHIEF_COLOR_GREEN}${cmd_prefix}reload${CHIEF_NO_COLOR}"
   echo -e "• Test prompt: ${CHIEF_COLOR_GREEN}${cmd_prefix}git.legend${CHIEF_NO_COLOR} (if git prompt enabled)"
   echo
   echo -e "${CHIEF_COLOR_BLUE}Configuration Examples:${CHIEF_NO_COLOR}"
-  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config_set banner false${CHIEF_NO_COLOR}     # Disable startup banner (with prompt)"
-  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config_set --yes prompt true${CHIEF_NO_COLOR}      # Enable Chief prompt (no prompt)"  
-  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config_set colored_ls true${CHIEF_NO_COLOR}  # Enable colored ls (with prompt)"
-  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config_set config_set_interactive false${CHIEF_NO_COLOR} # Disable prompts globally"
+  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config set banner false${CHIEF_NO_COLOR}     # Disable startup banner (with prompt)"
+  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config set --yes prompt true${CHIEF_NO_COLOR}      # Enable Chief prompt (no prompt)"  
+  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config set colored_ls true${CHIEF_NO_COLOR}  # Enable colored ls (with prompt)"
+  echo -e "• ${CHIEF_COLOR_GREEN}${cmd_prefix}config set config_set_interactive false${CHIEF_NO_COLOR} # Disable prompts globally"
 }
 
 # Show compact command reference
@@ -8855,7 +8828,7 @@ function __chief_show_compact_reference() {
   echo -e "${CHIEF_COLOR_BLUE}Note:${CHIEF_NO_COLOR} All commands below should be prefixed with ${CHIEF_COLOR_GREEN}${cmd_prefix}${CHIEF_NO_COLOR}"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Core Commands:${CHIEF_NO_COLOR}"
-  echo "  config, config_set, reload, update, uninstall, status, whereis, hints, help"
+  echo "  config (set, update, list, shared, profile), secrets, reload, update, uninstall, status, whereis, hints, help"
   echo
   echo -e "${CHIEF_COLOR_CYAN}File Editors:${CHIEF_NO_COLOR}"
   echo "  edit-file, bash_profile, bashrc, profile"

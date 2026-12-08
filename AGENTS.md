@@ -47,7 +47,7 @@ Rules:
 
 1. The file sources cleanly when its tool is missing. The command prints one error and returns 1. Sourcing the file must not return an error. `tests/plugin-tests.sh` fails a shipped plugin whose source fails.
 2. No output while the file is being sourced. The template's "plugin loaded" line is for a brand-new personal plugin. Remove it before the plugin is shared or shipped. Every new shell would print it.
-3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config-set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
+3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
 4. `<name>.setup` does onboarding in one command and is safe to run twice. It installs what it can and says the one next step when it cannot (for example `xcode-select --install`, then run `<name>.setup` again).
 5. Help uses the color-coded block below. `<name>.help` lists the commands. `<name>.<command> -?` and `--help` print that command's usage.
 6. Helpers are functions named `__<name>_*`. They are not commands.
@@ -125,7 +125,7 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 
 - A setting this file sets is a real assignment, including one inside `if chief.host_is`.
 - A setting it does not set is a commented line (`#CHIEF_CFG_...=`). Each host's own config still applies for that name.
-- Keep that list in parity with the template, in the template's order. When the template adds, renames, drops, or moves a setting, change these lines in the same work. `chief.config-update` writes a host config in that same order.
+- Keep that list in parity with the template, in the template's order. When the template adds, renames, drops, or moves a setting, change these lines in the same work. `chief.config update` writes a host config in that same order.
 - Do not assign the local-only names: `CHIEF_CFG_PLUGINS_TYPE`, `CHIEF_CFG_PLUGINS_PATH`, `CHIEF_CFG_PLUGINS_EXTRA_PATHS`, `CHIEF_CFG_PLUGINS_GIT_REPO`, `CHIEF_CFG_PLUGINS_GIT_BRANCH`, `CHIEF_CFG_PLUGINS_GIT_PATH`, and `CHIEF_CFG_USER`. `CHIEF_CFG_BASH_WARN` is read before this file. `CHIEF_CFG_VERBOSE` stays per host. Those stay comments that say they are host only.
 - Do not copy the list into `.chief_shared-profile.sh`. The profile is start-up code. It points at the settings file.
 

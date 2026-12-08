@@ -49,7 +49,7 @@ Sleep 500ms
 Type "clear"
 Enter
 Sleep 500ms
-Type "chief.shared -?"
+Type "chief.config -?"
 Type@30ms "   # every command explains itself (-? or --help)"
 Enter
 Sleep 8s

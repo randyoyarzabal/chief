@@ -3,7 +3,7 @@
 ########################################################################
 # Chief Test Suite - secrets plugin tests
 #
-# Re-keying with chief.secrets_file-edit --rekey, for both backends:
+# Re-keying with chief.secrets edit --rekey, for both backends:
 #   - GPG (skipped when gpg is not installed)
 #   - Ansible Vault (skipped when ansible-vault is not installed)
 # Uses password files only (no prompts), a throwaway GNUPGHOME, and a
@@ -43,7 +43,7 @@ printf 'new-secret-pass\n' > "$WORK/new.pass"
 printf 'wrong-pass\n' > "$WORK/wrong.pass"
 PLAIN=$'export DEMO_TOKEN="it\'s a secret"\nfunction demo.hello() { echo hi; }'
 
-# Run chief.secrets_file-edit with the given env/args in a clean shell.
+# Run chief.secrets edit with the given env/args in a clean shell.
 # Usage: run_edit <env assignments...> -- <args...>
 run_edit() {
   local envs=()
@@ -53,7 +53,7 @@ run_edit() {
   env NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" ${envs[@]+"${envs[@]}"} "$BASH" --norc --noprofile -c '
     source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
     source "$CHIEF_PATH/libs/core/plugins/secrets_chief-plugin.sh"
-    chief.secrets_file-edit "$@"
+    chief.secrets edit "$@"
   ' _ "$@" </dev/null 2>&1
 }
 
@@ -191,7 +191,7 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
   printf '%s\n' "$PLAIN" | gpg --batch --yes --armor --passphrase-file "$WORK/old.pass" --symmetric --cipher-algo AES256 -o "$g" 2>/dev/null
 
   # File store (no keychain).
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "__chief_secrets_store_put '$g' file <<<old-secret-pass && chief.secrets_file-load '$g' && echo \"token=\$DEMO_TOKEN\"")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "__chief_secrets_store_put '$g' file <<<old-secret-pass && chief.secrets load '$g' && echo \"token=\$DEMO_TOKEN\"")"
   if grep -q "token=it's a secret" <<<"$out" && ! grep -q "GPG password:" <<<"$out"; then
     pass "File store: load uses the saved password, no prompt"
   else
@@ -200,7 +200,7 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
 
   # Regression: shells with noclobber (common on macOS) used to break 2> into mktemp
   # files and look like a bad password / empty gpg stderr.
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "set -o noclobber; chief.secrets_file-load '$g' && echo \"token=\$DEMO_TOKEN\"")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "set -o noclobber; chief.secrets load '$g' && echo \"token=\$DEMO_TOKEN\"")"
   if grep -q "token=it's a secret" <<<"$out" && ! grep -q "cannot overwrite" <<<"$out" && ! grep -q "gpg produced no error output" <<<"$out"; then
     pass "noclobber: load with a saved password still works (macOS/Linux/WSL)"
   else
@@ -231,27 +231,27 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
   fi
 
   # --quiet: no success message, secrets still loaded; errors still shown.
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_file-load '$g' --quiet; echo \"token=\$DEMO_TOKEN\"")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets load '$g' --quiet; echo \"token=\$DEMO_TOKEN\"")"
   if [[ "$out" == "token=it's a secret" ]]; then
     pass "Quiet: load --quiet prints nothing and still loads the secrets"
   else
     fail "Quiet load; expected only the token line; got: $out"
   fi
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_file-load -q '$WORK/missing.secrets'")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets load -q '$WORK/missing.secrets'")"
   if grep -q "Secrets file does not exist" <<<"$out"; then
     pass "Quiet: errors still show with -q"
   else
     fail "Quiet error; got: $out"
   fi
 
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_PASSWORD_FILE="$WORK/wrong.pass" -- "chief.secrets_file-load '$g'")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 CHIEF_SECRETS_PASSWORD_FILE="$WORK/wrong.pass" -- "chief.secrets load '$g'")"
   if grep -q "wrong password" <<<"$out"; then
     pass "Precedence: CHIEF_SECRETS_PASSWORD_FILE wins over a saved password"
   else
     fail "Precedence: expected the env password file to be used; got: $out"
   fi
 
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_password-status '$g'")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets status '$g'")"
   if grep -q "Password from: saved password (file store, obfuscated)" <<<"$out" && grep -q "none available (file store is the fallback): CHIEF_SECRETS_NO_KEYCHAIN=1 is set" <<<"$out"; then
     pass "Status: reports the file store as the password source, and why there's no keychain"
   else
@@ -259,7 +259,7 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
   fi
 
   # Re-key keeps the saved password in step.
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_file-edit '$g' --rekey --new-password-file='$WORK/new.pass' && chief.secrets_file-load '$g' && echo \"token=\$DEMO_TOKEN\"")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets edit '$g' --rekey --new-password-file='$WORK/new.pass' && chief.secrets load '$g' && echo \"token=\$DEMO_TOKEN\"")"
   if grep -q "Saved password updated" <<<"$out" && grep -q "token=it's a secret" <<<"$out"; then
     pass "Re-key: the saved password is updated to the new one"
   else
@@ -268,14 +268,14 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
 
   # A saved password that no longer works gets a clear hint.
   run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "__chief_secrets_store_put '$g' file <<<old-secret-pass" >/dev/null
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_file-load '$g'")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets load '$g'")"
   if grep -q "The saved password didn't work" <<<"$out"; then
     pass "Stale saved password: load fails with a hint to save or remove it"
   else
     fail "Stale saved password; got: $out"
   fi
 
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_password-remove '$g'; chief.secrets_password-status '$g'")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets forget '$g'; chief.secrets status '$g'")"
   if grep -q "Saved password removed" <<<"$out" && grep -q "Password from: prompt" <<<"$out" && [[ -z "$(ls "$WORK/store")" ]]; then
     pass "Remove: deletes the saved password; status falls back to prompt"
   else
@@ -284,7 +284,7 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
 
   # Saving is interactive only: without a terminal it refuses (only checkable with no tty).
   if ! { : </dev/tty; } 2>/dev/null; then
-    out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets_password-save '$g'")"
+    out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "chief.secrets save '$g'")"
     if grep -q "needs a terminal" <<<"$out"; then
       pass "Save: refuses without a terminal (no piped passwords)"
     else
@@ -298,13 +298,13 @@ if command -v gpg >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
   if [[ "$(uname -s)" == "Darwin" ]] && command -v security >/dev/null 2>&1; then
     kc="$WORK/test.keychain-db"
     security create-keychain -p chief-test "$kc" >/dev/null 2>&1 && security unlock-keychain -p chief-test "$kc" >/dev/null 2>&1
-    out="$(run_chief CHIEF_SECRETS_KEYCHAIN="$kc" -- "__chief_secrets_store_put '$g' keychain <<<'new-secret-pass' && chief.secrets_password-status '$g' && chief.secrets_file-load '$g' && echo \"token=\$DEMO_TOKEN\"")"
+    out="$(run_chief CHIEF_SECRETS_KEYCHAIN="$kc" -- "__chief_secrets_store_put '$g' keychain <<<'new-secret-pass' && chief.secrets status '$g' && chief.secrets load '$g' && echo \"token=\$DEMO_TOKEN\"")"
     if grep -q "Password from: saved password (keychain)" <<<"$out" && grep -q "token=it's a secret" <<<"$out" && [[ -z "$(ls "$WORK/store")" ]]; then
       pass "macOS Keychain: load uses the saved password, nothing written to the file store"
     else
       fail "macOS Keychain; got: $out"
     fi
-    out="$(run_chief CHIEF_SECRETS_KEYCHAIN="$kc" -- "chief.secrets_password-remove '$g'; __chief_secrets_store_where '$g' || true")"
+    out="$(run_chief CHIEF_SECRETS_KEYCHAIN="$kc" -- "chief.secrets forget '$g'; __chief_secrets_store_where '$g' || true")"
     if grep -q "Saved password removed" <<<"$out" && ! grep -qx "keychain" <<<"$out"; then
       pass "macOS Keychain: remove deletes the entry"
     else
@@ -322,9 +322,9 @@ fi
 if command -v gpg >/dev/null 2>&1; then
   r="$WORK/record.secrets"
   printf '%s\n' "$PLAIN" | gpg --batch --yes --armor --passphrase-file "$WORK/old.pass" --symmetric --cipher-algo AES256 -o "$r" 2>/dev/null
-  printf 'chief.secrets_file-load %q --quiet\n' "$r" > "$WORK/profile.sh"
+  printf 'chief.secrets load %q --quiet\n' "$r" > "$WORK/profile.sh"
 
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "__chief_secrets_loaded_report; chief.secrets_file-load '$r' >/dev/null; __chief_secrets_loaded_report")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "__chief_secrets_loaded_report; chief.secrets load '$r' >/dev/null; __chief_secrets_loaded_report")"
   if grep -q "none loaded in this shell" <<<"$out" && grep -q "1 file(s) loaded" <<<"$out" \
      && grep -q "loaded manually at" <<<"$out" && grep -q "password: CHIEF_SECRETS_PASSWORD_FILE" <<<"$out"; then
     pass "Load record: a load typed at the prompt shows as manual, with its password source"
@@ -339,7 +339,7 @@ if command -v gpg >/dev/null 2>&1; then
     fail "Load record (start-up file, quiet); got: $out"
   fi
 
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets_file-load '$r' >/dev/null; source \"\$CHIEF_PATH/libs/core/plugins/secrets_chief-plugin.sh\"; chief.secrets_password-status '$r'")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets load '$r' >/dev/null; source \"\$CHIEF_PATH/libs/core/plugins/secrets_chief-plugin.sh\"; chief.secrets status '$r'")"
   if grep -q "This shell:   loaded manually" <<<"$out"; then
     pass "Load record: survives re-sourcing the plugin (chief.reload) and shows in password-status"
   else
@@ -368,7 +368,7 @@ if command -v ansible-vault >/dev/null 2>&1 && command -v openssl >/dev/null 2>&
   a="$WORK/saved-ansible.secrets"
   printf '%s\n' "$PLAIN" > "$a"
   ANSIBLE_VAULT_PASSWORD_FILE="$WORK/old.pass" ansible-vault encrypt "$a" >/dev/null 2>&1
-  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "__chief_secrets_store_put '$a' file <<<old-secret-pass && chief.secrets_file-load '$a' && echo \"token=\$DEMO_TOKEN\"")"
+  out="$(run_chief CHIEF_SECRETS_NO_KEYCHAIN=1 -- "__chief_secrets_store_put '$a' file <<<old-secret-pass && chief.secrets load '$a' && echo \"token=\$DEMO_TOKEN\"")"
   if grep -q "token=it's a secret" <<<"$out"; then
     pass "Ansible Vault: load uses the saved password (passed through a pipe)"
   else
@@ -407,7 +407,7 @@ if command -v gpg >/dev/null 2>&1; then
     'layer=L; secrets_file=SF; dec=D; rc=R' '[[ -n "${DEMO_NOPE:-}" ]] && export DEMO_NEVER=1' \
     | gpg --batch --yes --armor --passphrase-file "$WORK/old.pass" --symmetric --cipher-algo AES256 -o "$k" 2>/dev/null
 
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets_file-load '$k'; echo rc=\$?; echo \"map=\${DEMO_MAP[b]} x=\$DEMO_X names=\$layer,\$secrets_file,\$dec,\$rc\"; env | grep -c '^DEMO_X=x1'; __chief_secrets_loaded_report")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets load '$k'; echo rc=\$?; echo \"map=\${DEMO_MAP[b]} x=\$DEMO_X names=\$layer,\$secrets_file,\$dec,\$rc\"; env | grep -c '^DEMO_X=x1'; __chief_secrets_loaded_report")"
   if grep -q "rc=0" <<<"$out" && grep -q "map=two words x=x1 names=L,SF,D,R" <<<"$out" && grep -qx 1 <<<"$out" && grep -q "1 file(s) loaded" <<<"$out"; then
     pass "Load: declare -A/-x and names like layer or rc survive; a false last line is not an error"
   else
@@ -417,7 +417,7 @@ if command -v gpg >/dev/null 2>&1; then
   b="$WORK/syntax.secrets"
   printf 'export DEMO_A=1\nif then\nexport DEMO_S=hunter2\n' \
     | gpg --batch --yes --armor --passphrase-file "$WORK/old.pass" --symmetric --cipher-algo AES256 -o "$b" 2>/dev/null
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets_file-load '$b'; echo rc=\$?; echo \"a=\${DEMO_A:-unset}\"; __chief_secrets_loaded_report")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" -- "chief.secrets load '$b'; echo rc=\$?; echo \"a=\${DEMO_A:-unset}\"; __chief_secrets_loaded_report")"
   if grep -q "rc=1" <<<"$out" && grep -q "syntax error (line 2)" <<<"$out" && grep -q "a=unset" <<<"$out" && grep -q "none loaded" <<<"$out" && ! grep -q hunter2 <<<"$out"; then
     pass "Load: a syntax error loads nothing, gives the line, and shows no content"
   else
@@ -425,7 +425,7 @@ if command -v gpg >/dev/null 2>&1; then
   fi
 
   cp "$k" "$WORK/edit.secrets"
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-append -w" -- "trap 'echo mine' INT; chief.secrets_file-edit '$WORK/edit.secrets' --load -q; echo rc=\$?; echo \"edited=\$EDITED map=\${DEMO_MAP[a]}\"; trap -p HUP INT TERM")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-append -w" -- "trap 'echo mine' INT; chief.secrets edit '$WORK/edit.secrets' --load -q; echo rc=\$?; echo \"edited=\$EDITED map=\${DEMO_MAP[a]}\"; trap -p HUP INT TERM")"
   if grep -q "rc=0" <<<"$out" && grep -q "edited=yes map=1" <<<"$out" && gpg_plain "$WORK/edit.secrets" "$WORK/old.pass" | grep -q EDITED=yes \
      && [[ "$(grep '^trap' <<<"$out")" == "trap -- 'echo mine' SIGINT" ]] && [[ -z "$(ls "$WORK/tmp")" ]]; then
     pass "Edit: EDITOR with arguments works, --load keeps variables, your traps come back, no temp file left"
@@ -433,7 +433,7 @@ if command -v gpg >/dev/null 2>&1; then
     fail "Edit with EDITOR arguments; got: $out"
   fi
 
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/my editors/ed space" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo rc=\$?")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/my editors/ed space" -- "chief.secrets edit '$WORK/edit.secrets'; echo rc=\$?")"
   if grep -q "rc=0" <<<"$out" && gpg_plain "$WORK/edit.secrets" "$WORK/old.pass" | grep -q SPACED=yes; then
     pass "Edit: an EDITOR that is a path with spaces works"
   else
@@ -441,14 +441,14 @@ if command -v gpg >/dev/null 2>&1; then
   fi
 
   before="$(cat "$WORK/edit.secrets")"
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-fail-nochange" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo rc=\$?")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-fail-nochange" -- "chief.secrets edit '$WORK/edit.secrets'; echo rc=\$?")"
   if grep -q "exited with status 3 and nothing was changed" <<<"$out" && grep -q "rc=1" <<<"$out" && [[ "$(cat "$WORK/edit.secrets")" == "$before" && -z "$(ls "$WORK/tmp")" ]]; then
     pass "Edit: an editor that fails without changes is reported and the file is left as it was"
   else
     fail "Edit with a failing editor, no changes; got: $out"
   fi
 
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-fail" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo rc=\$?")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-fail" -- "chief.secrets edit '$WORK/edit.secrets'; echo rc=\$?")"
   if grep -q "exited with status 3, but the file was changed" <<<"$out" && grep -q "changes are saved" <<<"$out" && grep -q "rc=0" <<<"$out" \
      && [[ "$(gpg_plain "$WORK/edit.secrets" "$WORK/old.pass" | grep -c EDITED=yes)" -ge 2 && -z "$(ls "$WORK/tmp")" ]]; then
     pass "Edit: an editor that fails after changes still saves them (no terminal to ask)"
@@ -457,7 +457,7 @@ if command -v gpg >/dev/null 2>&1; then
   fi
   before="$(cat "$WORK/edit.secrets")"
 
-  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-hup" -- "chief.secrets_file-edit '$WORK/edit.secrets'; echo after=\$?")"
+  out="$(run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-hup" -- "chief.secrets edit '$WORK/edit.secrets'; echo after=\$?")"
   tf="$(cat "$WORK/hup.note" 2>/dev/null)"
   if [[ -n "$tf" && ! -e "$tf" && -z "$(ls "$WORK/tmp")" && "$(cat "$WORK/edit.secrets")" == "$before" ]] && ! grep -q "after=" <<<"$out"; then
     pass "Edit: closing the terminal (HUP) mid-edit removes the plaintext temp file"
@@ -465,7 +465,7 @@ if command -v gpg >/dev/null 2>&1; then
     fail "Edit HUP cleanup (temp=$tf); got: $out"
   fi
 
-  out="$(umask 022; run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-new" -- "chief.secrets_file-edit '$WORK/new.secrets' --backend=gpg --load; echo rc=\$?; env | grep -c '^NEW_TOKEN=n1'")"
+  out="$(umask 022; run_chief CHIEF_SECRETS_PASSWORD_FILE="$WORK/old.pass" TMPDIR="$WORK/tmp" EDITOR="$WORK/bin/ed-new" -- "chief.secrets edit '$WORK/new.secrets' --backend=gpg --load; echo rc=\$?; env | grep -c '^NEW_TOKEN=n1'")"
   mode="$(stat -c '%a' "$WORK/new.secrets" 2>/dev/null || stat -f '%Lp' "$WORK/new.secrets")"
   if grep -q "rc=0" <<<"$out" && grep -qx 1 <<<"$out" && [[ "$mode" == "600" && -z "$(ls "$WORK/tmp")" ]]; then
     pass "New file: created mode 600, and --load keeps declare -x"

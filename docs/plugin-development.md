@@ -39,7 +39,7 @@ Chief comes with several comprehensive plugins ready to use:
 | **Git** | `chief.git_*` | Enhanced git operations, branch management |
 | **SSH** | `chief.ssh_*` | SSH key management, connection helpers |
 | **AWS** | `chief.aws_*` | AWS credential management, S3 operations |
-| **Secrets** | `chief.secrets_*` | Encrypted secrets file (Ansible Vault or GPG) |
+| **Secrets** | `chief.secrets` (edit, load, save, status, forget) | Encrypted secrets file (Ansible Vault or GPG) |
 | **Vault** | `chief.vault_*` | HashiCorp Vault read/write |
 | **Python** | `chief.python_*` | Python environment and tool helpers |
 
@@ -155,10 +155,10 @@ chief.aws_set-role         # Switch AWS IAM roles (plugin off by default)
 chief.aws_export-creds     # Export AWS credentials to the environment
 
 # Secrets plugin (encrypted file)
-chief.secrets_file-edit         # Create/edit encrypted secrets file (Ansible Vault or GPG)
-chief.secrets_file-edit --load  # Create/edit and auto-load secrets
-chief.secrets_file-load         # Load secrets into environment
-chief.secrets_password-save     # Save the password so loading does not prompt
+chief.secrets edit         # Create/edit encrypted secrets file (Ansible Vault or GPG)
+chief.secrets edit --load  # Create/edit and auto-load secrets
+chief.secrets load         # Load secrets into environment
+chief.secrets save     # Save the password so loading does not prompt
 
 # Vault plugin (HashiCorp Vault KV)
 chief.vault_read-secret         # Read secret from Vault
@@ -542,7 +542,7 @@ function devops.load_secrets() {
     
     if [[ -f "$secrets_file" ]]; then
         echo "Loading team secrets..."
-        chief.secrets_file-load "$secrets_file"
+        chief.secrets load "$secrets_file"
     else
         echo "Team secrets file not found: $secrets_file"
     fi
@@ -758,9 +758,9 @@ For team development, set up remote plugin synchronization:
 
 ```bash
 # Configure remote plugins in chief.config
-chief.config-set PLUGINS_TYPE "remote"
-chief.config-set PLUGINS_GIT_REPO "git@github.com:yourteam/bash-plugins.git"
-chief.config-set PLUGINS_PATH "$HOME/team_plugins"
+chief.config set PLUGINS_TYPE "remote"
+chief.config set PLUGINS_GIT_REPO "git@github.com:yourteam/bash-plugins.git"
+chief.config set PLUGINS_PATH "$HOME/team_plugins"
 
 # Update plugins from remote repository
 chief.plugin update
@@ -833,7 +833,7 @@ Release tooling lives in `libs/dev/plugins/` and is **not** part of what users g
 One-time setup on your machine:
 
 ```bash
-chief.config-set dev_tools true   # then: chief.reload
+chief.config set dev_tools true   # then: chief.reload
 gh auth login                     # the release step uses the GitHub CLI
 ```
 
@@ -884,9 +884,9 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Profile and config | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
 | Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
 
-`chief-demo-shell.sh` is the Chief prompt for every clip except Install: the blocks style on two lines, as a made-up login (`CHIEF_DEMO_STYLE` picks another style). The Install clip ends by starting Chief and setting the blocks style; it clones `main`, so render it only when `main` has the prompt styles. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.shared profile` and `chief.shared config` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config-set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config --list`. `chief-demo-gallery.sh` prints each style's prompt once for the still. `chief-demo-hero-setup.sh` (README) adds made-up secrets, a made-up `ship` plugin and a local remote to the Secrets sandbox, so the clip can edit and push the secrets and run `chief.git_commit`. `chief-demo-banner-setup.sh` uses a throwaway config copy so the clip can run `chief.config-set banner_style compact`.  Those scripts are sourced inside `Hide`. Every tape needs a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install: the blocks style on two lines, as a made-up login (`CHIEF_DEMO_STYLE` picks another style). The Install clip ends by starting Chief and setting the blocks style; it clones `main`, so render it only when `main` has the prompt styles. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.config profile` and `chief.config shared` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config list`. `chief-demo-gallery.sh` prints each style's prompt once for the still. `chief-demo-hero-setup.sh` (README) adds made-up secrets, a made-up `ship` plugin and a local remote to the Secrets sandbox, so the clip can edit and push the secrets and run `chief.git_commit`. `chief-demo-banner-setup.sh` uses a throwaway config copy so the clip can run `chief.config set banner_style compact`.  Those scripts are sourced inside `Hide`. Every tape needs a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
 
-The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 28 (full logo, the `chief.config-set` output, then the compact logo). The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.shared profile`, then `chief.shared config`. Each prints the file and leaves it unchanged.
+The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 28 (full logo, the `chief.config set` output, then the compact logo). The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.config profile`, then `chief.config shared`. Each prints the file and leaves it unchanged.
 
 Preview with `chief.release_pages` at http://127.0.0.1:4000. Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
 
@@ -926,7 +926,7 @@ That command needs the network. It clones Chief from GitHub main into the throwa
 
 **Updates.** Throwaway checkout only. The setup script clones this repo under `/tmp/cu` and points that clone's origin at a local bare repo one commit ahead. It does the same for a plugins repo of the demo plugin names. Never fetch or pull the real `~/.chief` checkout or the real plugins repo. The visible commands are `chief.update` (answer `y`) and `chief.plugin update`. The setup stubs `chief.reload` so the pull does not reload this machine's config, and it `cd`s to the sandbox twice so `chief.update` does not `cd` back to the real checkout (that path would show in the prompt). The clip is 52 rows: the banner, both pulls (including git's progress lines), and the prompts. The load line lists the demo plugins in alphabetical order (`helm`, `logs`, `ship`, `tf`, with `scan` off). After `chief.plugin update` the prompt is in the throwaway plugins directory, `/tmp/cu/plug`.
 
-**Secrets.** Only the throwaway file under `/tmp/riley`. Never call `chief.secrets_password-status` or `chief.secrets_file-load` with no file argument. With no file, those commands use this machine's secrets.
+**Secrets.** Only the throwaway file under `/tmp/riley`. Never call `chief.secrets status` or `chief.secrets load` with no file argument. With no file, those commands use this machine's secrets.
 
 ---
 

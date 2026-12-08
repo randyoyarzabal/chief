@@ -150,7 +150,7 @@ function __chief_secrets_ansible_report() {
   fi
 }
 
-# Print a success/progress message unless the caller (chief.secrets_file-load / -edit) runs
+# Print a success/progress message unless the caller (chief.secrets load / -edit) runs
 # with --quiet. Errors and warnings are never routed through here, so they always show.
 function __chief_secrets_say() {
   [[ "${__chief_secrets_quiet:-false}" == "true" ]] && return 0
@@ -258,7 +258,7 @@ function __chief_secrets_tmp_signal() {
 # - Checked with bash -n first, so only a real syntax error fails. After that the status of
 #   source is the file's last command (a file ending in a false test returns 1), so it is ignored.
 # - Plain assignments land in the shell, because this function and its callers
-#   (chief.secrets_file-load, chief.secrets_file-edit) use only __chief_-prefixed locals.
+#   (chief.secrets load, chief.secrets edit) use only __chief_-prefixed locals.
 # - declare/typeset at the top of the file would make locals of this function, so they are
 #   copied out as globals with their attributes (declare -A, declare -x, ...). Bash 4.2+.
 function __chief_secrets_source() {
@@ -322,7 +322,7 @@ function __chief_secrets_rekey_update_saved() {
     __chief_secrets_say "${CHIEF_COLOR_GREEN}Saved password updated${CHIEF_NO_COLOR} (${where} store)."
   else
     __chief_secrets_store_del "$file" >/dev/null 2>&1
-    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} The saved password was out of date and has been removed. Save the new one with ${CHIEF_COLOR_CYAN}chief.secrets_password-save $file${CHIEF_NO_COLOR}."
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} The saved password was out of date and has been removed. Save the new one with ${CHIEF_COLOR_CYAN}chief.secrets save $file${CHIEF_NO_COLOR}."
   fi
 }
 
@@ -451,7 +451,7 @@ function __chief_secrets_rekey() {
 ########################################################################
 # Secrets layers: shared, personal (both in the shared repo) and this host
 ########################################################################
-# chief.secrets_file-load with no file loads every one that exists, in this order (a later file
+# chief.secrets load with no file loads every one that exists, in this order (a later file
 # overrides an earlier one when both set the same variable):
 #   shared    <shared folder>/.chief_shared-secrets      every host (and person) using the repo
 #   personal  <shared folder>/users/<CHIEF_CFG_USER>/secrets   follows you; your own password
@@ -495,7 +495,7 @@ function __chief_secrets_layer_unavailable() {
     shared) echo "no shared plugins folder is configured (see chief.plugin repo)" ;;
     personal)
       if [[ -z "${CHIEF_CFG_USER:-}" ]]; then
-        echo "CHIEF_CFG_USER isn't set (chief.config-set user <name>)"
+        echo "CHIEF_CFG_USER isn't set (chief.config set user <name>)"
       else
         echo "it needs a shared plugins folder and a valid CHIEF_CFG_USER"
       fi
@@ -547,7 +547,7 @@ function __chief_secrets_pick_file() {
   while IFS= read -r line; do lines+=("$line"); done < <(__chief_secrets_existing_layers)
   if [[ "$mode" == "existing" ]]; then
     if (( ${#lines[@]} == 0 )); then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No secrets file found (shared, personal or this host). Create one with chief.secrets_file-edit." >&2
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No secrets file found (shared, personal or this host). Create one with chief.secrets edit." >&2
       return 1
     fi
     if (( ${#lines[@]} == 1 )); then
@@ -604,7 +604,45 @@ function __chief_secrets_offer_commit() {
 # The command. --load sources the secrets from here, after __chief_secrets_file_edit has
 # returned, so none of its locals (secrets_file, layer, backend, ...) can catch a variable of
 # the same name from the file. Only __chief_-prefixed locals here (see __chief_secrets_source).
-function chief.secrets_file-edit() {
+function chief.secrets() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <edit|load|save|status|forget> [options]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Encrypted Bash secrets files (GPG or Ansible Vault): edit them, load them into this
+shell, and save the password so loads don't ask. Each command has its own help:
+$FUNCNAME <command> -?
+
+${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
+  edit     Edit a secrets file (decrypts to a private temp file, encrypts on save)
+  load     Load every secrets file that exists into this shell
+  save     Save a file's password in the keychain (or the file store)
+  status   Where each file's password comes from, and what this shell loaded
+  forget   Remove a saved password
+
+${CHIEF_COLOR_BLUE}Files (edit, load, save, status, forget):${CHIEF_NO_COLOR}
+  --shared     .chief_shared-secrets in the plugins repo, on every host
+  --personal   users/\$CHIEF_CFG_USER/secrets in the plugins repo, yours on every host
+  --local      ~/.chief_user-secrets, this host only
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME edit
+  $FUNCNAME load
+  $FUNCNAME save
+  $FUNCNAME status
+"
+  local verb="${1:-}"
+  case "$verb" in
+    edit|load|save|status|forget) shift; "__chief_secrets_cmd_${verb}" "$@" ;;
+    ""|-\?|--help) echo -e "${USAGE}" ;;
+    *)
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.secrets command: $verb" >&2
+      echo -e "${USAGE}"
+      return 1
+      ;;
+  esac
+}
+
+function __chief_secrets_cmd_edit() {
   local __chief_secrets_quiet=false __chief_se_load="" __chief_sl_payload="" __chief_se_rc
   __chief_secrets_file_edit "$@"
   __chief_se_rc=$?
@@ -612,14 +650,14 @@ function chief.secrets_file-edit() {
   [[ -n "$__chief_se_load" ]] || return 0
   if [[ -n "$__chief_sl_payload" ]]; then
     # A new file: load what was just written, without asking for the password again.
-    __chief_secrets_source "Fix it with: chief.secrets_file-edit $__chief_se_load"
+    __chief_secrets_source "Fix it with: chief.secrets edit $__chief_se_load"
     __chief_sl_payload=""
     return 0
   fi
-  if $__chief_secrets_quiet; then chief.secrets_file-load "$__chief_se_load" --quiet; else chief.secrets_file-load "$__chief_se_load"; fi
+  if $__chief_secrets_quiet; then chief.secrets load "$__chief_se_load" --quiet; else chief.secrets load "$__chief_se_load"; fi
 }
 
-# chief.secrets_file-edit without the load. Sets the caller's __chief_secrets_quiet,
+# chief.secrets edit without the load. Sets the caller's __chief_secrets_quiet,
 # __chief_se_load (file to load) and, for a new file, __chief_sl_payload (its plaintext).
 function __chief_secrets_file_edit() {
   __chief_secrets_resolve_default
@@ -627,7 +665,7 @@ function __chief_secrets_file_edit() {
     CHIEF_SECRETS_FILE="$HOME/.chief_user-secrets"
   fi
 
-  local FUNCNAME_CMD="${FUNCNAME[1]:-chief.secrets_file-edit}"
+  local FUNCNAME_CMD="${FUNCNAME[1]:-chief.secrets edit}"
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME_CMD
        $FUNCNAME_CMD [--shared|--personal|--local|<file>] [--load] [--backend=gpg|ansible] [-q]
        $FUNCNAME_CMD [--shared|--personal|--local|<file>] --rekey [--new-password-file=PATH] [--load] [-q]
@@ -643,7 +681,7 @@ ${CHIEF_COLOR_GREEN}Backends:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_GREEN}Password (first match wins):${CHIEF_NO_COLOR}
 1. Password file: ANSIBLE_VAULT_PASSWORD_FILE (Ansible Vault) or CHIEF_SECRETS_PASSWORD_FILE (GPG)
 2. Saved password: macOS Keychain, Linux keyring, or obfuscated file
-   (save it with chief.secrets_password-save; check with chief.secrets_password-status)
+   (save it with chief.secrets save; check with chief.secrets status)
 3. Prompt
 
 ${CHIEF_COLOR_GREEN}Which file:${CHIEF_NO_COLOR}
@@ -689,7 +727,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 0
   fi
 
-  # __chief_secrets_quiet is the caller's (chief.secrets_file-edit) local, set here from -q.
+  # __chief_secrets_quiet is the caller's (chief.secrets edit) local, set here from -q.
   local no_load=true secrets_file="" backend="" rekey=false new_pw_file="" layer=""
   local arg
   for arg in "$@"; do
@@ -806,7 +844,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file created and encrypted."
     __chief_secrets_offer_commit "$secrets_file"
     if $no_load; then
-      __chief_secrets_say "${CHIEF_COLOR_BLUE}Load with:${CHIEF_NO_COLOR} chief.secrets_file-load ${secrets_file:+$secrets_file}"
+      __chief_secrets_say "${CHIEF_COLOR_BLUE}Load with:${CHIEF_NO_COLOR} chief.secrets load ${secrets_file:+$secrets_file}"
     fi
     return 0
   fi
@@ -916,7 +954,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     __chief_secrets_offer_commit "$secrets_file"
   fi
   if $no_load; then
-    $unchanged || __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file edited (not loaded). Load with: chief.secrets_file-load ${secrets_file:+$secrets_file}"
+    $unchanged || __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file edited (not loaded). Load with: chief.secrets load ${secrets_file:+$secrets_file}"
   else
     __chief_se_load="$secrets_file"
   fi
@@ -925,7 +963,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 ########################################################################
 # Stored passwords: OS keychain, or an obfuscated file as a fallback
 ########################################################################
-# Saved only interactively (chief.secrets_password-save), then used by load/edit/rekey so
+# Saved only interactively (chief.secrets save), then used by load/edit/rekey so
 # you aren't prompted. Order everywhere: explicit password file env var > stored > prompt.
 #   macOS:  Keychain (security). The password reaches `security -i` on stdin, never argv.
 #   Linux:  desktop keyring via secret-tool (libsecret), when a keyring service is running.
@@ -1174,7 +1212,7 @@ function __chief_secrets_saved_password_for() {
 }
 
 function __chief_secrets_saved_password_hint() {
-  echo -e "${CHIEF_COLOR_YELLOW}The saved password didn't work${CHIEF_NO_COLOR} (the file's password may have changed). Save the right one with ${CHIEF_COLOR_CYAN}chief.secrets_password-save $1${CHIEF_NO_COLOR}, or remove it with ${CHIEF_COLOR_CYAN}chief.secrets_password-remove $1${CHIEF_NO_COLOR}." >&2
+  echo -e "${CHIEF_COLOR_YELLOW}The saved password didn't work${CHIEF_NO_COLOR} (the file's password may have changed). Save the right one with ${CHIEF_COLOR_CYAN}chief.secrets save $1${CHIEF_NO_COLOR}, or remove it with ${CHIEF_COLOR_CYAN}chief.secrets forget $1${CHIEF_NO_COLOR}." >&2
 }
 
 # Return 0 if the password on stdin decrypts <secrets_file> (either backend).
@@ -1194,12 +1232,12 @@ function __chief_secrets_check_password() {
   return $rc
 }
 
-function chief.secrets_password-save() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--shared|--personal|--local|<file>] [--store=auto|keychain|file] [-y]
+function __chief_secrets_cmd_save() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.secrets save [--shared|--personal|--local|<file>] [--store=auto|keychain|file] [-y]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Save the password of an encrypted secrets file (Ansible Vault or GPG) so that
-chief.secrets_file-load, chief.secrets_file-edit and --rekey don't prompt for it.
+chief.secrets load, chief.secrets edit and --rekey don't prompt for it.
 The password can only be entered at this prompt: never as an argument, environment
 variable or piped input, so it never sits in shell history or a plain-text file.
 It is checked against the file before it is saved.
@@ -1227,12 +1265,12 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   then asks before replacing it (the default is to keep it, unless it no longer works).
 - ANSIBLE_VAULT_PASSWORD_FILE / CHIEF_SECRETS_PASSWORD_FILE, when set, still take precedence.
 - The entry is tied to the file's path; save again after moving or renaming the file.
-- Remove with chief.secrets_password-remove; check with chief.secrets_password-status.
+- Remove with chief.secrets forget; check with chief.secrets status.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME
-  $FUNCNAME ~/.chief_user-secrets
-  $FUNCNAME ~/chief_plugins/.chief_shared-secrets --store=file
+  chief.secrets save
+  chief.secrets save ~/.chief_user-secrets
+  chief.secrets save ~/chief_plugins/.chief_shared-secrets --store=file
 "
   local arg secrets_file="" store="auto" layer="" yes=false
   for arg in "$@"; do
@@ -1276,7 +1314,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   # Interactive only: read from the terminal, never from stdin.
   if ! { : </dev/tty; } 2>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $FUNCNAME needs a terminal; the password can only be typed at its prompt." >&2
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.secrets save needs a terminal; the password can only be typed at its prompt." >&2
     return 1
   fi
 
@@ -1340,8 +1378,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
 }
 
-function chief.secrets_password-remove() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--shared|--personal|--local|<file>]
+function __chief_secrets_cmd_forget() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.secrets forget [--shared|--personal|--local|<file>]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Remove the saved password of a secrets file from the keychain and the file store.
@@ -1374,8 +1412,8 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   fi
 }
 
-function chief.secrets_password-status() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--shared|--personal|--local|<file>]
+function __chief_secrets_cmd_status() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.secrets status [--shared|--personal|--local|<file>]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Show where Chief will get the password of a secrets file from when loading or editing it:
@@ -1405,14 +1443,14 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
     local lines=() line first=true
     while IFS= read -r line; do lines+=("$line"); done < <(__chief_secrets_existing_layers)
     if (( ${#lines[@]} == 0 )); then
-      echo -e "${CHIEF_COLOR_YELLOW}No secrets file found${CHIEF_NO_COLOR} (shared, personal or this host). Create one with chief.secrets_file-edit."
+      echo -e "${CHIEF_COLOR_YELLOW}No secrets file found${CHIEF_NO_COLOR} (shared, personal or this host). Create one with chief.secrets edit."
       return 1
     fi
     for line in "${lines[@]}"; do
       $first || echo
       first=false
       echo -e "${CHIEF_COLOR_MAGENTA}[${line%%$'\t'*}]${CHIEF_NO_COLOR}"
-      chief.secrets_password-status "${line#*$'\t'}"
+      chief.secrets status "${line#*$'\t'}"
     done
     return 0
   fi
@@ -1444,7 +1482,7 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   elif [[ "$where" == "file" ]]; then
     source_msg="saved password (file store, obfuscated)"
   else
-    source_msg="prompt (save one with: chief.secrets_password-save)"
+    source_msg="prompt (save one with: chief.secrets save)"
   fi
   echo -e "${CHIEF_COLOR_BLUE}Password from:${CHIEF_NO_COLOR} ${source_msg}"
   local loaded
@@ -1455,7 +1493,7 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
 ########################################################################
 # Load record: which secrets files this shell has loaded, and how
 ########################################################################
-# Shown by chief.status, chief.secrets_password-status and the start-up/reload hint, so a
+# Shown by chief.status, chief.secrets status and the start-up/reload hint, so a
 # load is visible even when it was silent (--quiet) or done by a start-up file.
 # Per shell; kept across chief.reload (re-sourcing this plugin must not reset it).
 # Entry: CHIEF_SECRETS_LOADED[<abs path>]="<time>|<backend>|<origin>|<password source>|<quiet>"
@@ -1480,7 +1518,7 @@ function __chief_secrets_tilde() {
 #   "at start-up (CHIEF_CFG_SECRETS_LOAD)"  Chief's own start-up load
 #   "automatically from <file>"        a start-up file or script (e.g. ~/.bash_profile)
 #   "by <function> (<file>)"           another (non-Chief) function, e.g. in a plugin
-#   "by secrets_file-edit --load"
+#   "by secrets edit --load"
 # Chief's own functions are skipped by name (with CHIEF_CFG_ALIAS they come from a temp file).
 function __chief_secrets_load_origin() {
   local i fn src n=${#FUNCNAME[@]} alias_prefix=""
@@ -1492,8 +1530,8 @@ function __chief_secrets_load_origin() {
       echo "at start-up (CHIEF_CFG_SECRETS_LOAD)"
       return
     fi
-    if [[ "$fn" == *.secrets_file-edit ]]; then
-      echo "by secrets_file-edit --load"
+    if [[ "$fn" == __chief_secrets_cmd_edit ]]; then
+      echo "by secrets edit --load"
       return
     fi
     if [[ "$fn" == chief.* || "$fn" == __chief* || ( -n "$alias_prefix" && "$fn" == "$alias_prefix"* ) ]]; then
@@ -1540,7 +1578,7 @@ function __chief_secrets_loaded_report() {
   if (( n == 0 )); then
     local hint=""
     if [[ -n "${CHIEF_SECRETS_FILE:-}" && -f "${CHIEF_SECRETS_FILE}" ]]; then
-      hint=" (available: $(__chief_secrets_tilde "$CHIEF_SECRETS_FILE"); load with chief.secrets_file-load)"
+      hint=" (available: $(__chief_secrets_tilde "$CHIEF_SECRETS_FILE"); load with chief.secrets load)"
     fi
     echo -e "${CHIEF_COLOR_MAGENTA}Secrets:${CHIEF_NO_COLOR} none loaded in this shell${hint}"
     return 0
@@ -1555,7 +1593,7 @@ function __chief_secrets_loaded_report() {
 
 # Note for a file skipped because it has no saved password (saved-only loads never prompt).
 function __chief_secrets_no_saved_note() {
-  echo -e "${CHIEF_COLOR_YELLOW}Not loaded:${CHIEF_NO_COLOR} $(__chief_secrets_tilde "$1") has no saved password, and this load doesn't prompt. Load it with ${CHIEF_COLOR_CYAN}chief.secrets_file-load $(__chief_secrets_tilde "$1")${CHIEF_NO_COLOR}, or save its password once: ${CHIEF_COLOR_CYAN}chief.secrets_password-save $(__chief_secrets_tilde "$1")${CHIEF_NO_COLOR}" >&2
+  echo -e "${CHIEF_COLOR_YELLOW}Not loaded:${CHIEF_NO_COLOR} $(__chief_secrets_tilde "$1") has no saved password, and this load doesn't prompt. Load it with ${CHIEF_COLOR_CYAN}chief.secrets load $(__chief_secrets_tilde "$1")${CHIEF_NO_COLOR}, or save its password once: ${CHIEF_COLOR_CYAN}chief.secrets save $(__chief_secrets_tilde "$1")${CHIEF_NO_COLOR}" >&2
 }
 
 # Start-up load, called once by chief.sh after plugins load and before the banner.
@@ -1576,7 +1614,7 @@ function __chief_secrets_autoload() {
       false|"") return 0 ;;
       true|saved) ;;
       *)
-        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_SECRETS_LOAD='${__chief_sa_mode}' isn't one of false, true or saved, so secrets weren't loaded. Fix it with: ${CHIEF_COLOR_CYAN}chief.config-set secrets_load true${CHIEF_NO_COLOR}" >&2
+        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_SECRETS_LOAD='${__chief_sa_mode}' isn't one of false, true or saved, so secrets weren't loaded. Fix it with: ${CHIEF_COLOR_CYAN}chief.config set secrets_load true${CHIEF_NO_COLOR}" >&2
         return 0 ;;
     esac
   else
@@ -1587,10 +1625,10 @@ function __chief_secrets_autoload() {
   local __chief_secrets_saved_only=false
   [[ "$__chief_sa_mode" != "true" ]] && __chief_secrets_saved_only=true
   if [[ "$__chief_sa_mode" == "quiet" ]]; then
-    chief.secrets_file-load --quiet >/dev/null 2>&1 </dev/null
+    chief.secrets load --quiet >/dev/null 2>&1 </dev/null
     return 0
   fi
-  chief.secrets_file-load --quiet
+  chief.secrets load --quiet
   [[ "${CHIEF_CFG_VERBOSE:-false}" == "true" ]] && __chief_secrets_autoload_report
   return 0
 }
@@ -1616,7 +1654,7 @@ function __chief_secrets_autoload_report() {
 # The command. The decrypted file is sourced from here (__chief_secrets_source), after
 # __chief_secrets_file_load has decrypted it, so only __chief_-prefixed locals are in scope:
 # a local named file, layer or rc would catch the file's variable of that name and drop it.
-function chief.secrets_file-load() {
+function __chief_secrets_cmd_load() {
   local __chief_secrets_quiet=false __chief_sl_payload="" __chief_sl_file="" __chief_sl_backend="" \
     __chief_sl_pwsrc="" __chief_sl_hint="" __chief_sl_layers=() __chief_sl_q=() __chief_sl_item \
     __chief_sl_one __chief_sl_rc=0
@@ -1626,7 +1664,7 @@ function chief.secrets_file-load() {
   if ((${#__chief_sl_layers[@]} > 0)); then
     $__chief_secrets_quiet && __chief_sl_q=(--quiet)
     for __chief_sl_item in "${__chief_sl_layers[@]}"; do
-      chief.secrets_file-load "${__chief_sl_item#*$'\t'}" "${__chief_sl_q[@]}"
+      chief.secrets load "${__chief_sl_item#*$'\t'}" "${__chief_sl_q[@]}"
       __chief_sl_one=$?
       ((__chief_sl_one == 0)) && continue
       __chief_sl_rc=1
@@ -1642,7 +1680,7 @@ function chief.secrets_file-load() {
   __chief_secrets_say "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} Secrets file loaded (${__chief_sl_backend})."
 }
 
-# chief.secrets_file-load up to the decrypt. Sets the caller's __chief_secrets_quiet and either
+# chief.secrets load up to the decrypt. Sets the caller's __chief_secrets_quiet and either
 # __chief_sl_layers (no file given: one "<layer><TAB><file>" per existing file) or
 # __chief_sl_file, __chief_sl_payload (plaintext), __chief_sl_backend and __chief_sl_pwsrc.
 function __chief_secrets_file_load() {
@@ -1651,7 +1689,7 @@ function __chief_secrets_file_load() {
     CHIEF_SECRETS_FILE="$HOME/.chief_user-secrets"
   fi
 
-  local FUNCNAME_CMD="${FUNCNAME[1]:-chief.secrets_file-load}"
+  local FUNCNAME_CMD="${FUNCNAME[1]:-chief.secrets load}"
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME_CMD
        $FUNCNAME_CMD [--shared|--personal|--local|<file>] [-q|--quiet]
 
@@ -1663,7 +1701,7 @@ Backend is auto-detected from the file (Ansible Vault or GPG); you never specify
 ${CHIEF_COLOR_GREEN}Password (first match wins):${CHIEF_NO_COLOR}
 1. Password file: ANSIBLE_VAULT_PASSWORD_FILE (Ansible Vault) or CHIEF_SECRETS_PASSWORD_FILE (GPG)
 2. Saved password: macOS Keychain, Linux keyring, or obfuscated file
-   (save it with chief.secrets_password-save; check with chief.secrets_password-status)
+   (save it with chief.secrets save; check with chief.secrets status)
 3. Prompt
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
@@ -1676,8 +1714,8 @@ ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -q, --quiet     No success message (errors and warnings still show).
-                  Handy in ~/.bash_profile: chief.secrets_file-load --quiet
-                  Every load is still recorded: chief.status and chief.secrets_password-status
+                  Handy in ~/.bash_profile: chief.secrets load --quiet
+                  Every load is still recorded: chief.status and chief.secrets status
                   show what this shell loaded, how (manually, by a start-up file, or by Chief
                   at start-up), and whether it was silent.
   -?, --help      Show this help
@@ -1688,7 +1726,7 @@ ${CHIEF_COLOR_GREEN}Load at start-up (instead of a line in ~/.bash_profile):${CH
   CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE=true
                                   also scripts and tools: saved passwords only, silently.
                                   Off by default: it puts your secrets in every script's environment.
-  Turn on with: chief.config-set secrets_load true   (or in shared settings, per host)
+  Turn on with: chief.config set secrets_load true   (or in shared settings, per host)
   With CHIEF_CFG_VERBOSE=true, start-up says which files it loaded.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -1715,7 +1753,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     local line
     while IFS= read -r line; do __chief_sl_layers+=("$line"); done < <(__chief_secrets_existing_layers)
     if (( ${#__chief_sl_layers[@]} == 0 )); then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No secrets file found (shared, personal or this host). Create one with chief.secrets_file-edit."
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No secrets file found (shared, personal or this host). Create one with chief.secrets edit."
       return 1
     fi
     return 0
@@ -1805,24 +1843,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
     rm -f "$errf"
     __chief_sl_file="$secrets_file" __chief_sl_payload="$dec" __chief_sl_backend=gpg __chief_sl_pwsrc="$pw_src"
-    __chief_sl_hint="Fix it with: chief.secrets_file-edit $secrets_file"
+    __chief_sl_hint="Fix it with: chief.secrets edit $secrets_file"
     unset dec
   fi
 }
 
-# Deprecation wrappers (Option A): once per session warn then call secrets_*
-function chief.vault_file-edit() {
-  if [[ -z "${CHIEF_SECRETS_WARNED_VAULT_EDIT:-}" ]]; then
-    export CHIEF_SECRETS_WARNED_VAULT_EDIT=1
-    echo -e "${CHIEF_COLOR_YELLOW}Deprecation:${CHIEF_NO_COLOR} chief.vault_file-edit is deprecated, use chief.secrets_file-edit" >&2
-  fi
-  chief.secrets_file-edit "$@"
-}
-
-function chief.vault_file-load() {
-  if [[ -z "${CHIEF_SECRETS_WARNED_VAULT_LOAD:-}" ]]; then
-    export CHIEF_SECRETS_WARNED_VAULT_LOAD=1
-    echo -e "${CHIEF_COLOR_YELLOW}Deprecation:${CHIEF_NO_COLOR} chief.vault_file-load is deprecated, use chief.secrets_file-load" >&2
-  fi
-  chief.secrets_file-load "$@"
-}

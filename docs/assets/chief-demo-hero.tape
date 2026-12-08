@@ -24,7 +24,7 @@ Hide
 Type@5ms "source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-shell.sh --setup && source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-secrets-setup.sh >/dev/null && source /Users/randy.oyarzabal/.chief/docs/assets/chief-demo-hero-setup.sh"
 Enter
 Sleep 3s
-Type@5ms "clear; chief.secrets_file-load --shared >/dev/null; __chief.banner"
+Type@5ms "clear; chief.secrets load --shared >/dev/null; __chief.banner"
 Enter
 Sleep 1s
 Show
@@ -42,7 +42,7 @@ Sleep 2.5s
 Type "clear"
 Enter
 Sleep 500ms
-Type "chief.secrets_file-edit --shared"
+Type "chief.secrets edit --shared"
 Type@30ms "   # edit, encrypt again, share"
 Enter
 Sleep 1.5s
@@ -94,6 +94,6 @@ Type "chief.hints --no-banner"
 Type@30ms "   # and much more"
 Enter
 Sleep 6s
-Type@30ms "# tip: chief.config-set alias cf makes every chief.* command cf.* too"
+Type@30ms "# tip: chief.config set alias cf makes every chief.* command cf.* too"
 Enter
 Sleep 4s

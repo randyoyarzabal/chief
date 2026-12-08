@@ -5,7 +5,7 @@
 # plugins repo, which is a git checkout with a local remote so chief.git_commit can push.
 # Nothing here reads or writes this machine's plugins, secrets, keychain or config.
 
-# Temp files (the decrypted copy chief.secrets_file-edit opens) stay in the sandbox, so
+# Temp files (the decrypted copy chief.secrets edit opens) stay in the sandbox, so
 # the editor's status line shows no path from this machine.
 export TMPDIR="$HOME/tmp"
 mkdir -p "$TMPDIR"

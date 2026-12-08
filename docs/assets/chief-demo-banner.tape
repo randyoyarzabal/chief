@@ -1,4 +1,4 @@
-# Banner. Full style, chief.config-set banner_style compact, then compact; a throwaway config copy.
+# Banner. Full style, chief.config set banner_style compact, then compact; a throwaway config copy.
 # Re-render: PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-banner.tape
 
 Output docs/assets/chief-demo-banner.gif
@@ -32,7 +32,7 @@ Sleep 1s
 Type "chief.banner"
 Enter
 Sleep 2s
-Type "chief.config-set banner_style compact"
+Type "chief.config set banner_style compact"
 Enter
 Sleep 2s
 Type "chief.banner"

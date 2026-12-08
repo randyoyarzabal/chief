@@ -1,6 +1,6 @@
 #!/bin/bash
 # Sourced inside Hide, after chief-demo-shell.sh --setup.
-# chief.shared profile and chief.shared config open these files with cat,
+# chief.config profile and chief.config shared open these files with cat,
 # which prints them and leaves them unchanged. Not a git repo, so nothing
 # is committed. Does not read or write this machine's plugins repo or
 # ~/.chief_config.sh.
@@ -9,7 +9,7 @@ root=/tmp/riley-shared
 rm -rf "$root"
 mkdir -p "$root"
 
-# Already on disk, so chief.shared does not print Created or write the starter comments.
+# Already on disk, so chief.config shared/profile does not print Created or write the starter comments.
 cat > "$root/.chief_shared-profile.sh" <<'EOF'
 # Start-up code for every host that uses this repo.
 export EDITOR=vim
@@ -35,7 +35,7 @@ CHIEF_CFG_PROMPT_STYLE="blocks"
 CHIEF_CFG_CHECK_UPDATES=true
 EOF
 
-# chief.shared config would list every setting in the template's order. The clip
+# chief.config shared would list every setting in the template's order. The clip
 # keeps the short file above.
 __chief_shared_settings_refresh() { return 1; }
 

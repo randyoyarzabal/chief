@@ -29,7 +29,7 @@ CHIEF_CFG_BANNER_INDICATORS="alias plugins tracking secrets"
 CHIEF_CFG_BANNER_STYLE="full"
 
 # Older configs: CHIEF_CFG_BANNER_SHOW_PLUGINS=false / CHIEF_CFG_BANNER_SHOW_TRACKING=false
-# still hide those indicators until chief.config-update, which leaves those lines out.
+# still hide those indicators until chief.config update, which leaves those lines out.
 # Hide an indicator by taking its name out of CHIEF_CFG_BANNER_INDICATORS.
 
 # If set to true, will warn at start-up when Chief is loaded by Bash older than 4.0
@@ -108,9 +108,9 @@ CHIEF_CFG_PLUGINS_GIT_PATH=""
 # settings (config.sh), start-up code (profile.sh) and encrypted secrets (secrets), loaded after
 # the shared ones (.chief_shared-config.sh, .chief_shared-profile.sh, .chief_shared-secrets).
 # Use the same name on every host, even where your login name differs. Letters, digits, . _ -
-# Set it with: chief.config-set user <name>   (or: chief.plugin repo <url> --user <name>)
+# Set it with: chief.config set user <name>   (or: chief.plugin repo <url> --user <name>)
 # The repo becomes a team repo when someone first creates users/<name>/ (for example with
-# chief.shared profile --personal); from then on Chief warns on hosts where it isn't set.
+# chief.config profile --personal); from then on Chief warns on hosts where it isn't set.
 CHIEF_CFG_USER=""
 
 # If set to true, a new terminal checks the remote plugins repo and asks before pulling.
@@ -237,17 +237,17 @@ CHIEF_CFG_PROMPT_USER="always"
 # If set to true, will use colored ls command.
 CHIEF_CFG_COLORED_LS=false
 
-# Tab completion for chief.* commands (Bash 4 or newer): options, chief.config-set setting
-# names and their values, chief.plugin subcommands and plugin names, chief.shared commands.
+# Tab completion for chief.* commands (Bash 4 or newer): options, chief.config set setting
+# names and their values, chief.config, chief.secrets and chief.plugin subcommands, plugin names.
 # Off by default. A command that already has a completion (yours, bash-completion's) keeps it.
 CHIEF_CFG_COMPLETION=false
 
-# If set to true, chief.config-set will prompt for confirmation before modifying config file.
+# If set to true, chief.config set will prompt for confirmation before modifying config file.
 # Set to false for non-interactive operation by default (useful for automation/scripts).
 # Individual commands can still use --yes to skip prompts regardless of this setting.
 CHIEF_CFG_CONFIG_SET_INTERACTIVE=true
 
-# If set to true, chief.config-update will create timestamped backups when making changes.
+# If set to true, chief.config update will create timestamped backups when making changes.
 # Set to false to skip backup creation (useful for automation where you handle backups externally).
 # Only creates backups when actual changes are made to configuration file.
 CHIEF_CFG_CONFIG_UPDATE_BACKUP=true
@@ -261,20 +261,20 @@ CHIEF_CFG_CONFIG_UPDATE_BACKUP=true
 # Note: Standard SSH keys (id_rsa, id_ed25519, etc.) are automatically used by SSH clients.
 #
 # Load your SSH keys into ssh-agent at start-up (and on chief.reload). Off by default.
-# Turn on with: chief.config-set ssh_load_keys true   (any time: chief.ssh_load-keys)
+# Turn on with: chief.config set ssh_load_keys true   (any time: chief.ssh_load-keys)
 CHIEF_CFG_SSH_LOAD_KEYS=false
 
 # Where the keys are. Optional: Chief uses ~/.ssh unless you set a different directory here.
 #CHIEF_CFG_SSH_KEYS_PATH="$HOME/.ssh"
 
-# Load your encrypted secrets at start-up, instead of a chief.secrets_file-load line in
+# Load your encrypted secrets at start-up, instead of a chief.secrets load line in
 # ~/.bash_profile. Loads every secrets file that exists (shared, personal, this host), quietly.
 #   false  don't (default)
 #   true   in interactive shells: use the saved password, else prompt for it
 #   saved  in interactive shells: only files with a saved password; never prompts
-# Save a file's password once with: chief.secrets_password-save
+# Save a file's password once with: chief.secrets save
 # Quiet unless CHIEF_CFG_VERBOSE=true, which names the files it loaded; the banner shows it either way.
-# Turn on with: chief.config-set secrets_load true   (or per host in shared settings)
+# Turn on with: chief.config set secrets_load true   (or per host in shared settings)
 CHIEF_CFG_SECRETS_LOAD=false
 
 # Also load them in non-interactive shells (scripts, editors, AI tools): saved passwords only,
