@@ -18,21 +18,48 @@ Planned work for Chief, not yet scheduled. Open items are `- [ ]`; when one ship
     `chief.git_rename-branch` (branches), `chief.git_delete-tag` (tags); and remotes where a command
     takes a remote.
   Keep it fast (no network calls on Tab) and quiet outside a git checkout.
-- [ ] **Clearer SSH key loading output, and a key-limit warning that reads `~/.ssh/config`.** Today
-  `chief.ssh_load-keys` prints the keys directory, a "Loading key:" line with each full path, then the
-  same names again in a summary. Instead:
-  - One line per key with what happened: added, already in the agent, needs a passphrase, or failed.
-    Show paths with `~`, and name each key once.
-  - A one-line summary: "N added, M already loaded, K in the agent".
-  - Say when a key uses the legacy `.private` name and how to rename it to `.key`. The key-limit
-    hint's "Your keys:" line lists only `*.key`, so a `.private` key is loaded but never named there.
-  - Base the "Too many authentication failures" warning on how ssh is set up here, not only on the
-    agent's key count (`CHIEF_SSH_KEYS_WARN_AT=3`). The limit is the server's `MaxAuthTries`
-    (OpenSSH default 6). The client can't see that value, so it offers every agent key, plus the
-    default `IdentityFile`s, until one works or the server disconnects. The warning should:
+- [ ] **Streamline the `chief.reload` (and start-up) screen, SSH key loading included.** Today a
+  reload prints a framed list (`│ ...`), and SSH key loading then breaks out of the frame with three
+  lines of its own (the keys directory, "Loading key:" with the full path, then the same names again).
+  Other lines read as notes for maintainers, not status. Aim for one short line per part, all inside
+  the frame, in the order the work happens, for example:
+
+  ```
+  Chief (cf) — reloading…
+  │ library   reloaded
+  │ core      etc, git, python, secrets, ssh, ssl · off: aws, openshift, vault
+  │ contrib   ddc, kvm
+  │ user      <your plugins>
+  │ secrets   shared file, loaded at start-up 00:25 (gpg, keychain)
+  │ ssh       1 key added · 3 in the agent
+  Chief — ready (0.8s).
+  ```
+
+  - **Header:** fold "aliased as cf." into the title line; don't spend a line on it.
+  - **Order:** "library reloaded." comes after the plugin lists today, though the library loads
+    first. Print each part when it finishes, in load order.
+  - **Labels:** line up `core`, `contrib`, `dev`, `user`, `secrets`, `ssh` as a column.
+  - **Secrets line:** "The core secrets plugin found a shared secrets file under your plugins tree:
+    loaded at start-up (CHIEF_CFG_SECRETS_LOAD) at ... · silent (--quiet)" becomes the facts only:
+    which file (shared or host), when it was loaded, the cipher, where the password comes from. Say
+    whether this reload loaded it again or kept the start-up copy. Setting names and flags go in
+    `chief.secrets_* --help`, not here.
+  - **SSH, inside the frame:** one `ssh` line ("N added, M already loaded, K in the agent"). With
+    `--verbose` (or `chief.ssh_load-keys` run by hand), one line per key saying what happened: added,
+    already in the agent, needs a passphrase, or failed. Show paths with `~`, and name each key once.
+  - **Problems stand out:** a warning (key limit, a plugin that failed to load, a legacy key name) is
+    one yellow line in the frame, with the command that fixes it. Everything else stays plain.
+  - **Legacy key names:** say when a key uses the old `.private` name and how to rename it to `.key`.
+    The key-limit hint's "Your keys:" line lists only `*.key`, so a `.private` key is loaded but never
+    named there.
+  - **Key-limit warning from how ssh is set up here,** not only from the agent's key count
+    (`CHIEF_SSH_KEYS_WARN_AT=3`). The limit is the server's `MaxAuthTries` (OpenSSH default 6). The
+    client can't see that value, so it offers every agent key, plus the default `IdentityFile`s, until
+    one works or the server disconnects. The warning should:
     - Skip the warning when `Host *` sets `IdentitiesOnly yes`, and name only the hosts that don't
       pin a key (the check `chief.ssh_status` already does).
     - Count what ssh would offer (agent keys plus the default identity files that exist), not just
       `ssh-add -l`.
     - Say plainly that the server sets the limit and that 6 is only the default: "may", not "will".
     - Let the user turn it off once they've pinned their hosts, instead of only once per machine.
+  - Keep `CHIEF_CFG_VERBOSE` / `--verbose` as the way to see more; the default screen stays short.
