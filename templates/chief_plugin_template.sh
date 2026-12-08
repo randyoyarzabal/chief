@@ -46,9 +46,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 # Tab completion: the words Tab offers after the command (--options complete by themselves).
 chief.complete $CHIEF_PLUGIN_NAME.greet morning evening
 
-# The plugin's command list.
+# The plugin's command list, built from what's loaded, so a new command shows up by itself.
 function $CHIEF_PLUGIN_NAME.help() {
   echo -e "${CHIEF_COLOR_GREEN}$CHIEF_PLUGIN_NAME commands${CHIEF_NO_COLOR} (each has -? for details):"
+  # compgen -A function <prefix>: the names of loaded functions that start with <prefix>, one per line.
+  # grep -vx drops this command itself (-x: the whole line matches, -v: leave it out); sed indents each line.
   compgen -A function $CHIEF_PLUGIN_NAME. | grep -vx "$CHIEF_PLUGIN_NAME.help" | sed 's/^/  /'
+  # compgen -a <prefix>: the same for aliases (the weather alias above).
   compgen -a $CHIEF_PLUGIN_NAME. | sed 's/^/  /'
 }
