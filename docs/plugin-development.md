@@ -452,7 +452,7 @@ function myproject.deploy() {
 | `__chief_steps_end ["Summary title" [line...]]` | Finishes and prints a summary |
 | `__chief_steps_cleanup` | Removes the run's log. `__chief_steps_end` does this; call it yourself when you stop early (after `__chief_steps_fail` and `__chief_steps_show_log`) |
 
-Commands given to `__chief_steps_exec` run without the terminal (so stray output can't disturb the display); shell functions keep it, so password prompts inside them still work. Ctrl+C during a run (or during `chief.etc_spinner` / `__chief_spin`) stops the running command, marks the step interrupted, removes the temp files and restores the shell's previous Ctrl+C handling; you don't need to handle it yourself. `chief.release_publish` (maintainers) is a full example.
+Commands given to `__chief_steps_exec` run without the terminal (so stray output can't disturb the display); shell functions keep it, so password prompts inside them still work. Ctrl+C during a run (or during `chief.etc_spinner` / `__chief_spin`) stops the running command, marks the step interrupted, removes the temp files and restores the shell's previous Ctrl+C handling; you don't need to handle it yourself. `chief.release publish` (maintainers) is a full example.
 
 ---
 
@@ -840,23 +840,23 @@ gh auth login                     # the release step uses the GitHub CLI
 Release:
 
 ```bash
-chief.release_status                          # where things stand (read-only)
-chief.release_pages                           # preview docs/ at http://127.0.0.1:4000
-chief.release_publish --next v3.2.1 --dry-run # every step, changes nothing
-chief.release_publish --next v3.2.1           # do it
+chief.release status                          # where things stand (read-only)
+chief.release pages                           # preview docs/ at http://127.0.0.1:4000 and open it
+chief.release publish --next v3.2.1 --dry-run # every step, changes nothing
+chief.release publish --next v3.2.1           # do it
 ```
 
-`chief.release_pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
+`chief.release pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
 
-`chief.release_publish` runs: checks → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
+`chief.release publish` runs: checks → bump VERSION, release notes and badges → commit "Release vX.Y.Z" and push dev → open the dev → main pull request → wait for CI → merge → tag → GitHub release (notes from `release-notes/vX.Y.Z.md`) → merge main back into dev → start the `--next` dev version → commit and push dev. It asks before every push, merge and publish, and shows live progress. If it stops, run the same command again; finished steps are skipped.
 
-The test suite runs in CI on the pull request, and the release won't merge unless it passes, so it isn't run on your machine too. Add `--run-tests` to run it locally as well. With `--no-ci` (no CI to wait for) it runs locally instead. `chief.release_prepare` always runs it locally.
+The test suite runs in CI on the pull request, and the release won't merge unless it passes, so it isn't run on your machine too. Add `--run-tests` to run it locally as well. With `--no-ci` (no CI to wait for) it runs locally instead. `chief.release prepare` always runs it locally.
 
-To review the release commit before going public, run `chief.release_prepare` first, then `chief.release_publish` when ready.
+To review the release commit before going public, run `chief.release prepare` first, then `chief.release publish` when ready.
 
-If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release_publish --next v3.2.1 --admin`.
+If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release publish --next v3.2.1 --admin`.
 
-**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, `chief.release_status` prints the exact commands, filled in with your versions. They rename the release notes (keeping what you wrote), update `VERSION` and the Dev Branch badge, then commit and push dev:
+**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, `chief.release status` prints the exact commands, filled in with your versions. They rename the release notes (keeping what you wrote), update `VERSION` and the Dev Branch badge, then commit and push dev:
 
 ```bash
 cd ~/.chief
@@ -888,9 +888,9 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 
 The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 28 (full logo, the `chief.config set` output, then the compact logo). The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.config profile`, then `chief.config shared`. Each prints the file and leaves it unchanged.
 
-Preview with `chief.release_pages` at http://127.0.0.1:4000. Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
+Preview with `chief.release pages` at http://127.0.0.1:4000; it opens the browser, and stops a preview already running first (`--no-open` keeps the browser closed). Jekyll does not need a restart for a new gif or a markdown edit. The browser does. After you replace a gif, change the `?v=` on that image in `docs/index.md` so the browser loads the new file.
 
-Do not commit `docs/Gemfile`, `docs/Gemfile.lock`, `docs/vendor`, or `docs/.bundle`. `chief.release_pages` writes those for the preview.
+Do not commit `docs/Gemfile`, `docs/Gemfile.lock`, `docs/vendor`, or `docs/.bundle`. `chief.release pages` writes those for the preview.
 
 **Re-render.** Run this from the repo root. Homebrew `ffmpeg` must be on that `PATH` (VHS reports that ffmpeg is missing when it is not). VHS 2.0 only accepts `Set Shell bash`. The shell is already `--noprofile --norc`, so each tape sources its setup inside `Hide`, then `clear`, then `Show`.
 

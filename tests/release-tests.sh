@@ -14,7 +14,7 @@
 #   - dry run and status change nothing
 #   - a full publish: release on main, tag, GitHub release, next -dev cycle on dev
 #   - re-running after success, and resuming after a failed step
-#   - the retarget hint in chief.release_status: its printed commands, run as-is, work
+#   - the retarget hint in chief.release status: its printed commands, run as-is, work
 #   - a review-required main: stops with a hint, then merges with --admin
 #   - resuming a run that stopped between starting the next -dev version and committing it
 #   - release and next-dev commits hold only the bump's files; stray changes stop them
@@ -625,11 +625,11 @@ PY
 test_gate() {
     log_info "dev-tools gate"
     local work="$TEMP_DIR/work" state
-    gate() { # <switch> -> prints state and whether chief.release_publish is defined
+    gate() { # <switch> -> prints state and whether chief.release is defined
         CHIEF_PATH="$work" CHIEF_CONFIG=/dev/null CHIEF_CFG_VERBOSE=false "$BASH" -c '
             source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
             CHIEF_CFG_DEV_TOOLS='"$1"'; __chief_load_dev_tools
-            echo "$(__chief_dev_tools_state) $(type -t chief.release_publish || echo none)"'
+            echo "$(__chief_dev_tools_state) $(type -t chief.release || echo none)"'
     }
     state="$(gate true)";  check "dev + switch on: active and loaded" [ "$state" == "active function" ]
     state="$(gate false)"; check "dev + switch off: not loaded"       [ "$state" == "off none" ]
@@ -643,12 +643,12 @@ test_gate() {
 test_next_validation() {
     log_info "--next validation"
     local before; before="$(git -C "$TEMP_DIR/work" rev-parse HEAD)"
-    run_chief chief.release_publish --yes
+    run_chief chief.release publish --yes
     check "missing --next fails"                [ $? -ne 0 ]
-    check "missing --next lists candidates"     contains "$TEMP_DIR/out.log" "chief.release_publish --next v9.8.1"
-    run_chief chief.release_publish --next v9.8.0 --yes
+    check "missing --next lists candidates"     contains "$TEMP_DIR/out.log" "chief.release publish --next v9.8.1"
+    run_chief chief.release publish --next v9.8.0 --yes
     check "--next equal to the release fails"   [ $? -ne 0 ]
-    run_chief chief.release_publish --next 9.9 --yes
+    run_chief chief.release publish --next 9.9 --yes
     check "--next without v fails"              [ $? -ne 0 ]
     check "nothing committed by failed runs"    [ "$(git -C "$TEMP_DIR/work" rev-parse HEAD)" == "$before" ]
     check "no gh calls by failed runs"          [ ! -s "$TEMP_DIR/gh/calls.log" ]
@@ -658,21 +658,21 @@ test_next_validation() {
 test_dry_run_and_status() {
     log_info "dry run and status change nothing"
     local before; before="$(git -C "$TEMP_DIR/work" rev-parse HEAD) $(git -C "$TEMP_DIR/work" status --porcelain)"
-    run_chief chief.release_publish --next v9.8.1 --dry-run
+    run_chief chief.release publish --next v9.8.1 --dry-run
     check "dry run exits 0"                       [ $? -eq 0 ] || show_out
     check "dry run marks steps as would"          contains "$TEMP_DIR/out.log" "○ Would: Merge into main"
     check "dry run says nothing changed"          contains "$TEMP_DIR/out.log" "Nothing was changed"
     check "publish leaves the tests to CI"        contains "$TEMP_DIR/out.log" "↷ Run the test suite (CI runs them on the pull request)"
-    run_chief chief.release_publish --next v9.8.1 --dry-run --run-tests
+    run_chief chief.release publish --next v9.8.1 --dry-run --run-tests
     check "--run-tests runs them here too"        contains "$TEMP_DIR/out.log" "○ Would: Run the test suite"
-    run_chief chief.release_publish --next v9.8.1 --dry-run --no-ci
+    run_chief chief.release publish --next v9.8.1 --dry-run --no-ci
     check "--no-ci runs them here"                contains "$TEMP_DIR/out.log" "○ Would: Run the test suite"
-    run_chief chief.release_prepare --next v9.8.1 --dry-run
+    run_chief chief.release prepare --next v9.8.1 --dry-run
     check "prepare runs them here"                contains "$TEMP_DIR/out.log" "○ Would: Run the test suite"
-    run_chief chief.release_status
+    run_chief chief.release status
     check "status exits 0"                        [ $? -eq 0 ] || show_out
     check "status shows pending steps"            contains "$TEMP_DIR/out.log" "· Run the test suite"
-    check "status suggests the publish command"   contains "$TEMP_DIR/out.log" "chief.release_publish --next v9.9.0"
+    check "status suggests the publish command"   contains "$TEMP_DIR/out.log" "chief.release publish --next v9.9.0"
     check "working tree unchanged"                [ "$(git -C "$TEMP_DIR/work" rev-parse HEAD) $(git -C "$TEMP_DIR/work" status --porcelain)" == "$before" ]
     check "no release created by dry run/status"  not_contains "$TEMP_DIR/gh/calls.log" "release create"
     echo ""
@@ -681,13 +681,13 @@ test_dry_run_and_status() {
 test_publish_with_resume() {
     log_info "publish: fails at merge, then resumes"
     touch "$TEMP_DIR/gh/fail_merge_once"
-    run_chief chief.release_publish --next v9.8.1 --yes
+    run_chief chief.release publish --next v9.8.1 --yes
     check "first run stops at the merge"          [ $? -ne 0 ]
     check "failed step is shown"                  contains "$TEMP_DIR/out.log" "✗ Merge into main: merge failed"
     check "release commit already on remote dev"  [ "$(remote_version dev)" == "v9.8.0" ]
     check "main not released yet"                 [ "$(remote_version main)" != "v9.8.0" ]
 
-    run_chief chief.release_publish --next v9.8.1 --yes
+    run_chief chief.release publish --next v9.8.1 --yes
     check "re-run completes"                      [ $? -eq 0 ] || show_out 40
     check "re-run skips finished steps"           contains "$TEMP_DIR/out.log" "↷ Commit \"Release v9.8.0\" and push dev"
     check "re-run reuses the open pull request"   contains "$TEMP_DIR/out.log" "↷ Open pull request dev → main (#1 already open)"
@@ -711,11 +711,11 @@ test_publish_with_resume() {
 test_rerun_after_success() {
     log_info "re-run after success is a no-op"
     local before; before="$(git -C "$TEMP_DIR/remote.git" rev-parse dev main)"
-    run_chief chief.release_publish --yes
+    run_chief chief.release publish --yes
     check "re-run without --next exits 0"         [ $? -eq 0 ] || show_out
     check "only the checks ran; every other step skipped" [ "$(grep -c '  ✓ ' "$TEMP_DIR/out.log")" -eq 1 ] && contains "$TEMP_DIR/out.log" "  ✓ Checks"
     check "remote unchanged"                      [ "$(git -C "$TEMP_DIR/remote.git" rev-parse dev main)" == "$before" ]
-    run_chief chief.release_status
+    run_chief chief.release status
     check "status reports the cycle complete"     contains "$TEMP_DIR/out.log" "Release v9.8.0 is complete; dev is on v9.8.1-dev."
     echo ""
 }
@@ -731,7 +731,7 @@ test_resume_after_next_dev_bump() {
     git -C "$TEMP_DIR/remote.git" update-ref refs/heads/dev "$(git -C "$work" rev-parse HEAD^2)"
     merges_before="$(gh_calls 'pr merge')"; releases_before="$(gh_calls 'release create')"
 
-    run_chief chief.release_status
+    run_chief chief.release status
     check "status exits 0"                         [ $? -eq 0 ] || show_out
     check "status: still the v9.8.0 release"      contains "$TEMP_DIR/out.log" "Chief release status: v9.8.0"
     check "status: the commit is pending"          contains "$TEMP_DIR/out.log" "· Commit and push dev"
@@ -739,19 +739,19 @@ test_resume_after_next_dev_bump() {
     check "status: bump files are not a problem"   not_contains "$TEMP_DIR/out.log" "Uncommitted changes"
 
     echo "draft" > "$work/docs/wip-draft.md"
-    run_chief chief.release_publish --next v9.8.1 --yes
+    run_chief chief.release publish --next v9.8.1 --yes
     check "a stray change stops the Start commit"  [ $? -ne 0 ]
     check "it names the stray file"                contains "$TEMP_DIR/out.log" "docs/wip-draft.md"
     rm -f "$work/docs/wip-draft.md"
 
-    run_chief chief.release_publish --next v9.8.1 --yes
+    run_chief chief.release publish --next v9.8.1 --yes
     check "printed resume command completes"       [ $? -eq 0 ] || show_out 30
     check "dev is on v9.8.1-dev"                   [ "$(remote_version dev)" == "v9.8.1-dev" ]
     check "Start commit pushed"                    [ "$(git -C "$TEMP_DIR/remote.git" log -1 --format=%s dev)" == "Start v9.8.1-dev development (after v9.8.0)" ]
     check "Start commit has only the bump's files" only_files dev VERSION README.md docs/index.md docs/getting-started.md release-notes/v9.8.1-dev.md \
         || echo "    files: $(remote_commit_files dev)"
     check "nothing merged or released again"       [ "$(gh_calls 'pr merge') $(gh_calls 'release create')" == "$merges_before $releases_before" ]
-    run_chief chief.release_status
+    run_chief chief.release status
     check "status reports the cycle complete"      contains "$TEMP_DIR/out.log" "Release v9.8.0 is complete; dev is on v9.8.1-dev."
     echo ""
 }
@@ -763,7 +763,7 @@ test_recovery() {
     setup
     local work="$TEMP_DIR/work" merge_sha
     touch "$TEMP_DIR/gh/no_checks"
-    CHIEF_RELEASE_CI_TIMEOUT=2 run_chief chief.release_publish --next v9.8.1 --yes
+    CHIEF_RELEASE_CI_TIMEOUT=2 run_chief chief.release publish --next v9.8.1 --yes
     check "no checks reported: the release stops"  [ $? -ne 0 ]
     check "it says no checks were reported"        contains "$TEMP_DIR/out.log" "✗ Wait for CI: no checks reported after"
     check "it offers --no-ci"                      contains "$TEMP_DIR/out.log" "add --no-ci"
@@ -771,7 +771,7 @@ test_recovery() {
 
     touch "$TEMP_DIR/gh/merge_then_fail_once"
     local rc
-    run_chief chief.release_publish --next v9.8.1 --yes --no-ci; rc=$?
+    run_chief chief.release publish --next v9.8.1 --yes --no-ci; rc=$?
     check "--no-ci skips CI"                       contains "$TEMP_DIR/out.log" "↷ Wait for CI (skipped (--no-ci))"
     check "merge pinned to the tested commit"      contains "$TEMP_DIR/gh/calls.log" "--match-head-commit $(git -C "$work" rev-parse HEAD)"
     check "gh error after the merge stops the run" [ "$rc" -ne 0 ]
@@ -779,14 +779,14 @@ test_recovery() {
     merge_sha="$(git -C "$TEMP_DIR/remote.git" rev-parse main)"
 
     remote_commit main "Hotfix" 'echo fix > hotfix.txt; git rm -q release-notes/v9.8.0.md'
-    run_chief chief.release_publish --next v9.8.1 --yes
+    run_chief chief.release publish --next v9.8.1 --yes
     check "missing notes on main stop the release" [ $? -ne 0 ]
     check "it says the notes are missing"          contains "$TEMP_DIR/out.log" "release-notes/v9.8.0.md is missing or empty on main"
     check "no GitHub release with empty notes"     [ ! -f "$TEMP_DIR/gh/release_v9.8.0" ]
     check "tag is on the release merge, not the hotfix" [ "$(git -C "$TEMP_DIR/remote.git" rev-parse 'v9.8.0^{}')" == "$merge_sha" ]
 
     remote_commit main "Restore release notes" "git show $merge_sha:release-notes/v9.8.0.md > release-notes/v9.8.0.md"
-    run_chief chief.release_publish --next v9.8.1 --yes
+    run_chief chief.release publish --next v9.8.1 --yes
     check "re-run completes"                       [ $? -eq 0 ] || show_out 30
     check "GitHub release created with the notes"  contains "$TEMP_DIR/gh/notes_v9.8.0" "test release"
     check "tag still on the release merge"         [ "$(git -C "$TEMP_DIR/remote.git" rev-parse 'v9.8.0^{}')" == "$merge_sha" ]
@@ -798,7 +798,7 @@ test_recovery() {
     git -C "$work" commit -qam "work on v9.8.1" && git -C "$work" push -q origin dev
     git -C "$TEMP_DIR/remote.git" tag v9.8.1 main
     local prs_before; prs_before="$(gh_calls 'pr create')"
-    run_chief chief.release_publish --next v9.8.2 --yes
+    run_chief chief.release publish --next v9.8.2 --yes
     check "an already-tagged cycle is refused"     [ $? -ne 0 ]
     check "it says the version is tagged"          contains "$TEMP_DIR/out.log" "v9.8.1 is already tagged"
     check "no pull request opened"                 [ "$(gh_calls 'pr create')" == "$prs_before" ]
@@ -868,7 +868,7 @@ test_retarget_hint() {
     echo "- retarget marker note" >> "$work/release-notes/v9.8.1-dev.md"
     git -C "$work" commit -qam "work in progress" && git -C "$work" push -q origin dev
 
-    run_chief chief.release_status
+    run_chief chief.release status
     check "status shows the retarget hint"        contains "$TEMP_DIR/out.log" "Change the version this cycle releases (e.g. v9.8.1 → v9.9.0)"
     # Run the hint's commands exactly as printed
     sed -n '/Change the version this cycle releases/,$p' "$TEMP_DIR/out.log" | sed -n 's/^    //p' > "$TEMP_DIR/retarget.sh"
@@ -881,18 +881,18 @@ test_retarget_hint() {
     check "stable badge untouched"                bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Download%20Release/v9.8.0/'"
 
     # Without --yes (no terminal to ask) prepare stops at the commit, leaving the bump uncommitted.
-    run_chief chief.release_prepare --next v9.9.1
+    run_chief chief.release prepare --next v9.9.1
     check "prepare without --yes stops at the commit" [ $? -ne 0 ]
     check "bump left uncommitted"                 [ "$(grep -o 'CHIEF_VERSION="[^"]*"' "$work/VERSION" | cut -d'"' -f2)" == "v9.9.0" ]
     echo "draft" > "$work/docs/wip-draft.md"
-    run_chief chief.release_prepare --next v9.9.1 --yes
+    run_chief chief.release prepare --next v9.9.1 --yes
     check "a stray change stops the release commit" [ $? -ne 0 ]
     check "it names the stray file"               contains "$TEMP_DIR/out.log" "docs/wip-draft.md"
     rm -f "$work/docs/wip-draft.md"
     # Backups kept by the bump's --backup (<file>.backup.<epoch>) are not stray changes; they
     # stay untracked through the rest of this release (prepared phase included).
     echo old > "$work/VERSION.backup.1700000000"; echo old > "$work/docs/index.md.backup.1700000001"
-    run_chief chief.release_prepare --next v9.9.1 --yes
+    run_chief chief.release prepare --next v9.9.1 --yes
     check "prepare commits once it is gone"       [ $? -eq 0 ] || show_out
     check "--backup files don't block the release" not_contains "$TEMP_DIR/out.log" "outside the version bump"
     check "release commit has only the bump's files" only_files dev VERSION README.md docs/index.md docs/getting-started.md release-notes/v9.9.0.md release-notes/v9.9.0-dev.md \
@@ -900,21 +900,21 @@ test_retarget_hint() {
 
     # main requires a review (like a solo maintainer's repo): stop with a hint, then --admin
     touch "$TEMP_DIR/gh/require_review"
-    run_chief chief.release_publish --next v9.9.1 --yes
+    run_chief chief.release publish --next v9.9.1 --yes
     check "review-required merge stops"           [ $? -ne 0 ]
     check "it explains the review rule"           contains "$TEMP_DIR/out.log" "✗ Merge into main: needs an approving review"
-    check "it suggests --admin"                   contains "$TEMP_DIR/out.log" "chief.release_publish --next v9.9.1 --admin"
+    check "it suggests --admin"                   contains "$TEMP_DIR/out.log" "chief.release publish --next v9.9.1 --admin"
     check "nothing merged without --admin"        [ "$(remote_version main)" == "v9.8.0" ]
 
     # Someone pushes to dev while CI runs: the merge is pinned to what was tested, so it stops.
     touch "$TEMP_DIR/gh/push_dev_during_ci"
-    run_chief chief.release_publish --next v9.9.1 --yes --admin
+    run_chief chief.release publish --next v9.9.1 --yes --admin
     check "a push to dev during CI stops the merge" [ $? -ne 0 ]
     check "it says dev changed"                   contains "$TEMP_DIR/out.log" "✗ Merge into main: dev changed after it was tested"
     check "nothing merged"                        [ "$(remote_version main)" == "v9.8.0" ]
     git -C "$work" pull -q --ff-only origin dev
 
-    run_chief chief.release_publish --next v9.9.1 --yes --admin
+    run_chief chief.release publish --next v9.9.1 --yes --admin
     check "publish after retarget completes"      [ $? -eq 0 ] || show_out 30
     check "merge used admin rights"               contains "$TEMP_DIR/gh/calls.log" "pr merge 1 --repo test/chief --merge --admin"
     check "merge step says admin bypass"          contains "$TEMP_DIR/out.log" "(admin bypass)"

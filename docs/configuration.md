@@ -94,7 +94,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_ALIAS` | _unset_ | Create short alias (e.g., `"cf"`) |
 | `CHIEF_CFG_CHECK_UPDATES` | `false` | Check for Chief updates on startup and ask before updating. A current checkout stays quiet. |
 | `CHIEF_CFG_GIT_COMMIT_WARN_MB` | `50` | `chief.git_commit` warns before committing staged files larger than this many MB (skip the check with `-f`) |
-| `CHIEF_CFG_DEV_TOOLS` | `false` | Maintainers only: load the release commands (`chief.release_status`, `chief.release_prepare`, `chief.release_publish`). Takes effect only when Chief's own checkout is on the `dev` branch |
+| `CHIEF_CFG_DEV_TOOLS` | `false` | Maintainers only: load the release commands (`chief.release status`, `chief.release prepare`, `chief.release publish`). Takes effect only when Chief's own checkout is on the `dev` branch |
 | `CHIEF_CFG_UPDATE_BRANCH` | `"auto"` | Branch to update from. `auto`: whatever branch `$CHIEF_PATH` is checked out on (switch with `git -C ~/.chief switch dev` / `main`; tag or detached HEAD → `main`). A branch name pins it (⚠ non-main may be unstable) |
 
 ### Environment Variables

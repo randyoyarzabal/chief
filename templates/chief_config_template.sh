@@ -162,8 +162,8 @@ CHIEF_CFG_PLUGINS_DISABLED_USER=""
 CHIEF_CFG_PLUGINS_ENABLED_CONTRIB=""
 
 # DEV TOOLS (Chief maintainers only)
-# Loads maintainer tooling from libs/dev/plugins, such as chief.release_status,
-# chief.release_prepare and chief.release_publish. It only takes effect when Chief's own
+# Loads maintainer tooling from libs/dev/plugins, such as chief.release status,
+# chief.release prepare and chief.release publish. It only takes effect when Chief's own
 # checkout ($CHIEF_PATH) is on the "dev" branch; on main or a release it never loads.
 CHIEF_CFG_DEV_TOOLS=false
 ####################################

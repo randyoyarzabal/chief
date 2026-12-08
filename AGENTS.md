@@ -24,7 +24,7 @@ Chief has four tiers. Do not invent another.
 | core | `libs/core/plugins/` | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_CORE` | `chief.plugin disable <name>` | `chief.<name>_<verb>` |
 | contrib | `libs/contrib/plugins/` | Off, until listed in `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | `chief.plugin enable contrib.<name>` | `<name>.<verb>` |
 | user | The plugins folder in the user's config (`CHIEF_CFG_PLUGINS_PATH`, plus `CHIEF_CFG_PLUGINS_GIT_PATH` when plugins come from git), and any package folder or bare plugin file in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` | On, unless listed in `CHIEF_CFG_PLUGINS_DISABLED_USER` | `chief.plugin disable <name>` | `<name>.<verb>` |
-| dev | `libs/dev/plugins/` | Only when Chief's own checkout is on `dev` and `CHIEF_CFG_DEV_TOOLS=true` | Not a user setting to grow | `chief.release_<verb>` |
+| dev | `libs/dev/plugins/` | Only when Chief's own checkout is on `dev` and `CHIEF_CFG_DEV_TOOLS=true` | Not a user setting to grow | `chief.release <verb>` |
 
 `tests/plugin-tests.sh` accepts a shipped function or alias whose name starts with `chief.`, `<name>.`, or `__` (internal). Those are the only prefixes.
 
@@ -133,7 +133,7 @@ User → core is a different change: every command becomes `chief.<name>_<verb>`
 
 Every improvement, change, or fix to Chief is logged in the changelog **in the same commit** as the change. No change lands without its entry.
 
-- The changelog for work in progress is `release-notes/vX.Y.Z-dev.md`, the file for the current `VERSION` on `dev`. `chief.release_publish` creates it when a dev cycle starts and turns it into `vX.Y.Z.md` at release.
+- The changelog for work in progress is `release-notes/vX.Y.Z-dev.md`, the file for the current `VERSION` on `dev`. `chief.release publish` creates it when a dev cycle starts and turns it into `vX.Y.Z.md` at release.
 - Use the [Keep a Changelog](https://keepachangelog.com) sections, in this order: **Added** (new features), **Changed** (changes to existing behavior), **Deprecated** (still works, removed later), **Removed**, **Fixed** (bug fixes), **Security**, then **Upgrade notes** (anything users must do). The dev file starts with all of them; leave a section empty when nothing applies. At release, empty sections and the template's `<!-- ... -->` guidance comments are removed.
 - One entry per change, starting with `- `. Lead with what the user notices, in bold when it helps scanning, then what changed and why. Name commands, settings and files in backticks.
 - Log changes users never run but maintainers rely on (release tooling, tests, CI) too, and say so (for example "(Maintainers.)").

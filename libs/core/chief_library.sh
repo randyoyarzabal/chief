@@ -46,7 +46,7 @@ CHIEF_PLUGIN_SUFFIX="_chief-plugin.sh"
 # Chief scans this directory on every load, but every contrib plugin is OFF until
 # `chief.plugin enable contrib.<name>` (persisted in CHIEF_CFG_PLUGINS_ENABLED_CONTRIB).
 CHIEF_PLUGINS_CONTRIB="${CHIEF_PATH}/libs/contrib/plugins"
-# Dev plugins: maintainer tooling (e.g. chief.release_*). Never loaded for users: only when
+# Dev plugins: maintainer tooling (chief.release). Never loaded for users: only when
 # Chief's own checkout is on the "dev" branch AND CHIEF_CFG_DEV_TOOLS=true. See __chief_dev_tools_state.
 CHIEF_PLUGINS_DEV="${CHIEF_PATH}/libs/dev/plugins"
 CHIEF_DEFAULT_PLUGINS_TYPE="local" 
@@ -885,6 +885,7 @@ function chief.host_is() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 True (exit 0) when this host or login matches any pattern. For host- or login-specific
 blocks in shared files (.chief_shared-profile.sh, .chief_shared-config.sh, users/<you>/...).
+A directive: use it in those files, not at the prompt. Put ! in front for \"not this host\".
 
 ${CHIEF_COLOR_BLUE}Patterns:${CHIEF_NO_COLOR} (no @ = a host; with @ = login@host)
   build-01          the host build-01, any login
@@ -953,6 +954,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Run a command once, at the end of Chief's start-up (after plugins load), not on chief.reload.
 Use it in .chief_shared-profile.sh or users/<you>/profile.sh for actions that need plugin
 commands: those profiles run before plugins load, so the commands don't exist yet there.
+A directive: it belongs in those files or a plugin file, not at the prompt.
 Called after start-up, it runs the command right away.
 (For secrets, use the CHIEF_CFG_SECRETS_LOAD setting instead: chief.secrets load -?)
 
@@ -1389,6 +1391,11 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --code          Use the GUI editor (Cursor or VS Code)
   -?, --help      Show this help
 
+${CHIEF_COLOR_CYAN}Directives:${CHIEF_NO_COLOR} (for these files, not the prompt; each has -?)
+  if chief.host_is build-01; then ...; fi        only on build-01
+  if ! chief.host_is 'build-*'; then ...; fi     everywhere but the build hosts
+  chief.on_startup my_plugin.connect --quiet     after plugins load
+
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config profile
   chief.config profile --personal
@@ -1434,6 +1441,10 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --personal      Edit your settings instead of the shared ones
   --code          Use the GUI editor (Cursor or VS Code)
   -?, --help      Show this help
+
+${CHIEF_COLOR_CYAN}Directives:${CHIEF_NO_COLOR} (for these files, not the prompt; see chief.host_is -?)
+  if chief.host_is build-01; then CHIEF_CFG_PROMPT_STYLE=lean; fi   only on build-01
+  if ! chief.host_is 'root@*'; then CHIEF_CFG_PROMPT_RIGHT=true; fi  not in root shells
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config shared
@@ -2817,7 +2828,7 @@ function chief.status() {
     echo -e "${CHIEF_COLOR_MAGENTA}Secrets:${CHIEF_NO_COLOR} secrets plugin is off (chief.plugin enable core.secrets)"
   fi
   case "$(__chief_dev_tools_state)" in
-    active)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} active (chief.release_status, chief.release_prepare, chief.release_publish)" ;;
+    active)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} active (chief.release status, chief.release prepare, chief.release publish)" ;;
     branch)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} on, but inactive: ${CHIEF_PATH} is not on the dev branch (they only load on dev)" ;;
     missing) echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} on, but this checkout has no libs/dev (release archive?)" ;;
   esac
@@ -8331,7 +8342,7 @@ function __chief_complete() {
   base="$cmd"
   [[ "$cmd" != chief.* ]] && declare -F "chief.${cmd#*.}" >/dev/null && base="chief.${cmd#*.}"
 
-  # chief.config and chief.secrets: the subcommand's options come from the function behind it.
+  # chief.config, chief.secrets and chief.release: a subcommand's options come from the function behind it.
   local optsrc="$base"
   if [[ "$base" == chief.config ]]; then
     case "${args[0]:-}" in
@@ -8341,8 +8352,8 @@ function __chief_complete() {
       profile) optsrc=__chief_shared_profile_edit ;;
       list) optsrc="" ;;
     esac
-  elif [[ "$base" == chief.secrets && -n "${args[0]:-}" ]]; then
-    optsrc="__chief_secrets_cmd_${args[0]}"
+  elif [[ ( "$base" == chief.secrets || "$base" == chief.release ) && -n "${args[0]:-}" ]]; then
+    optsrc="__chief_${base#chief.}_cmd_${args[0]}"
     declare -F "$optsrc" >/dev/null || optsrc=""
   fi
 
@@ -8370,6 +8381,8 @@ function __chief_complete() {
         fi ;;
       chief.secrets)
         (( ${#args[@]} == 0 )) && words="edit load save status forget" ;;
+      chief.release)
+        (( ${#args[@]} == 0 )) && words="status prepare publish pages" ;;
       chief.plugin)
         case ${#args[@]} in
           0) words="enable disable status list init delete link unlink pack install repo update root $(__chief_complete_user_plugins)" ;;
@@ -8428,7 +8441,8 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
 command offers these words. Options (--name) the command shows in its help, or matches
 in a case statement, complete too for chief.* commands. Needs Bash 4 or later.
-Call it in your plugin file, after the function. It still applies after chief.reload.
+A directive: call it in your plugin file, after the function, not at the prompt.
+It still applies after chief.reload.
 Completion is off until you turn it on: chief.config set completion true
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
@@ -8578,8 +8592,12 @@ function __chief_show_core_commands() {
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin repo${CHIEF_NO_COLOR}    Adopt a shared plugins repo on this host"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config profile${CHIEF_NO_COLOR} Start-up code for every host"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}config shared${CHIEF_NO_COLOR}  Chief settings for every host"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Test this host in a shared file"
-  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}on_startup${CHIEF_NO_COLOR}     Run a command after start-up (shared profile)"
+  echo
+  echo -e "${CHIEF_COLOR_CYAN}Directives:${CHIEF_NO_COLOR} ${CHIEF_COLOR_BLUE}(in your files, not at the prompt)${CHIEF_NO_COLOR}"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}host_is${CHIEF_NO_COLOR}        Code for matching hosts only (profile, config)"
+  echo -e "  ${CHIEF_COLOR_GREEN}! ${cmd_prefix}host_is${CHIEF_NO_COLOR}      Code for every other host"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}on_startup${CHIEF_NO_COLOR}     Run a plugin command once start-up is done (profile)"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}complete${CHIEF_NO_COLOR}       Tab completion for your command (plugin file)"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Utilities:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets${CHIEF_NO_COLOR}        Encrypted secrets: edit, load, save, status, forget"

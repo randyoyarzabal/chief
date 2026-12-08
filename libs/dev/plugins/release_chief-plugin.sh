@@ -32,10 +32,10 @@ fi
 # (.gitattributes export-ignore).
 #
 # Commands:
-#   chief.release_status                       Where the release stands and what to run next
-#   chief.release_prepare                      Optional: stage the release on dev (tests, bump, commit, push)
-#   chief.release_publish --next vX.Y.Z        The whole release, resuming wherever it stands
-#   chief.release_pages                        Preview docs/ the way GitHub Pages will build it
+#   chief.release status                       Where the release stands and what to run next
+#   chief.release prepare                      Optional: stage the release on dev (tests, bump, commit, push)
+#   chief.release publish --next vX.Y.Z        The whole release, resuming wherever it stands
+#   chief.release pages                        Preview docs/ the way GitHub Pages will build it
 #
 # Overridable for tests: CHIEF_RELEASE_REMOTE (default origin), CHIEF_RELEASE_REPO (owner/name),
 # CHIEF_RELEASE_CI_INTERVAL (seconds, default 10), CHIEF_RELEASE_CI_TIMEOUT (seconds, default 1800),
@@ -111,7 +111,7 @@ function __chief_release_bump() {
   local usage="Usage: $FUNCNAME release|next-dev <vX.Y.Z>|<vX.Y.Z> [--dry-run] [--backup] [--skip-tests]
 
 Internal: rewrites VERSION, release notes and README/docs badges for a release or a new
-dev cycle. Called by chief.release_prepare / chief.release_publish; it never commits,
+dev cycle. Called by chief.release prepare / chief.release publish; it never commits,
 pushes, or touches your config.
   release [--next vA.B.C]  vX.Y.Z-dev -> vX.Y.Z (renames release-notes/vX.Y.Z-dev.md);
                       --next sets the Dev Branch badge to vA.B.C-dev
@@ -824,7 +824,7 @@ function __chief_release_candidates() {
 function __chief_release_print_candidates() {
   local line
   while IFS= read -r line; do
-    echo -e "  ${CHIEF_COLOR_GREEN}chief.release_publish --next ${line%%|*}${CHIEF_NO_COLOR}   (${line##*|})"
+    echo -e "  ${CHIEF_COLOR_GREEN}chief.release publish --next ${line%%|*}${CHIEF_NO_COLOR}   (${line##*|})"
   done < <(__chief_release_candidates "$1")
 }
 
@@ -1078,7 +1078,7 @@ function __chief_release_engine() {
     problems+=("Uncommitted changes in ${CHIEF_PATH}. Commit or stash them first.")
   fi
   if [[ $phase == unprepared && -n "$tag_sha" ]]; then
-    problems+=("${rel} is already tagged on ${remote} (${tag_sha}), so this cycle can't be released as ${rel}. Move it to a new version (chief.release_status shows how).")
+    problems+=("${rel} is already tagged on ${remote} (${tag_sha}), so this cycle can't be released as ${rel}. Move it to a new version (chief.release status shows how).")
   fi
   case $phase in
     unprepared) [[ -f "${CHIEF_PATH}/release-notes/${rel}-dev.md" ]] || problems+=("Missing release notes: release-notes/${rel}-dev.md") ;;
@@ -1172,7 +1172,7 @@ function __chief_release_engine() {
       __chief_steps_end "Dry run complete. Nothing was changed."
     else
       __chief_steps_end "Prepared Chief ${rel} on dev" \
-        "Publish it with: ${CHIEF_COLOR_GREEN}chief.release_publish --next ${next}${CHIEF_NO_COLOR}"
+        "Publish it with: ${CHIEF_COLOR_GREEN}chief.release publish --next ${next}${CHIEF_NO_COLOR}"
     fi
     return 0
   fi
@@ -1215,10 +1215,10 @@ function __chief_release_engine() {
         if ((waited >= timeout)); then
           if $nochecks || ((total == 0)); then
             __chief_steps_fail "no checks reported after ${waited}s" \
-              "CI never started on ${pr_url:-${repo}#${pr_num}}. Re-run once it has: chief.release_publish --next ${next}" \
+              "CI never started on ${pr_url:-${repo}#${pr_num}}. Re-run once it has: chief.release publish --next ${next}" \
               "To release without CI, add --no-ci."
           else
-            __chief_steps_fail "timed out after ${waited}s" "Re-run when CI finishes: chief.release_publish --next ${next}"
+            __chief_steps_fail "timed out after ${waited}s" "Re-run when CI finishes: chief.release publish --next ${next}"
           fi
           return 1
         fi
@@ -1233,7 +1233,7 @@ function __chief_release_engine() {
         failed="$(echo "$out" | awk -F'\t' '$2=="fail" {print $1}' | paste -sd, - | sed 's/,/, /g')"
         __chief_steps_fail "failed: ${failed:-see gh pr checks ${pr_num}}" \
           "${pr_url:-https://github.com/${repo}/pull/${pr_num}}" \
-          "Fix it on dev, then re-run: chief.release_publish --next ${next}"
+          "Fix it on dev, then re-run: chief.release publish --next ${next}"
         return 1
       fi
     done
@@ -1254,7 +1254,7 @@ function __chief_release_engine() {
       if [[ "$review" == REVIEW_REQUIRED ]]; then
         __chief_steps_fail "needs an approving review" \
           "main's branch rules require a review on ${pr_url:-${repo}#${pr_num}}." \
-          "Get it approved, or merge with your admin rights: chief.release_publish --next ${next} --admin"
+          "Get it approved, or merge with your admin rights: chief.release publish --next ${next} --admin"
         return 1
       fi
     fi
@@ -1269,12 +1269,12 @@ function __chief_release_engine() {
       if grep -qi 'head branch was modified\|match-head-commit\|expected head' "$__CHIEF_STEPS_LOG" 2>/dev/null; then
         __chief_steps_fail "dev changed after it was tested" \
           "${remote}/dev is no longer $(__chief_release_git rev-parse --short HEAD). Nothing was merged." \
-          "Pull it (git pull), check the new commits, then re-run: chief.release_publish --next ${next}"
+          "Pull it (git pull), check the new commits, then re-run: chief.release publish --next ${next}"
         return 1
       fi
       if ! $admin && grep -q 'base branch policy prohibits' "$__CHIEF_STEPS_LOG" 2>/dev/null; then
         __chief_steps_fail "blocked by main's branch rules" \
-          "Get ${pr_url:-${repo}#${pr_num}} approved, or merge with your admin rights: chief.release_publish --next ${next} --admin"
+          "Get ${pr_url:-${repo}#${pr_num}} approved, or merge with your admin rights: chief.release publish --next ${next} --admin"
         return 1
       fi
       __chief_steps_fail "merge failed"; __chief_steps_show_log; return 1
@@ -1345,7 +1345,7 @@ function __chief_release_engine() {
     if ! __chief_release_git show "${remote}/main:release-notes/${rel}.md" > "$notes" 2>/dev/null || [[ ! -s "$notes" ]]; then
       rm -f "$notes"
       __chief_steps_fail "release-notes/${rel}.md is missing or empty on main" \
-        "The GitHub release was not created. Add the notes to main, then re-run: chief.release_publish --next ${next}"
+        "The GitHub release was not created. Add the notes to main, then re-run: chief.release publish --next ${next}"
       return 1
     fi
     if ! __chief_steps_exec gh release create "$rel" --repo "$repo" --verify-tag --title "Chief ${rel}" --notes-file "$notes"; then
@@ -1361,7 +1361,7 @@ function __chief_release_engine() {
     __chief_release_already "dev has main"
   elif __chief_release_todo; then
     if ! __chief_steps_exec __chief_release_git merge --no-edit "${remote}/main"; then
-      __chief_steps_fail "merge conflict" "Resolve it in ${CHIEF_PATH}, commit, then re-run: chief.release_publish --next ${next}"
+      __chief_steps_fail "merge conflict" "Resolve it in ${CHIEF_PATH}, commit, then re-run: chief.release publish --next ${next}"
       __chief_steps_show_log; return 1
     fi
     __chief_steps_done "$(__chief_release_git rev-parse --short HEAD)"
@@ -1383,7 +1383,7 @@ function __chief_release_engine() {
     __chief_release_already "on ${remote}/dev"
   elif __chief_release_todo; then
     if ! __chief_steps_ask "Commit \"Start ${next}-dev development\" and push dev to ${remote}?"; then
-      __chief_steps_fail "stopped" "Re-run to continue: chief.release_publish --next ${next}"; return 1
+      __chief_steps_fail "stopped" "Re-run to continue: chief.release publish --next ${next}"; return 1
     fi
     if [[ "$(__chief_release_git log -1 --format=%s)" =~ $start_re ]]; then
       __chief_steps_exec __chief_release_git push --quiet "$remote" HEAD:dev
@@ -1418,7 +1418,7 @@ function __chief_release_engine() {
       __chief_steps_end "Next" "${summary[@]}"
       echo
       echo "  Release ${rel} is out; finish starting ${next}-dev with:"
-      echo -e "  ${CHIEF_COLOR_GREEN}chief.release_publish --next ${next}${CHIEF_NO_COLOR}"
+      echo -e "  ${CHIEF_COLOR_GREEN}chief.release publish --next ${next}${CHIEF_NO_COLOR}"
     else
       __chief_steps_end "Next" "${summary[@]}"
       echo
@@ -1477,12 +1477,56 @@ function __chief_release_pages_ruby() {
   return 1
 }
 
-function chief.release_pages() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+# Stop a Jekyll preview that holds <port> (from another terminal, or left behind).
+# Another program on the port is named and left alone; returns 1 then.
+function __chief_release_pages_free_port() {
+  local port="$1" pid cmd pids i
+  command -v lsof >/dev/null 2>&1 || return 0
+  pids="$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null)"
+  [[ -z "$pids" ]] && return 0
+  for pid in $pids; do
+    cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
+    if [[ "$cmd" != *jekyll* ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} port ${port} is in use by another program (pid ${pid}: ${cmd%% *}). Stop it, then run this again." >&2
+      return 1
+    fi
+  done
+  echo -e "${CHIEF_COLOR_BLUE}Stopping the preview already running${CHIEF_NO_COLOR} (pid $(echo $pids))..."
+  kill $pids 2>/dev/null
+  for ((i = 0; i < 20; i++)); do
+    lsof -nP -tiTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 || return 0
+    sleep 0.25
+  done
+  kill -9 $pids 2>/dev/null
+  sleep 0.5
+  return 0
+}
+
+# Open <url> in the browser once it answers (up to about a minute: the first run installs gems).
+function __chief_release_pages_open_when_up() {
+  local url="$1" i
+  for ((i = 0; i < 120; i++)); do
+    if curl -fsS -o /dev/null "$url" 2>/dev/null; then
+      if command -v open >/dev/null 2>&1; then
+        open "$url" >/dev/null 2>&1
+      elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$url" >/dev/null 2>&1
+      fi
+      return 0
+    fi
+    sleep 0.5
+  done
+}
+
+function __chief_release_cmd_pages() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release pages [--no-open]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-  Serves docs/ at http://127.0.0.1:4000 with the same Jekyll theme GitHub Pages uses.
+  Serves docs/ at http://127.0.0.1:4000 with the same Jekyll theme GitHub Pages uses,
+  and opens it in your browser once it answers.
   This is a local preview. It does not push. The live site builds from main.
+  A preview already running (another terminal, or one left behind) is stopped first.
+  If another program holds port 4000, it says which and stops.
   Ctrl+C stops it.
   Needs Homebrew Ruby 3.3 (brew install ruby@3.3). The first run installs the
   Pages gems into docs/vendor, which is not committed.
@@ -1491,18 +1535,25 @@ ${CHIEF_COLOR_GREEN}Demo animations:${CHIEF_NO_COLOR}
   docs/plugin-development.md, under Releasing Chief
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --no-open      Don't open the browser
   -?, --help     Show this help
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  if [[ -n "$1" ]]; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-    echo -e "$USAGE"
-    return 1
-  fi
+  local open_browser=true arg
+  for arg in "$@"; do
+    case "$arg" in
+      -\?|--help) echo -e "$USAGE"; return 0 ;;
+      --no-open) open_browser=false ;;
+      *)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
+        echo -e "$USAGE"
+        return 1
+        ;;
+    esac
+  done
 
-  local rubybin docs
+  local rubybin docs url="http://127.0.0.1:4000"
   rubybin="$(__chief_release_pages_ruby)" || {
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Ruby 3.3 is not installed. Run: brew install ruby@3.3" >&2
     return 1
@@ -1513,7 +1564,13 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
     return 1
   fi
 
+  __chief_release_pages_free_port 4000 || return 1
+
   export PATH="${rubybin}:/opt/homebrew/bin:${PATH}"
+  if $open_browser; then
+    # In a subshell, so an interactive shell prints no job number.
+    ( __chief_release_pages_open_when_up "$url" & )
+  fi
   (
     cd "$docs" || exit 1
     if [[ ! -f Gemfile ]]; then
@@ -1530,13 +1587,40 @@ EOF
       echo "Installing the GitHub Pages gems (once)..."
       bundle install || exit 1
     fi
-    echo "Pages preview: http://127.0.0.1:4000  (Ctrl+C to stop)"
+    echo "Pages preview: ${url}  (Ctrl+C to stop)"
     exec bundle exec jekyll serve --host 127.0.0.1 --port 4000
   )
 }
 
-function chief.release_status() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+function chief.release() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <status|prepare|publish|pages> [options]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+  Release tooling for Chief maintainers. Each command has its own help:
+  $FUNCNAME <command> -?
+
+${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
+  status                  Where the release stands and what to run next
+  prepare --next vX.Y.Z   Optional: stage the release on dev (tests, bump, commit, push)
+  publish --next vX.Y.Z   The whole release, resuming wherever it stands
+  pages                   Preview docs/ the way GitHub Pages will build it
+
+${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
+  and dev_tools is on (chief.config set dev_tools true)."
+  local verb="${1:-}"
+  case "$verb" in
+    status|prepare|publish|pages) shift; "__chief_release_cmd_${verb}" "$@" ;;
+    ""|-\?|--help) echo -e "$USAGE" ;;
+    *)
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.release command: $verb" >&2
+      echo -e "$USAGE"
+      return 1
+      ;;
+  esac
+}
+
+function __chief_release_cmd_status() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release status
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Shows where the current release stands: which steps are done, which come next,
@@ -1555,19 +1639,19 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   return $rc
 }
 
-function chief.release_prepare() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --next vX.Y.Z [--dry-run] [--yes]
+function __chief_release_cmd_prepare() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release prepare --next vX.Y.Z [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Optional. Stages the release on dev without publishing anything: checks, runs the
   test suite, bumps VERSION / release notes / badges to the release version, then
   commits \"Release vX.Y.Z\" and pushes dev (after you confirm).
-  chief.release_publish does this too when it has not been done, so use this only
+  chief.release publish does this too when it has not been done, so use this only
   when you want to review before going public. Re-running continues where it stopped.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --next vX.Y.Z  Required. The next development version; the release's Dev Branch badge
-                 shows it (use the same --next with chief.release_publish).
+                 shows it (use the same --next with chief.release publish).
   --dry-run      Show every step and what it would do; change nothing
   --yes, -y      Don't ask before committing and pushing
 
@@ -1588,12 +1672,12 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   return $rc
 }
 
-function chief.release_publish() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--track main|dev] [--dry-run] [--yes]
+function __chief_release_cmd_publish() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release publish --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--track main|dev] [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Releases the version on dev and starts the next development cycle, in one run:
-    checks, bump, commit and push dev (if chief.release_prepare has not done it),
+    checks, bump, commit and push dev (if chief.release prepare has not done it),
     open the dev → main pull request, wait for CI, merge, tag, create the GitHub release,
     merge main back into dev, start vX.Y.Z-dev, commit and push dev.
   It asks before every push, merge and publish. If it stops for any reason, run the
@@ -1615,9 +1699,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --yes, -y       Don't ask before pushes, merges and publishing
 
 ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME --next v3.2.1 --dry-run
-  $FUNCNAME --next v3.3.0
-  $FUNCNAME --next v3.2.1 --admin      # main requires a review; bypass it as repo admin
+  chief.release publish --next v3.2.1 --dry-run
+  chief.release publish --next v3.3.0
+  chief.release publish --next v3.2.1 --admin      # main requires a review; bypass it as repo admin
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."

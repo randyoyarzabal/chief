@@ -27,6 +27,10 @@ if [[ "${1:-}" == "--setup" ]]; then
   # Every clip shows the blocks style on two lines (CHIEF_DEMO_STYLE picks another).
   # The styled prompts read $USER, so the clip's made-up login goes there too.
   export CHIEF_CFG_PROMPT_STYLE="${CHIEF_DEMO_STYLE:-blocks}"
+  # And the right side (status, time taken, 12-hour clock), as in the Prompt clips.
+  export CHIEF_CFG_PROMPT_RIGHT=true
+  export CHIEF_CFG_PROMPT_CLOCK=12
+  PS0='${__CHIEF_PS0[__CHIEF_CMD_T0=SECONDS,0]}'
   export USER=riley
   export CHIEF_HOST=devbox
   # Job control off: macOS bash prints "child setpgid" for pipelines in a recorded shell.

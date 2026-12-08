@@ -7,7 +7,7 @@ Set Shell bash
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 16
 Set Columns 80
-Set Rows 39
+Set Rows 46
 Set Padding 16
 Set TypingSpeed 100ms
 Set Framerate 24
