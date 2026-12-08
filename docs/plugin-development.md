@@ -857,6 +857,7 @@ chief.release pages                           # preview docs/ at http://127.0.0.
 chief.release notes                           # the dev changelog in less (--glow to render it)
 chief.release publish --next v3.2.1 --dry-run # every step, changes nothing
 chief.release publish --next v3.2.1           # do it
+chief.release retarget v3.3.0                 # before preparing: this cycle releases v3.3.0 instead
 ```
 
 `chief.release pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
@@ -869,13 +870,11 @@ To review the release commit before going public, run `chief.release prepare` fi
 
 If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release publish --next v3.2.1 --admin`.
 
-**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, `chief.release status` prints the exact commands, filled in with your versions. They rename the release notes (keeping what you wrote), update `VERSION` and the Dev Branch badge, then commit and push dev:
+**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, run `chief.release retarget v3.3.0` before preparing the release (`chief.release status` names it). It renames the release notes (keeping what you wrote), updates `VERSION` and the Dev Branch badge, then commits only those files and pushes dev, asking first:
 
 ```bash
-cd ~/.chief
-git mv release-notes/v3.2.1-dev.md release-notes/v3.3.0-dev.md
-perl -pi -e 's/v3\.2\.1--dev/v3.3.0--dev/g; s/v3\.2\.1-dev/v3.3.0-dev/g' VERSION README.md docs/index.md release-notes/v3.3.0-dev.md
-git commit -am "Retarget dev to v3.3.0-dev" && git push origin dev
+chief.release retarget v3.3.0 --dry-run   # what it would change
+chief.release retarget v3.3.0             # do it
 ```
 
 ### Demo animations

@@ -14,7 +14,7 @@
 #   - dry run and status change nothing
 #   - a full publish: release on main, tag, GitHub release, next -dev cycle on dev
 #   - re-running after success, and resuming after a failed step
-#   - the retarget hint in chief.release status: its printed commands, run as-is, work
+#   - chief.release retarget (and its hint in chief.release status): checks, dry run, rename, push
 #   - a review-required main: stops with a hint, then merges with --admin
 #   - resuming a run that stopped between starting the next -dev version and committing it
 #   - release and next-dev commits hold only the bump's files; stray changes stop them
@@ -862,7 +862,7 @@ NOTES
 }
 
 test_retarget_hint() {
-    log_info "retarget hint: switch the cycle from v9.8.1 to v9.9.0, then release it"
+    log_info "chief.release retarget: switch the cycle from v9.8.1 to v9.9.0, then release it"
     local work="$TEMP_DIR/work"
     # Some work on the cycle, including release notes we must not lose
     echo "- retarget marker note" >> "$work/release-notes/v9.8.1-dev.md"
@@ -870,11 +870,24 @@ test_retarget_hint() {
 
     run_chief chief.release status
     check "status shows the retarget hint"        contains "$TEMP_DIR/out.log" "Change the version this cycle releases (e.g. v9.8.1 → v9.9.0)"
-    # Run the hint's commands exactly as printed
-    sed -n '/Change the version this cycle releases/,$p' "$TEMP_DIR/out.log" | sed -n 's/^    //p' > "$TEMP_DIR/retarget.sh"
-    check "hint has the four commands"            [ "$(wc -l < "$TEMP_DIR/retarget.sh" | tr -d ' ')" -eq 4 ]
-    (set -e; source "$TEMP_DIR/retarget.sh") >/dev/null 2>&1
-    check "hint commands ran cleanly"             [ $? -eq 0 ]
+    check "hint names the command"                contains "$TEMP_DIR/out.log" "chief.release retarget v9.9.0"
+    run_chief chief.release retarget v9.8.0 --yes
+    check "retarget refuses a version not newer than main" [ $? -ne 0 ]
+    run_chief chief.release retarget v9.9.0 --dry-run
+    check "retarget --dry-run succeeds"           [ $? -eq 0 ]
+    check "dry run changes nothing"               is '-f "$work/release-notes/v9.8.1-dev.md" && "$(remote_version dev)" == "v9.8.1-dev"'
+    run_chief chief.release retarget v9.9.0
+    check "retarget without --yes (no terminal) stops" [ $? -ne 0 ]
+    check "and changes nothing"                   [ -f "$work/release-notes/v9.8.1-dev.md" ]
+    echo "- uncommitted" >> "$work/release-notes/v9.8.1-dev.md"
+    run_chief chief.release retarget v9.9.0 --yes
+    check "uncommitted notes stop the retarget"   [ $? -ne 0 ]
+    git -C "$work" checkout -q -- release-notes/v9.8.1-dev.md
+    echo "draft" > "$work/docs/wip-draft.md"
+    run_chief chief.release retarget v9.9.0 --yes
+    check "retarget ran cleanly"                  [ $? -eq 0 ]
+    check "a stray file is not committed"         bash -c "! git -C '$TEMP_DIR/remote.git' show dev:docs/wip-draft.md >/dev/null 2>&1"
+    rm -f "$work/docs/wip-draft.md"
     check "dev is now v9.9.0-dev"                 [ "$(remote_version dev)" == "v9.9.0-dev" ]
     check "notes renamed with content kept"       bash -c "git -C '$TEMP_DIR/remote.git' show dev:release-notes/v9.9.0-dev.md | grep -qF 'retarget marker note'"
     check "dev badge retargeted"                  bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Dev%20Branch/v9.9.0-dev/'"
