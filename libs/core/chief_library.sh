@@ -9052,11 +9052,13 @@ function __chief_whereis_partial() {
   fi
   for f in "${aliases[@]}"; do
     (( shown++ < max )) || break
-    echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: $(alias "$f" 2>/dev/null)"
+    local def
+    def="$(alias "$f" 2>/dev/null)"
+    echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}"
   done
   for f in "${vars[@]}"; do
     (( shown++ < max )) || break
-    echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${f} ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
+    echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
   done
   local total=$(( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} ))
   (( total > max )) && echo -e "  ${CHIEF_COLOR_YELLOW}... and $(( total - max )) more; try a longer part of the name.${CHIEF_NO_COLOR}"
