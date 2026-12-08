@@ -2976,132 +2976,154 @@ function __chief_ssh_ensure_agent() {
   __chief_print "SSH agent started (PID: ${SSH_AGENT_PID})" "$1"
 }
 
+function __chief_ssh_key_fingerprint() {
+  # Public key fingerprint for <private-key>, or empty when it can't be read without a prompt.
+  local key="$1" pub="${1}.pub" out
+  if [[ -f "$pub" ]]; then
+    out="$(ssh-keygen -lf "$pub" 2>/dev/null)" && { echo "${out%% *}"; return 0; }
+  fi
+  # Empty passphrase only: a key that needs one would prompt.
+  out="$(ssh-keygen -lf -P "" "$key" 2>/dev/null)" && { echo "${out%% *}"; return 0; }
+  return 1
+}
+
+function __chief_ssh_agent_fingerprints() {
+  ssh-add -l 2>/dev/null | awk 'NF>=2 {print $2}'
+}
+
+# True when this key is already in the agent (fingerprint match).
+function __chief_ssh_key_in_agent() {
+  local fp agents
+  fp="$(__chief_ssh_key_fingerprint "$1")" || return 1
+  [[ -n "$fp" ]] || return 1
+  agents="$(__chief_ssh_agent_fingerprints)"
+  [[ " $agents " == *" $fp "* ]]
+}
+
+# 0 when the key has no passphrase (can be added without prompting).
+function __chief_ssh_key_no_passphrase() {
+  ssh-keygen -y -P "" -f "$1" >/dev/null 2>&1
+}
+
 function __chief_load_ssh_keys() {
-  local keys_path
+  local keys_path verbose_mode=false summary_mode=false
+  local added=0 already=0 needs_pass=0 failed=0 legacy=0
+  local -a added_names=() already_names=() pass_names=() fail_names=() legacy_names=()
   keys_path="$(__chief_ssh_keys_path)"
-  __chief_print "Loading SSH keys from: ${keys_path}..." "$1"
+  __CHIEF_SSH_LOAD_SUMMARY=""
+  for arg in "$@"; do
+    case "$arg" in
+      --verbose) verbose_mode=true ;;
+      --summary) summary_mode=true ;;
+    esac
+  done
+  if __chief_true "${CHIEF_CFG_VERBOSE}"; then verbose_mode=true; fi
 
-
-  # Platform-specific SSH setup
-  local load
+  local load="/usr/bin/ssh-add"
   if [[ ${PLATFORM} == "MacOS" ]]; then
     load="/usr/bin/ssh-add --apple-use-keychain"
   elif [[ $(uname) == "Linux" ]]; then
-    # Linux SSH agent setup
-    load="/usr/bin/ssh-add"
-
-    # The agent must already be running in the calling shell (callers run
-    # __chief_ssh_ensure_agent first, outside the spinner's subshell). Started here, in a
-    # subshell, its SSH_AUTH_SOCK would never reach your shell.
     __chief_ssh_ensure_agent "$1"
-  else
-    # Default for other platforms
-    load="/usr/bin/ssh-add"
   fi
 
-  # Validate that the keys directory exists
   if [[ ! -d "${keys_path}" ]]; then
-    __chief_print "SSH keys directory does not exist: ${keys_path}" "$1"
+    __CHIEF_SSH_LOAD_SUMMARY="keys directory missing: ${keys_path}"
+    $summary_mode || __chief_print "SSH keys directory does not exist: ${keys_path}" "$1"
     return 1
   fi
 
+  $summary_mode || __chief_print "Loading SSH keys from: ${keys_path}..." "$1"
 
-  # Load SSH keys with custom naming conventions
-  local key_count=0
-  local loaded_keys=()
-  local verbose_mode=false
-  
-  if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${1}" == '--verbose' ]]; then
-    verbose_mode=true
+  # macOS: keys already in the keychain, without prompting.
+  if [[ ${PLATFORM} == "MacOS" ]]; then
+    /usr/bin/ssh-add --apple-load-keychain >/dev/null 2>&1 || true
   fi
-  
-  # 1. Load keys with .key extension (Chief's preferred naming)
-  for ssh_key in "${keys_path}"/*.key; do
-    # Check if glob matched actual files
-    if [[ -f "${ssh_key}" ]]; then
-      local key_name=$(basename "$ssh_key")
-      
-      # Skip if already loaded (avoid duplicates)
-      local already_loaded=false
-      for loaded_key in "${loaded_keys[@]}"; do
-        if [[ "$loaded_key" == "$key_name" ]]; then
-          already_loaded=true
-          break
-        fi
-      done
-      
-      if [[ "$already_loaded" == false ]]; then
-        # Show loading message (like macOS)
-        __chief_print "Loading key: ${ssh_key}" "$1"
-        
-        # Attempt to load the key
-        if ${load} "${ssh_key}" 2>/dev/null; then
-          loaded_keys+=("$key_name")
-          ((key_count++))
-        elif [[ "$verbose_mode" == true ]]; then
-          # Only show errors in verbose mode
-          local load_output
-          load_output=$(${load} "${ssh_key}" 2>&1)
-          __chief_print "Failed to load key: ${ssh_key}" "$1"
-          __chief_print "Error: ${load_output}" "$1"
-        fi
+
+  local ssh_key key_name show tilde_key have_tty=false
+  [[ -t 0 && -t 2 ]] && have_tty=true
+  show="$keys_path"
+  [[ "$show" == "$HOME"/* ]] && show="~${show#"$HOME"}"
+
+  for ssh_key in "${keys_path}"/*.key "${keys_path}"/*.private; do
+    [[ -f "${ssh_key}" ]] || continue
+    key_name="${ssh_key##*/}"
+    tilde_key="$ssh_key"
+    [[ "$tilde_key" == "$HOME"/* ]] && tilde_key="~${tilde_key#"$HOME"}"
+    if [[ "$key_name" == *.private ]]; then
+      legacy=$((legacy + 1))
+      legacy_names+=("$key_name")
+    fi
+    if __chief_ssh_key_in_agent "$ssh_key"; then
+      already=$((already + 1))
+      already_names+=("$key_name")
+      $verbose_mode && ! $summary_mode && __chief_print "Already in agent: ${tilde_key}" --verbose
+      continue
+    fi
+    if ! __chief_ssh_key_no_passphrase "$ssh_key"; then
+      if ! $have_tty; then
+        needs_pass=$((needs_pass + 1))
+        pass_names+=("$key_name")
+        $verbose_mode && ! $summary_mode && __chief_print "Needs a passphrase (no terminal): ${tilde_key}" --verbose
+        continue
       fi
+      # Terminal: ask once. Don't run ssh-add a second time on failure (that would prompt again).
+      $summary_mode && __chief_steps_clear_running 2>/dev/null
+      $verbose_mode || $summary_mode || __chief_print "Loading key: ${tilde_key}" "$1"
+      if $verbose_mode && ! $summary_mode; then __chief_print "Loading key: ${tilde_key}" --verbose; fi
+      if ${load} "${ssh_key}" </dev/tty 2>/dev/tty; then
+        added=$((added + 1))
+        added_names+=("$key_name")
+      else
+        failed=$((failed + 1))
+        fail_names+=("$key_name")
+        $verbose_mode && ! $summary_mode && __chief_print "Failed (wrong passphrase?): ${tilde_key}" --verbose
+      fi
+      continue
+    fi
+    $verbose_mode && ! $summary_mode && __chief_print "Loading key: ${tilde_key}" --verbose
+    if ${load} "${ssh_key}" 2>/dev/null; then
+      added=$((added + 1))
+      added_names+=("$key_name")
+    else
+      failed=$((failed + 1))
+      fail_names+=("$key_name")
+      $verbose_mode && ! $summary_mode && __chief_print "Failed to load key: ${tilde_key}" --verbose
     fi
   done
-  
-  # 2. Load keys with .private extension (legacy support)
-  for ssh_key in "${keys_path}"/*.private; do
-    # Check if glob matched actual files
-    if [[ -f "${ssh_key}" ]]; then
-      local key_name=$(basename "$ssh_key")
-      
-      # Skip if already loaded (avoid duplicates)
-      local already_loaded=false
-      for loaded_key in "${loaded_keys[@]}"; do
-        if [[ "$loaded_key" == "$key_name" ]]; then
-          already_loaded=true
-          break
-        fi
-      done
-      
-      if [[ "$already_loaded" == false ]]; then
-        # Show loading message (like macOS)
-        __chief_print "Loading key: ${ssh_key}" "$1"
-        
-        # Attempt to load the key
-        if ${load} "${ssh_key}" 2>/dev/null; then
-          loaded_keys+=("$key_name")
-          ((key_count++))
-        elif [[ "$verbose_mode" == true ]]; then
-          # Only show errors in verbose mode
-          local load_output
-          load_output=$(${load} "${ssh_key}" 2>&1)
-          __chief_print "Failed to load key: ${ssh_key}" "$1"
-          __chief_print "Error: ${load_output}" "$1"
-        fi
-      fi
-    fi
-  done
-  # Report results
-  if [[ ${key_count} -eq 0 ]]; then
-    if [[ "$verbose_mode" == true ]]; then
-      __chief_print "No SSH keys found in ${keys_path}" "$1"
-      __chief_print "Supported file patterns: *.key, *.private" "$1"
-    fi
-  else
-    if [[ "$verbose_mode" == true ]]; then
-      __chief_print "Loaded ${key_count} SSH key(s): ${loaded_keys[*]}" "$1"
+
+  local agent_n parts=()
+  agent_n="$(__chief_ssh_agent_key_count)"
+  (( added > 0 )) && parts+=("${added} added")
+  (( already > 0 )) && parts+=("${already} already loaded")
+  (( needs_pass > 0 )) && parts+=("${needs_pass} needs a passphrase")
+  (( failed > 0 )) && parts+=("${failed} failed")
+  (( ${#parts[@]} == 0 )) && parts+=("no keys in ${show}")
+  parts+=("${agent_n} in the agent")
+  __CHIEF_SSH_LOAD_SUMMARY="$(IFS=' · '; echo "${parts[*]}")"
+
+  if $verbose_mode && ! $summary_mode; then
+    ((${#added_names[@]})) && __chief_print "Added: ${added_names[*]}" --verbose
+    ((${#already_names[@]})) && __chief_print "Already loaded: ${already_names[*]}" --verbose
+    ((${#pass_names[@]})) && __chief_print "Needs a passphrase: ${pass_names[*]} (run chief.ssh_load-keys)" --verbose
+    ((${#fail_names[@]})) && __chief_print "Failed: ${fail_names[*]}" --verbose
+  fi
+  if (( legacy > 0 )); then
+    local tip="Legacy *.private name(s): ${legacy_names[*]}. Rename to *.key (e.g. mv key.private key.key)."
+    if $summary_mode; then
+      __chief_steps_note "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${tip}" 2>/dev/null || __chief_print "$tip" --verbose
+    else
+      __chief_print "$tip" "$1"
     fi
   fi
 
-  # Too many keys in the agent can exhaust the server's MaxAuthTries; explain the fix.
-  # Explicit loads (--verbose) always show it; start-up shows it once per machine.
-  if [[ "${1}" == '--verbose' ]]; then
+  if [[ "${1}" == '--verbose' ]] || $verbose_mode; then
     __chief_ssh_key_limit_hint "$(__chief_ssh_agent_key_count)" --always
   else
     __chief_ssh_key_limit_hint "$(__chief_ssh_agent_key_count)"
   fi
+  (( failed == 0 ))
 }
+
 
 # Build Git / VirtualEnv prompt
 # 0 when a prompt part set to auto|always|never should show. auto: over SSH, or as root.
@@ -3671,6 +3693,20 @@ fi
 export CHIEF_FRAMEWORK_MSG_PREFIX="${CHIEF_COLOR_CYAN}│${CHIEF_NO_COLOR} "
 
 function __chief_framework_print() {
+  # chief.reload collects these into step details instead of the │ frame.
+  if [[ -n ${__CHIEF_LOAD_COLLECT:-} ]]; then
+    local msg="$1"
+    case "$msg" in
+      core:*) __CHIEF_LOAD_CORE="${msg#core: }" ;;
+      contrib:*) __CHIEF_LOAD_CONTRIB="${msg#contrib: }" ;;
+      user:*) __CHIEF_LOAD_USER="${msg#user: }" ;;
+      dev:*) __CHIEF_LOAD_DEV="${msg#dev: }" ;;
+      *"secrets"*|*"vault"*) __CHIEF_LOAD_SECRETS="$msg" ;;
+      library*|aliased*) ;;
+      *) __CHIEF_LOAD_NOTES+=("$msg") ;;
+    esac
+    return 0
+  fi
   if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${2}" == '--verbose' ]]; then
     echo -e "${CHIEF_FRAMEWORK_MSG_PREFIX}${1}"
   fi
@@ -9318,26 +9354,8 @@ function chief.reload() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Reload the entire Chief utility library and environment with verbose output.
-
-${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
-- Reloads all Chief core libraries and plugins
-- Refreshes environment variables and functions
-- Updates configuration changes
-- Reloads SSH keys if configured
-- Provides verbose feedback during reload
-
-${CHIEF_COLOR_BLUE}Use Cases:${CHIEF_NO_COLOR}
-- After modifying Chief configuration
-- When plugins are added or updated
-- After updating Chief installation
-- Troubleshooting environment issues
-
-${CHIEF_COLOR_MAGENTA}What Gets Reloaded:${CHIEF_NO_COLOR}
-- Chief core library functions
-- All configured plugins
-- Environment variables
-- SSH key configurations
+Reload Chief's library and plugins, then SSH keys when configured. One short line per part
+(the same step progress UI as chief.release), instead of the old │ frame.
 
 ${CHIEF_COLOR_YELLOW}Not reloaded (open a new terminal instead):${CHIEF_NO_COLOR}
 - The prompt: CHIEF_CFG_PROMPT, COLORED_PROMPT, GIT_PROMPT, SHORT_PATH
@@ -9345,29 +9363,73 @@ ${CHIEF_COLOR_YELLOW}Not reloaded (open a new terminal instead):${CHIEF_NO_COLOR
 - Start-up only: CHIEF_CFG_BANNER, HINTS, CHECK_UPDATES, BASH_WARN
 - Commands from a previous CHIEF_CFG_ALIAS stay until a new terminal
 
-${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Reload Chief environment
-  chief.config && $FUNCNAME   # Edit config then reload
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
 
-${CHIEF_COLOR_BLUE}Alternative:${CHIEF_NO_COLOR}
-Open a new terminal for a complete reset.
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  chief.config && $FUNCNAME
 "
 
-  if [[ $1 == "-?" ]]; then
+  if [[ $1 == "-?" || $1 == "--help" ]]; then
     __chief_help_print "${USAGE}"
     return
   fi
 
-  echo -e "${CHIEF_COLOR_CYAN}Chief${CHIEF_NO_COLOR} — ${CHIEF_COLOR_BLUE}reloading…${CHIEF_NO_COLOR}"
-  __chief_load_library --verbose
-  
-  # Reload SSH keys if configured
-  if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
-    echo -e "${CHIEF_FRAMEWORK_MSG_PREFIX}${CHIEF_COLOR_BLUE}reloading SSH keys…${CHIEF_NO_COLOR}"
-    __chief_load_ssh_keys --verbose
+  local t0=$SECONDS alias_bit="" title plain
+  [[ -n ${CHIEF_CFG_ALIAS:-} ]] && alias_bit=" ($(__chief_lower "${CHIEF_CFG_ALIAS}"))"
+  title="Chief${alias_bit} — reloading…"
+
+  # Load first (re-sourcing the library resets the steps state), collecting the │ lines.
+  __CHIEF_LOAD_COLLECT=1
+  __CHIEF_LOAD_CORE="" __CHIEF_LOAD_CONTRIB="" __CHIEF_LOAD_USER="" __CHIEF_LOAD_DEV="" __CHIEF_LOAD_SECRETS=""
+  __CHIEF_LOAD_NOTES=()
+  __chief_load_library
+  unset __CHIEF_LOAD_COLLECT
+  # Strip color codes from collected lines for the step detail.
+  plain() { printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g'; }
+
+  local -a step_names=(library core contrib)
+  [[ -n ${__CHIEF_LOAD_DEV:-} ]] && step_names+=(dev)
+  step_names+=(user)
+  [[ -n ${__CHIEF_LOAD_SECRETS:-} ]] && step_names+=(secrets)
+  step_names+=(ssh)
+  __chief_steps_begin "$title" "${step_names[@]}"
+  __chief_steps_start "library"
+  __chief_steps_done "reloaded"
+  __chief_steps_start "core"
+  __chief_steps_done "$(plain "${__CHIEF_LOAD_CORE:-none}")"
+  __chief_steps_start "contrib"
+  __chief_steps_done "$(plain "${__CHIEF_LOAD_CONTRIB:-none}")"
+  if [[ -n ${__CHIEF_LOAD_DEV:-} ]]; then
+    __chief_steps_start "dev"
+    __chief_steps_done "$(plain "${__CHIEF_LOAD_DEV}")"
   fi
-  
-  echo -e "${CHIEF_COLOR_CYAN}Chief${CHIEF_NO_COLOR} — ${CHIEF_COLOR_GREEN}ready.${CHIEF_NO_COLOR}"
+  __chief_steps_start "user"
+  __chief_steps_done "$(plain "${__CHIEF_LOAD_USER:-none}")"
+  if [[ -n ${__CHIEF_LOAD_SECRETS:-} ]]; then
+    __chief_steps_start "secrets"
+    __chief_steps_done "$(plain "${__CHIEF_LOAD_SECRETS}")"
+  fi
+  local note
+  for note in "${__CHIEF_LOAD_NOTES[@]:-}"; do
+    [[ -n "$note" ]] && __chief_steps_note "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} $(plain "$note")"
+  done
+
+  if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+    __chief_steps_start "ssh" "adding keys"
+    __chief_ssh_ensure_agent >/dev/null 2>&1
+    __CHIEF_SSH_LOAD_SUMMARY=""
+    if __chief_load_ssh_keys --summary; then
+      __chief_steps_done "${__CHIEF_SSH_LOAD_SUMMARY:-keys loaded}"
+    else
+      __chief_steps_fail "${__CHIEF_SSH_LOAD_SUMMARY:-SSH key load failed}" "Run: chief.ssh_load-keys"
+    fi
+  else
+    __chief_steps_start "ssh"
+    __chief_steps_skip "off"
+  fi
+  __chief_steps_end "Chief — ready ($((SECONDS - t0))s)."
 }
 
 # Show Chief statistics and status
