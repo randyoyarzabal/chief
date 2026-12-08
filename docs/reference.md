@@ -820,30 +820,57 @@ sudo mount -t cifs -v //server/share /mnt/share -o username=user
 
 #### Q: Chief loading slowly
 
+**Known issue: small machines.** Every program a shell starts (`git`, `curl`, even `tr`) costs a few milliseconds on a Raspberry Pi or a small VM, against well under one on a laptop. Chief's own loading avoids that since v3.3.2 (it starts almost no programs while loading), so most of what's left is what start-up is set to do. A Raspberry Pi 3 loads Chief in about 3 seconds; a current laptop in well under one.
+
+Measure first. A new login shell, start to prompt:
+
 ```bash
-# Disable non-essential features
-chief.config set banner false
-chief.config set hints false
-chief.config set check_updates false
-
-# Check for large plugin files
-find ~/chief_plugins -name "*.sh" -size +1M
-
-# Enable debug mode to identify bottlenecks
-export CHIEF_DEBUG=1
-source ~/.bash_profile
+time bash -lic exit
 ```
+
+Then turn off what you don't need on that machine. Each one is a setting (`chief.config set <name> false`):
+
+| Setting | What it costs at start-up |
+|---------|---------------------------|
+| `check_updates` | A network check of Chief's repository |
+| `plugins_check_updates` | A network check of your plugins repository |
+| `ssh_load_keys` | Starting `ssh-agent` and loading keys |
+| `secrets_load` | Decrypting your secrets file |
+| `git_prompt` | Reading git's prompt and completion scripts (and running `git` before every prompt) |
+| `alias` (set it empty) | Copying every `chief.*` command under the alias name (about 0.35 s on a Raspberry Pi 3) |
+| `completion` | Registering Tab completion for every command |
+| `banner` | Drawing the banner and its indicators |
+
+Commands in your shared profile or queued with `chief.on_startup` (a weather report, `neofetch`) run on every new terminal too.
+
+For one slow machine only, put the setting in the shared settings under a host check, so every other host keeps it:
+
+```bash
+# .chief_shared-config.sh (chief.config --shared)
+if chief.host_is rackpi; then
+  CHIEF_CFG_CHECK_UPDATES=false
+  CHIEF_CFG_ALIAS=""
+fi
+```
+
+To see where the time goes, line by line:
+
+```bash
+PS4='+ $EPOCHREALTIME ${BASH_SOURCE##*/}:$LINENO ' bash -lixc exit 2> /tmp/chief-trace.txt
+```
+
+Each line starts with the time it ran; a big jump between two lines is the slow one.
 
 ### Advanced Debugging
 
-#### Enable Debug Mode
+#### See what Chief loads
 
 ```bash
-# Enable debug output
-export CHIEF_DEBUG=1
-source ~/.bash_profile
+# Print each loading step (plugins loaded and turned off, settings layers) in new terminals
+chief.config set verbose true
 
-# This shows detailed loading information
+# Or trace every line of start-up
+bash -lixc exit 2> /tmp/chief-trace.txt
 ```
 
 #### Check Dependencies

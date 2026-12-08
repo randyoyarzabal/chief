@@ -765,12 +765,14 @@ chief.config
 ### Debug Mode
 
 ```bash
-# Enable debug output for troubleshooting
-export CHIEF_DEBUG=1
-source ~/.bash_profile
+# Print each loading step (plugins loaded and turned off, settings layers) in new terminals
+chief.config set verbose true
 
-# This will show detailed loading information
+# Or trace every line of start-up
+bash -lixc exit 2> /tmp/chief-trace.txt
 ```
+
+Slow start-up, especially on a Raspberry Pi or a small VM: see [Chief loading slowly](reference.html#q-chief-loading-slowly).
 
 ---
 

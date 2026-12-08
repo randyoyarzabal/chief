@@ -109,38 +109,34 @@ function __chief_is_disconnected_mode() {
   return 1  # false - connected mode (git repository present)
 }
 
-#  Note: this only applied to any function/alias starting with "chief."
 function __chief_load_file() {
   # Usage: __chief_load_file <source_file>
-  # 
-  # Developer usage: Sources a file with optional alias substitution
-  # - If CHIEF_CFG_ALIAS is set, creates a temporary file with chief.* functions renamed to the alias
-  # - Sources both the aliased version and original version to ensure compatibility
-  # - Used internally by __chief_load_library() to load configuration and library files
+  #
+  # Developer usage: Sources a file once, then refreshes the alias form of chief.* (see
+  # __chief_alias_apply). __chief_load_library sets __CHIEF_ALIAS_DEFER and makes the alias
+  # form once, after everything is loaded.
   #
   # Arguments:
   #   source_file - Path to the file to be sourced
-  
-  local source_file=${1} # File to source
+  source "${1}"
+  [[ -n ${__CHIEF_ALIAS_DEFER:-} ]] || __chief_alias_apply
+}
 
-  if [[ -n ${CHIEF_CFG_ALIAS} ]]; then
-    # Substitute chief.* with alias if requested
-    local alias tmp_lib
-    alias=$(__chief_lower "${CHIEF_CFG_ALIAS}")
-
-    # A private temp file (mktemp creates it mode 600), written in one pass and always removed:
-    # no "sed -i.bak" copy is left behind in /tmp.
-    tmp_lib="$(__chief_get_tmpfile)" || return 1
-    sed -e "s/function chief\./function $alias./g" -e "s/alias chief\./alias $alias./g" \
-      -- "${source_file}" >"${tmp_lib}"
-
-    source "${tmp_lib}" &> /dev/null # Source the library as its alias and
-    # Suppress output because it will be loaded a second time as "chief.*"
-
-    rm -f -- "${tmp_lib}"
+# CHIEF_CFG_ALIAS (e.g. cf): define <alias>.* for every chief.* function and alias, calling the
+# same code. Copies what is loaded in one pass instead of reading every file a second time.
+function __chief_alias_apply() {
+  [[ -n ${CHIEF_CFG_ALIAS:-} ]] || return 0
+  local alias fns
+  alias="$(__chief_lower "${CHIEF_CFG_ALIAS}")"
+  if [[ ! "$alias" =~ ^[a-z][a-z0-9_-]*$ ]] || [[ "$alias" == chief ]]; then
+    [[ "$alias" == chief ]] && return 0
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_ALIAS='${CHIEF_CFG_ALIAS}' isn't a valid name (a letter, then letters, digits, _ or -). No alias set." >&2
+    return 1
   fi
-  # Always source the library as "chief." to ensure all functions are available.
-  source "${source_file}"
+  fns="$(compgen -A function chief.)"
+  # declare -f prints each function's first line as "chief.name () " at column 0.
+  [[ -n "$fns" ]] && eval "$(declare -f ${fns} | sed "s/^chief\.\([^ ]*\) () \$/${alias}.\1 () /")"
+  eval "$(alias -p | sed -n "s/^alias chief\./alias ${alias}./p")"
 }
 
 function __chief_load_library() {
@@ -164,10 +160,14 @@ function __chief_load_library() {
   # chief.sh sets this. A caller that sourced the library directly did not, and
   # reloading then tried to source an empty path.
   [[ -n ${CHIEF_LIBRARY:-} ]] || CHIEF_LIBRARY="${CHIEF_PATH}/libs/core/chief_library.sh"
-  unset CHIEF_CFG_ALIAS
-  [[ -f ${CHIEF_CONFIG} ]] && __chief_load_file "${CHIEF_CONFIG}"
-
-  __chief_load_file ${CHIEF_LIBRARY} 
+  # The alias form of chief.* is made once, at the end, not after each file.
+  __CHIEF_ALIAS_DEFER=1
+  # At start-up chief.sh has just sourced the config and this library: don't read them again.
+  if [[ -z ${__CHIEF_STARTUP:-} ]]; then
+    unset CHIEF_CFG_ALIAS
+    [[ -f ${CHIEF_CONFIG} ]] && __chief_load_file "${CHIEF_CONFIG}"
+    __chief_load_file ${CHIEF_LIBRARY}
+  fi
 
   # Shared and personal settings from the shared repo, on top of this host's config.
   __chief_apply_layered_config
@@ -200,6 +200,8 @@ function __chief_load_library() {
   fi
 
   __chief_print_shared_secrets_summary "$1"
+  unset __CHIEF_ALIAS_DEFER
+  __chief_alias_apply
   # Tab completion for chief.* (and the alias form), after every command is defined.
   __chief_complete_register
   __chief_framework_print "library reloaded." "$1"
@@ -340,7 +342,11 @@ function __chief_lower() {
   #   string - Text to convert to lowercase
   
   local valStr=$1
-  valStr=$(echo $valStr | awk '{print tolower($0)}')
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    valStr="${valStr,,}"
+  else
+    valStr=$(echo $valStr | awk '{print tolower($0)}')
+  fi
   echo $valStr
 }
 
@@ -374,7 +380,11 @@ function __chief_upper() {
   #   string - Text to convert to uppercase
   
   local valStr=$1
-  valStr=$(echo $valStr | awk '{print toupper($0)}')
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    valStr="${valStr^^}"
+  else
+    valStr=$(echo $valStr | awk '{print toupper($0)}')
+  fi
   echo $valStr
 }
 
@@ -412,7 +422,17 @@ function __chief_this_file() {
   #
   # Returns:
   #   Absolute path to the specified file
-  echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  # Every plugin calls this while loading: string operations, and a cd only when needed.
+  local f="$1" dir="." base="$1"
+  if [[ "$f" == */* ]]; then
+    dir="${f%/*}" base="${f##*/}"
+    [[ -n "$dir" ]] || dir="/"
+  fi
+  if [[ "$dir" == /* && "/${dir}/" != *"/./"* && "/${dir}/" != *"/../"* && "$dir" != *//* ]]; then
+    echo "${dir%/}/${base}"
+  else
+    echo "$(cd "$dir" && pwd)/${base}"
+  fi
 }
 
 # Edit a file and reload into memory if changed.
@@ -936,6 +956,8 @@ This host: $(__chief_host_name)  (as $(__chief_host_login)@$(__chief_host_name))
 function __chief_host_name() {
   if [[ -n "${CHIEF_HOST:-}" ]]; then
     printf '%s' "$CHIEF_HOST"
+  elif [[ -n "${HOSTNAME:-}" ]]; then
+    printf '%s' "${HOSTNAME%%.*}"
   else
     hostname -s 2>/dev/null || hostname
   fi
@@ -1921,7 +1943,7 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
   else
     # Check if plugins directory is empty.
     # Only show warning when verbose is enabled and hints are disabled
-    if [[ $(__chief_get_plugins) == "" ]] && ! __chief_true "${CHIEF_CFG_HINTS}" && __chief_true "${CHIEF_CFG_VERBOSE}"; then
+    if ! __chief_true "${CHIEF_CFG_HINTS}" && __chief_true "${CHIEF_CFG_VERBOSE}" && [[ $(__chief_get_plugins) == "" ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to check for updates (CHIEF_CFG_PLUGINS_CHECK_UPDATES=false). Run ${CHIEF_COLOR_CYAN}chief.plugin update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
     fi
   fi
@@ -1972,25 +1994,38 @@ You can run 'chief.plugin update' anytime."; then
 #   module: 'core' or 'user'
 #   plugin_name: e.g. 'git', 'mytools'
 # Normalize disabled list: accept comma- or space-separated; output space-separated.
+# Runs for every plugin at start-up: no pipelines or command substitution (each one starts a
+# process, which costs seconds on a small machine such as a Raspberry Pi).
 function __chief_plugin_normalize_disabled_list() {
-  echo "$1" | tr ',' ' ' | xargs
+  local -a words
+  read -r -d '' -a words <<<"${1//,/ }"
+  echo "${words[*]}"
 }
 
 # Format plugin list for display: pipe- or space-separated -> comma-space separated (consistent everywhere).
 function __chief_format_plugin_list() {
-  local list="$1"
-  [[ -z "$list" ]] && echo "" && return
-  echo "$list" | tr '|' ' ' | xargs | sed 's/ /, /g'
+  local -a words
+  local out
+  read -r -d '' -a words <<<"${1//|/ }"
+  out="${words[*]}"
+  echo "${out// /, }"
 }
 
 # Returns 0 if <name> is in <list> (comma- or space-separated, case-insensitive).
 # Usage: __chief_plugin_in_list <name> <list>
 function __chief_plugin_in_list() {
-  local n list
-  n=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-  list="$(__chief_plugin_normalize_disabled_list "$2")"
-  list=" $(echo "$list" | tr '[:upper:]' '[:lower:]') "
-  [[ -n "$n" && "$list" == *" $n "* ]]
+  local n="$1" list
+  local -a words
+  [[ -n "$n" ]] || return 1
+  read -r -d '' -a words <<<"${2//,/ }"
+  list=" ${words[*]} "
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    n="${n,,}" list="${list,,}"
+  else
+    n=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')
+    list=$(printf '%s' "$list" | tr '[:upper:]' '[:lower:]')
+  fi
+  [[ "$list" == *" $n "* ]]
 }
 
 function __chief_plugin_disabled() {
@@ -2865,6 +2900,18 @@ function chief.status() {
   __chief.banner
   echo
   __chief_show_chief_stats
+  # Alias: on or off, always shown (the banner's alias indicator only shows when it's on).
+  if [[ -n ${CHIEF_CFG_ALIAS:-} ]]; then
+    local alias_name
+    alias_name="$(__chief_lower "${CHIEF_CFG_ALIAS}")"
+    if declare -F "${alias_name}.help" >/dev/null; then
+      echo -e "${CHIEF_COLOR_MAGENTA}Alias:${CHIEF_NO_COLOR} ${CHIEF_COLOR_GREEN}on${CHIEF_NO_COLOR}: ${CHIEF_COLOR_CYAN}${alias_name}.*${CHIEF_NO_COLOR} = chief.* (CHIEF_CFG_ALIAS=${CHIEF_CFG_ALIAS})"
+    else
+      echo -e "${CHIEF_COLOR_MAGENTA}Alias:${CHIEF_NO_COLOR} ${CHIEF_COLOR_YELLOW}set but not active${CHIEF_NO_COLOR}: CHIEF_CFG_ALIAS=${CHIEF_CFG_ALIAS} (open a new terminal, or chief.reload)"
+    fi
+  else
+    echo -e "${CHIEF_COLOR_MAGENTA}Alias:${CHIEF_NO_COLOR} off (only chief.*). Turn on with: chief.config set alias <name>"
+  fi
   # Shared repo: which settings/profile layers are in use, plus the user in a team repo.
   if __chief_team_mode; then
     local who="${CHIEF_CFG_USER:-}"
@@ -6662,15 +6709,21 @@ function __chief_user_plugin_inventory() {
   local dir="${1:-}" plugin name file parent state note clash
   local extra xname xfile i n s o w nt f c owner
   local -a rows=()
+  local row
   local names=" "
+  # Start-up builds this once (__chief_load_user_plugins) and the banner reuses it.
+  if [[ -n ${__CHIEF_INVENTORY_CACHE+x} ]] && [[ -z "$dir" || "$dir" == "${__CHIEF_INVENTORY_DIR:-}" ]]; then
+    [[ -n "${__CHIEF_INVENTORY_CACHE}" ]] && printf '%s\n' "${__CHIEF_INVENTORY_CACHE}"
+    return 0
+  fi
   [[ -n "$dir" ]] || dir="$(__chief_user_plugins_dir)"
   if [[ -n "$dir" && -d "$dir" ]]; then
     while IFS= read -r plugin; do
       [[ -n "$plugin" ]] || continue
       file="$plugin"
-      name="$(basename "$file")"
+      name="${file##*/}"
       name="${name%%_*}"
-      parent="$(dirname "$file")"
+      parent="${file%/*}"
       note=""
       clash=""
       if __chief_plugin_disabled user "$name"; then
@@ -6685,14 +6738,15 @@ function __chief_user_plugin_inventory() {
       else
         state="enabled"
       fi
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$file" "$clash")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$file" "$clash"
+      rows+=("$row")
       names+="${name} "
     done < <(__chief_plugin_files "$dir")
     local ent base
     for ent in "$dir"/*; do
       [[ -e "$ent" || -L "$ent" ]] || continue
       [[ -L "$ent" && ! -e "$ent" ]] || continue
-      base="$(basename "$ent")"
+      base="${ent##*/}"
       [[ "$base" == *"*"* ]] && continue
       if [[ "$base" == *"${CHIEF_PLUGIN_SUFFIX}" ]]; then
         name="${base%%_*}"
@@ -6708,7 +6762,8 @@ function __chief_user_plugin_inventory() {
         state="skipped"
         note="link target missing"
       fi
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$ent" "")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$ent" ""
+      rows+=("$row")
       names+="${name} "
     done
   fi
@@ -6717,22 +6772,26 @@ function __chief_user_plugin_inventory() {
     xname="$(__chief_plugin_entry_id "$extra" 2>/dev/null || __chief_plugin_dir_name "$extra")"
     xfile=""
     if [[ -L "$extra" && ! -e "$extra" ]]; then
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "link target missing" "" "")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "link target missing" "" ""
+      rows+=("$row")
       continue
     fi
     if [[ -d "$extra" ]]; then
       if ! xfile="$(__chief_plugin_in_package "$extra")"; then
-        rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "no plugin file" "" "")")
+        printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "no plugin file" "" ""
+        rows+=("$row")
         continue
       fi
     elif [[ -f "$extra" ]]; then
       if ! xname="$(__chief_plugin_file_id "$extra")"; then
-        rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(basename "$extra")" "skipped" "extra" "$extra" "no plugin file" "" "")")
+        printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(basename "$extra")" "skipped" "extra" "$extra" "no plugin file" "" ""
+        rows+=("$row")
         continue
       fi
       xfile="$(__chief_plugin_entry_abs "$extra")"
     else
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "not on this host" "" "")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "not on this host" "" ""
+      rows+=("$row")
       continue
     fi
     if [[ " ${names} " == *" ${xname} "* ]]; then
@@ -6748,7 +6807,7 @@ function __chief_user_plugin_inventory() {
           continue
         fi
         if [[ "$o" == "plugins" ]]; then
-          rows[$i]="$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$n" "$s" "$o" "$w" "$nt" "$f" "$extra")"
+          printf -v "rows[$i]" '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$n" "$s" "$o" "$w" "$nt" "$f" "$extra"
           owner="plugins"
         else
           owner="extra:${w}"
@@ -6758,7 +6817,8 @@ function __chief_user_plugin_inventory() {
       case "$owner" in
         plugins) continue ;;
         extra:*)
-          rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "skipped" "extra" "$(__chief_plugin_entry_abs "$extra")" "same name as ${owner#extra:}" "" "")")
+          printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "skipped" "extra" "$(__chief_plugin_entry_abs "$extra")" "same name as ${owner#extra:}" "" ""
+          rows+=("$row")
           continue
           ;;
       esac
@@ -6774,7 +6834,8 @@ function __chief_user_plugin_inventory() {
       note=""
     fi
     w="$(__chief_plugin_entry_abs "$extra")"
-    rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "$state" "extra" "$w" "$note" "$xfile" "")")
+    printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "$state" "extra" "$w" "$note" "$xfile" ""
+    rows+=("$row")
     names+="${xname} "
   done < <(__chief_plugin_extra_paths)
   if (( ${#rows[@]} > 0 )); then
@@ -6808,6 +6869,12 @@ function __chief_load_user_plugins() {
   if [[ ! -d ${dir} && -z ${CHIEF_CFG_PLUGINS_EXTRA_PATHS:-} ]]; then
     __chief_framework_print "user plugins directory does not exist." "$verbose"
     return 0
+  fi
+  local inventory
+  inventory="$(__chief_user_plugin_inventory "$dir")"
+  if [[ -n ${__CHIEF_STARTUP:-} ]]; then
+    __CHIEF_INVENTORY_CACHE="$inventory"
+    __CHIEF_INVENTORY_DIR="$dir"
   fi
   while IFS=$'\037' read -r name state origin where note file clash; do
     [[ -n "$name" ]] || continue
@@ -6856,7 +6923,7 @@ function __chief_load_user_plugins() {
         echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is in the plugins directory (${file}) and also at ${clash}. The plugins directory wins; not loading both." >&2
       fi
     fi
-  done < <(__chief_user_plugin_inventory "$dir")
+  done <<<"$inventory"
   if (( ${#skip_names[@]} > 0 )); then
     local joined
     joined="$(printf '%s, ' "${skip_names[@]}")"
@@ -8638,9 +8705,13 @@ function __chief_complete_register() {
   # Options are read again after a reload, in case a command changed.
   unset "${!__CHIEF_COMPLETE_OPTS_@}" "${!__CHIEF_COMPLETE_HELPW_@}" 2>/dev/null
   prefix="$(__chief_get_command_prefix)"
+  # Every existing completion in one read, not one "complete -p" per command.
+  local -A others=()
+  while read -r spec; do
+    [[ "$spec" == *" __chief_complete "* ]] || others["${spec##* }"]=1
+  done < <(complete -p 2>/dev/null)
   for f in $(compgen -A function chief.) $([[ "$prefix" != chief. ]] && compgen -A function "$prefix"); do
-    spec="$(complete -p "$f" 2>/dev/null)"
-    [[ -n "$spec" && "$spec" != *" __chief_complete "* ]] && continue
+    [[ -n "${others[$f]:-}" ]] && continue
     complete -o default -F __chief_complete "$f"
   done
   # Plugin commands registered with chief.complete.

@@ -89,7 +89,9 @@ fi
 # Warn (once, before plugins load) if running on Bash < 4, e.g. the macOS system bash.
 __chief_check_bash_version
 
-# Load core libraries (including plugins) for full interactive mode
+# Load core libraries (including plugins) for full interactive mode. __CHIEF_STARTUP: the config
+# and library were just sourced above, and the user-plugin list is built once (until the banner).
+__CHIEF_STARTUP=1
 __chief_load_library
 
 # With a shared repo, CHIEF_CFG_USER is required: warn (interactive shells) if it's missing.
@@ -109,6 +111,7 @@ if __chief_true "${CHIEF_CFG_BANNER}"; then
   unset __chief_starting
   __chief.hints_text --no-tracking
 fi
+unset __CHIEF_STARTUP __CHIEF_INVENTORY_CACHE __CHIEF_INVENTORY_DIR
 
 # SSH keys and both update checks run after the banner, so the spinners read as Chief.
 # Quiet when that checkout is already current.

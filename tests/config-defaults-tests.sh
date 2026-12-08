@@ -450,5 +450,35 @@ pass_fail "chief.complete adds words for a plugin command" "$( [[ "$out" == "[st
 out="$(lib_eval 'chief.complete mytools.vm start; complete -p mytools.vm 2>/dev/null || echo none')"
 pass_fail "chief.complete registers nothing while completion is off" "$( [[ "$out" == none ]]; echo $?)" "$out"
 
+# Start-up speed: the plugin-list helpers run in Bash (no tr/xargs), with the same results.
+out="$(lib_eval '__chief_plugin_in_list Vault "aws, openshift,VAULT" && echo in1
+__chief_plugin_in_list git "$(printf "ssh\ngit")" && echo in2
+__chief_plugin_in_list ss "ssh ssl" || echo out1
+__chief_plugin_in_list "" "a b" || echo out2
+echo "[$(__chief_plugin_normalize_disabled_list "  bb   workmac,,cg ")]"
+echo "[$(__chief_format_plugin_list "|a|b c|")]"')"
+pass_fail "plugin lists: case-insensitive, comma/space/newline separated, normalized and formatted" \
+    "$( [[ "$out" == *in1*in2*out1*out2*"[bb workmac cg]"*"[a, b, c]"* ]]; echo $?)" "$out"
+out="$(lib_eval 'cd "$CHIEF_PATH"; echo "[$(__chief_this_file chief.sh)] [$(__chief_this_file "$CHIEF_PATH/libs/../chief.sh")] [$(__chief_this_file /etc/hosts)]"')"
+pass_fail "__chief_this_file gives the absolute path for relative, .. and absolute paths" \
+    "$( [[ "$out" == "[$PROJECT_ROOT/chief.sh] [$PROJECT_ROOT/chief.sh] [/etc/hosts]" ]]; echo $?)" "$out"
+
+# The alias (CHIEF_CFG_ALIAS) set in the shared settings: every chief.* command gets the alias
+# form, the library's own commands included, and chief.status says whether it's on.
+mkdir -p "$DUPDIR/aliasrepo"
+alias_load() { # <alias line for the shared settings> <code> -> output of a full chief.sh load
+    printf '%s\n' "$1" > "$DUPDIR/aliasrepo/.chief_shared-config.sh"
+    printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_CHECK_UPDATES=false\n' "$DUPDIR/aliasrepo" > "$DUPDIR/alias.sh"
+    NO_COLOR=1 HOME="$DUPDIR" CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/alias.sh" "$BASH" --norc --noprofile -c '
+        source "$CHIEF_PATH/chief.sh" >/dev/null 2>&1; eval "$1"' _ "$2" </dev/null 2>&1
+}
+out="$(alias_load 'CHIEF_CFG_ALIAS=cf' 'n=0; for f in $(compgen -A function chief.); do declare -F "cf.${f#chief.}" >/dev/null || { echo "missing cf.${f#chief.}"; n=1; }; done; declare -F cf.help cf.config >/dev/null && echo lib-ok; alias cf.ver >/dev/null 2>&1 && echo alias-ok; echo "n=$n"')"
+pass_fail "alias in the shared settings: every chief.* function and alias has a cf.* form" \
+    "$( [[ "$out" == *lib-ok*alias-ok*"n=0"* ]]; echo $?)" "$out"
+out="$(alias_load 'CHIEF_CFG_ALIAS=cf' 'chief.status')"
+pass_fail "chief.status reports the alias as on" "$( [[ "$out" == *"Alias: on: cf.* = chief.*"* ]]; echo $?)" "$out"
+out="$(alias_load '#CHIEF_CFG_ALIAS=' 'chief.status; declare -F cf.help || echo no-cf')"
+pass_fail "chief.status reports the alias as off, and no cf.* commands exist" \
+    "$( [[ "$out" == *"Alias: off"* && "$out" == *no-cf* ]]; echo $?)" "$out"
 echo "Passed: $PASS  Failed: $FAIL"
 [[ $FAIL -eq 0 ]]
