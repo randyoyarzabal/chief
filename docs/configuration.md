@@ -129,7 +129,7 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGINS_CHECK_UPDATES` | Check the remote plugins repo on startup and ask before updating. A current clone stays quiet. |
 | `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
 | `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws openshift vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
-| `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `bc,lab` or `bc lab`). Empty = all user plugins enabled. |
+| `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `mytools,team` or `mytools team`). Empty = all user plugins enabled. |
 | `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `ddc`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
 
 ### Enabling and disabling plugins
@@ -145,12 +145,12 @@ chief.plugin enable core.ssl      # Re-enable core plugin "ssl"
 chief.plugin status               # Show which plugins are enabled/disabled
 ```
 
-**In configuration:** set `CHIEF_CFG_PLUGINS_DISABLED_CORE` and/or `CHIEF_CFG_PLUGINS_DISABLED_USER` in your config file. Both accept comma- or space-separated names. Core plugin names are the built-in ones (e.g. `aws`, `git`, `ssl`); user plugin names are the prefixes of your `*_chief-plugin.sh` files (e.g. `bc`, `lab`).
+**In configuration:** set `CHIEF_CFG_PLUGINS_DISABLED_CORE` and/or `CHIEF_CFG_PLUGINS_DISABLED_USER` in your config file. Both accept comma- or space-separated names. Core plugin names are the built-in ones (e.g. `aws`, `git`, `ssl`); user plugin names are the prefixes of your `*_chief-plugin.sh` files (e.g. `mytools`, `team`).
 
 ```bash
 # In chief.config or via chief.config set:
 CHIEF_CFG_PLUGINS_DISABLED_CORE="aws,ssl"    # Skip core aws and ssl
-CHIEF_CFG_PLUGINS_DISABLED_USER="lab"       # Skip user plugin "lab"
+CHIEF_CFG_PLUGINS_DISABLED_USER="team"      # Skip user plugin "team"
 ```
 
 ### Core plugins that are off by default
@@ -361,7 +361,7 @@ For detailed secrets and vault setup, see: [Secrets and Vault Configuration](con
 chief.plugin update           # Get latest team plugins
 chief.secrets load          # Load secrets when needed
 chief.plugin mytools           # Edit/create plugins
-chief.whereis my_function      # Find any function instantly
+chief.whereis chief.git_commit # Find any function instantly
 ```
 
 ---
@@ -543,8 +543,8 @@ Chief is designed with teams in mind. Share your bash functions, aliases, and to
 `chief.plugin link <dir-or-file>` loads a plugin that is not in the plugins checkout. Pass a package folder that holds `<name>_chief-plugin.sh`, or a bare `<name>_chief-plugin.sh` file. Chief records that path in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` on this host and reloads. `chief.plugin unlink <name>` removes that entry and leaves the files where they are. `chief.plugin delete` refuses a linked plugin and points at `unlink`. `chief.plugin status` shows `plugins dir` or the extra path for each user plugin.
 
 ```bash
-chief.plugin link ~/code/chief-bb
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/mytools
+chief.plugin link ~/code/team_chief-plugin.sh
 chief.plugin unlink chiefbb
 ```
 

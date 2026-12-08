@@ -231,8 +231,8 @@ chief.help
 # See available user and core plugin tools
 chief.help plugins
 
-# Find any function, alias or environment variable
-chief.whereis git_status
+# Find any function, alias or variable
+chief.whereis chief.git_commit
 
 # Create a custom function
 chief.plugin mytools</code></pre>

@@ -98,11 +98,11 @@ chief.plugin -?
 # Enable or disable plugins (core = built-in, user = your plugins)
 chief.plugin disable core.ssl     # Disable core SSL plugin
 chief.plugin enable core.ssl      # Re-enable it
-chief.plugin disable bc          # Disable user plugin "bc"
+chief.plugin disable team        # Disable user plugin "team"
 chief.plugin status              # Show enabled/disabled state
 
 # Find where a function is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 
 # Reload all plugins after changes
 chief.reload
@@ -136,7 +136,7 @@ chief.config update
 
 ```bash
 # Find any function, alias, or variable
-chief.whereis git_status
+chief.whereis chief.git_commit
 
 # Edit your bash profile with auto-reload
 chief.bash_profile
@@ -210,7 +210,7 @@ chief.plugin mytools
 chief.plugin -?
 
 # Find where a function is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 ```
 
 ### Configuration Editor
@@ -493,7 +493,7 @@ chief.[tab][tab]
 chief.update -?
 
 # Find where any function/alias is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 
 # Edit and auto-reload your bashrc
 chief.bashrc
@@ -540,11 +540,11 @@ chief.plugin list             # List all available plugins
 # Enable/disable plugins (config is updated; use chief.reload to apply)
 chief.plugin disable core.ssl # Disable built-in SSL plugin
 chief.plugin enable core.ssl  # Re-enable built-in SSL plugin
-chief.plugin disable bc       # Disable user plugin "bc"
+chief.plugin disable team     # Disable user plugin "team"
 chief.plugin status           # Show which plugins are enabled vs disabled
 
 # Plugin discovery
-chief.whereis function_name   # Find where function is defined
+chief.whereis chief.git_commit # Find where a function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management
@@ -558,7 +558,7 @@ chief.plugin root             # Navigate to plugins directory
 
 ```bash
 chief.plugin link ~/code/weather
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/team_chief-plugin.sh
 ```
 
 A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error. `chief.plugin <name> <path-to-script>` no longer creates a symlink.

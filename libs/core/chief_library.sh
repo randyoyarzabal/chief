@@ -1970,7 +1970,7 @@ You can run 'chief.plugin update' anytime."; then
 # Returns 0 if the given plugin is disabled (should not load), 1 if enabled.
 # Usage: __chief_plugin_disabled <module> <plugin_name>
 #   module: 'core' or 'user'
-#   plugin_name: e.g. 'git', 'bc'
+#   plugin_name: e.g. 'git', 'mytools'
 # Normalize disabled list: accept comma- or space-separated; output space-separated.
 function __chief_plugin_normalize_disabled_list() {
   echo "$1" | tr ',' ' ' | xargs
@@ -5114,7 +5114,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   PLUGINS_GIT_PATH          [Remote only] Relative path within repo (empty = repo root)
   PLUGINS_CHECK_UPDATES    Check remote plugins at start-up and ask before updating (true/false)
   PLUGINS_DISABLED_CORE     Space-separated list of core plugins to skip (e.g. \"ssl secrets vault\");
-  PLUGINS_DISABLED_USER     Space-separated list of user plugins to skip (e.g. \"lab workmac\");
+  PLUGINS_DISABLED_USER     Space-separated list of user plugins to skip (e.g. \"mytools team\");
   PLUGINS_ENABLED_CONTRIB   Space-separated list of contrib plugins to load (e.g. \"ddc\"); use chief.plugin enable contrib.<name>
   PROMPT                    Enable/disable Chief prompt (true/false)
   COLORED_PROMPT            Enable colored prompts (true/false)
@@ -7676,9 +7676,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.plugin link ~/code/chief-bb
-  chief.plugin link ~/code/lab/lab_chief-plugin.sh
-  chief.plugin link ~/code/chief-bb --yes"
+  chief.plugin link ~/code/mytools
+  chief.plugin link ~/code/team_chief-plugin.sh
+  chief.plugin link ~/code/mytools --yes"
   local dir="" yes=false phys name root root_phys entry current="" seen=false
   while [[ $# -gt 0 ]]; do
     case $1 in
@@ -7774,7 +7774,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.plugin unlink chiefbb
-  chief.plugin unlink ~/code/lab/lab_chief-plugin.sh --yes"
+  chief.plugin unlink ~/code/team_chief-plugin.sh --yes"
   local arg="" yes=false entry match="" current="" removed=false
   while [[ $# -gt 0 ]]; do
     case $1 in
@@ -7831,9 +7831,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
 function chief.plugin() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [OPTIONS] [plugin_name] [existing_file_path]
-       $FUNCNAME enable <name>         Enable a user plugin (e.g. bc, lab)
+       $FUNCNAME enable <name>         Enable a user plugin (e.g. mytools, team)
        $FUNCNAME enable core.<name>    Enable a core plugin (e.g. core.ssl)
-       $FUNCNAME disable <name>        Disable a user plugin (e.g. bc, lab)
+       $FUNCNAME disable <name>        Disable a user plugin (e.g. mytools, team)
        $FUNCNAME disable core.<name>   Disable a core plugin (e.g. core.ssl)
        $FUNCNAME enable contrib.<name> Enable a contrib plugin (off by default; e.g. contrib.ddc)
        $FUNCNAME disable contrib.<name> Disable a contrib plugin
@@ -7879,15 +7879,15 @@ ${CHIEF_COLOR_MAGENTA}Plugin Naming Convention:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME                    # Edit the df plugin
-  $FUNCNAME enable bc          # Enable user plugin bc
+  $FUNCNAME enable team        # Enable user plugin team
   $FUNCNAME disable core.ssl   # Disable core plugin ssl
   $FUNCNAME status             # List enabled/disabled plugins
   $FUNCNAME mytools            # Edit mytools_chief-plugin.sh
   $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
   $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
   $FUNCNAME delete weather     # Ask, then delete the weather package or flat file
-  $FUNCNAME link ~/code/chief-bb              # Load that package without copying it
-  $FUNCNAME link ~/code/lab/lab_chief-plugin.sh   # Load a bare plugin file the same way
+  $FUNCNAME link ~/code/mytools              # Load that package without copying it
+  $FUNCNAME link ~/code/team_chief-plugin.sh  # Load a bare plugin file the same way
   $FUNCNAME unlink chiefbb                    # Stop loading the linked plugin
   $FUNCNAME pack weather       # Pack the weather package
   $FUNCNAME install ./weather-chief-plugin.tgz
@@ -7914,7 +7914,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
       enable)
         shift
         if [[ -z "$1" ]]; then
-          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin enable requires a plugin name (e.g. bc or core.ssl)"
+          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin enable requires a plugin name (e.g. team or core.ssl)"
           return 1
         fi
         local name="$1"
@@ -7932,7 +7932,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
       disable)
         shift
         if [[ -z "$1" ]]; then
-          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin disable requires a plugin name (e.g. bc or core.ssl)"
+          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin disable requires a plugin name (e.g. team or core.ssl)"
           return 1
         fi
         local name="$1"
@@ -8526,7 +8526,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help    Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.complete lab.vm start stop status
+  chief.complete mytools.vm start stop status
   chief.complete chief.mytool list show --verbose
 "
   if [[ $# -lt 2 || "$1" == "-?" || "$1" == "--help" ]]; then
@@ -9136,7 +9136,7 @@ function chief.whereis() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name or part of one>
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Find where environment variables, functions, and aliases are defined across your system and Chief configuration.
+Find where variables, functions, and aliases are defined across your system and Chief configuration.
 An exact name is case-sensitive, as in Bash. Know only part of a name? When nothing by that exact
 name is loaded, it lists the loaded functions, aliases and variables whose names contain it, in any
 case, and where each one is defined.

@@ -258,7 +258,7 @@ grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 chief.help search
 
 # Find where functions are defined
-chief.whereis git_status
+chief.whereis chief.git_commit
 
 # List all available plugins
 chief.plugin -?

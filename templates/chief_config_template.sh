@@ -79,7 +79,7 @@ CHIEF_CFG_PLUGINS_PATH="${HOME}/chief_plugins"
 # no extra plugins. This host only: a shared config cannot set it.
 # chief.plugin link adds a folder or a file; chief.plugin unlink removes one.
 # Example:
-#   CHIEF_CFG_PLUGINS_EXTRA_PATHS="${HOME}/code/chief-bb ${HOME}/code/lab/lab_chief-plugin.sh"
+#   CHIEF_CFG_PLUGINS_EXTRA_PATHS="${HOME}/code/mytools ${HOME}/code/team_chief-plugin.sh"
 CHIEF_CFG_PLUGINS_EXTRA_PATHS=""
 
 # GIT REPOSITORY CONFIGURATION if CHIEF_CFG_PLUGINS_TYPE="remote"
@@ -139,7 +139,7 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 # A package at ~/code/weather (weather/weather_chief-plugin.sh):
 # $> chief.plugin link ~/code/weather
 # A bare file, the same flat file this directory still loads:
-# $> chief.plugin link ~/code/lab/lab_chief-plugin.sh
+# $> chief.plugin link ~/code/team_chief-plugin.sh
 #
 # Command: chief.plugin <plugin name> <path-to-existing-script>
 # still creates a symlink. Prefer chief.plugin link for a plugin outside this directory.
@@ -151,7 +151,7 @@ CHIEF_CFG_PLUGIN_TEMPLATE="${CHIEF_PATH}/templates/chief_plugin_template.sh"
 # Comma- or space-separated list of plugins to skip loading. Managed via: chief.plugin enable|disable [core.]<name>
 # Core: built-in plugin names. aws, openshift and vault are off by default because they need
 # tools or accounts most users don't have; turn one on with: chief.plugin enable core.aws
-# User: your own plugin names (e.g. bc,lab or bc lab).
+# User: your own plugin names (e.g. mytools,team or mytools team).
 CHIEF_CFG_PLUGINS_DISABLED_CORE="aws openshift vault"
 CHIEF_CFG_PLUGINS_DISABLED_USER=""
 

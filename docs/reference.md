@@ -43,7 +43,7 @@ chief.[tab][tab]
 chief.update -?
 
 # Find where any function/alias is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 
 # Edit and auto-reload your bashrc
 chief.bashrc
@@ -73,7 +73,7 @@ chief.config set --personal banner_style compact  # in your settings in the shar
 
 # Tab completion for chief.* commands (Bash 4+); plugins add words with chief.complete
 chief.config set completion true
-chief.complete lab.vm start stop status
+chief.complete mytools.vm start stop status
 
 # This host's config. Shared settings: chief.config shared
 chief.config [--code]
@@ -101,11 +101,11 @@ chief.plugin list             # List all available plugins
 # Enable/disable plugins (updates config; chief.reload to apply)
 chief.plugin disable core.ssl # Disable core (built-in) plugin
 chief.plugin enable core.ssl  # Re-enable core plugin
-chief.plugin disable bc      # Disable user plugin "bc"
+chief.plugin disable team    # Disable user plugin "team"
 chief.plugin status          # Show enabled/disabled state
 
 # Plugin discovery
-chief.whereis function_name   # Find where function is defined
+chief.whereis chief.git_commit # Find where a function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management

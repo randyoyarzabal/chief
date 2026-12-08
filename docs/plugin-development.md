@@ -191,7 +191,7 @@ chief.plugin init weather
 
 ```bash
 chief.plugin link ~/code/weather
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/team_chief-plugin.sh
 ```
 
 A path that is missing, or that is not a package and not a `<name>_chief-plugin.sh` file, is skipped with one warning per shell. Chief still loads.
@@ -344,8 +344,8 @@ function myproject.setup() {
 `chief.complete <command> <word>...` makes Tab offer those words after your command. Call it in the plugin file, after the function:
 
 ```bash
-function lab.vm() { ... }
-chief.complete lab.vm start stop status
+function mytools.vm() { ... }
+chief.complete mytools.vm start stop status
 ```
 
 For a `chief.*` command, the `--options` in its help text (or in its `case` patterns) complete too. It only takes effect when the user has turned completion on (`CHIEF_CFG_COMPLETION=true`, Bash 4+), and it still applies after `chief.reload`.
