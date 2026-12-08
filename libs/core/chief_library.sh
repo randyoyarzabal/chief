@@ -8378,6 +8378,21 @@ function __chief_complete_options() {
   echo "${!key}"
 }
 
+# The words a command's help lists under Categories:, Commands: or Subcommands: (the first
+# word of each indented line), read once per session. For the command's first argument.
+function __chief_complete_help_words() {
+  local cmd="$1" key
+  key="__CHIEF_COMPLETE_HELPW_${cmd//[^a-zA-Z0-9_]/_}"
+  if [[ -z "${!key+x}" ]]; then
+    printf -v "$key" '%s' "$("$cmd" -? 2>/dev/null </dev/null | awk '
+      { gsub(/\033\[[0-9;]*m/, "") }
+      /^(Categories|Commands|Subcommands):/ { inl = 1; next }
+      inl && /^  [a-z][a-z0-9_-]*( |$)/ { printf "%s ", $1; next }
+      inl && !/^  / { inl = 0 }')"
+  fi
+  echo "${!key}"
+}
+
 function __chief_complete() {
   local cmd="${COMP_WORDS[0]}" cur="${COMP_WORDS[COMP_CWORD]}" base key words="" pre="" i w
   local -a args=()
@@ -8453,7 +8468,9 @@ function __chief_complete() {
       *)
         key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
         [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
-        words="${!key:-}" ;;
+        words="${!key:-}"
+        # The first word: the list the command's own help names (Categories:, Commands:), e.g. chief.help.
+        [[ -z "$words" && ${#args[@]} -eq 0 && "$base" == chief.* ]] && words="$(__chief_complete_help_words "$base")" ;;
     esac
   fi
   [[ -z "$words" ]] && return 0
@@ -8477,7 +8494,7 @@ function __chief_complete_register() {
     return 0
   fi
   # Options are read again after a reload, in case a command changed.
-  unset "${!__CHIEF_COMPLETE_OPTS_@}" 2>/dev/null
+  unset "${!__CHIEF_COMPLETE_OPTS_@}" "${!__CHIEF_COMPLETE_HELPW_@}" 2>/dev/null
   prefix="$(__chief_get_command_prefix)"
   for f in $(compgen -A function chief.) $([[ "$prefix" != chief. ]] && compgen -A function "$prefix"); do
     spec="$(complete -p "$f" 2>/dev/null)"
