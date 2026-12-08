@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://img.shields.io/badge/Download-Release%20v3.3.0-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
+[![GitHub release](https://img.shields.io/badge/Download-Release%20v3.3.1-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
