@@ -4,7 +4,7 @@
 # Chief Test Suite - Config defaults and upgrade behavior
 #
 #   - Core plugins: one rule ("loaded unless in CHIEF_CFG_PLUGINS_DISABLED_CORE");
-#     the template ships aws/openshift/vault disabled, older configs keep them on.
+#     the template ships aws/k8s/vault disabled, older configs keep them on.
 #   - SSH keys: CHIEF_CFG_SSH_LOAD_KEYS switches auto-load; the keys path defaults to ~/.ssh;
 #     older configs that only set CHIEF_CFG_SSH_KEYS_PATH keep auto-loading.
 #   - Update branch: "auto" (default) follows the checkout's branch; a name pins it.

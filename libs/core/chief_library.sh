@@ -39,9 +39,10 @@
 source "${CHIEF_PATH}/VERSION"
 CHIEF_PLUGINS_CORE="${CHIEF_PATH}/libs/core/plugins"
 CHIEF_PLUGIN_SUFFIX="_chief-plugin.sh"
-# Core plugins that need tools or accounts most users don't have (aws, openshift, vault) are
+# Core plugins that need tools or accounts most users don't have (aws, k8s, vault) are
 # simply listed in the template's CHIEF_CFG_PLUGINS_DISABLED_CORE, so new installs start with
 # them off. One rule for every core plugin: loaded unless it's in the disabled list.
+# (k8s was openshift before v3.3.2; chief.config migrate rewrites the old name in disabled lists.)
 # Contrib plugins: optional plugins shipped with Chief for specific teams or workflows.
 # Chief scans this directory on every load, but every contrib plugin is OFF until
 # `chief.plugin enable contrib.<name>` (persisted in CHIEF_CFG_PLUGINS_ENABLED_CONTRIB).
@@ -815,6 +816,13 @@ function __chief_apply_config_renames() {
     [[ -n "${!old+x}" ]] || continue
     printf -v "$new" '%s' "${!old}"
   done < <(__chief_get_config_renames)
+  # Plugin id rename (openshift → k8s): until chief.config migrate rewrites the file, treat the
+  # old name in disabled/enabled lists as the new one so the plugin stays off (or on) as before.
+  local _v
+  for _v in CHIEF_CFG_PLUGINS_DISABLED_CORE CHIEF_CFG_PLUGINS_DISABLED_USER CHIEF_CFG_PLUGINS_ENABLED_CONTRIB; do
+    [[ -n "${!_v+x}" && "${!_v}" == *openshift* ]] || continue
+    printf -v "$_v" '%s' "${!_v//openshift/k8s}"
+  done
 }
 
 # Settings no layer set (not this host's config, the shared settings or yours) get the template's
@@ -3099,7 +3107,11 @@ function __chief_load_ssh_keys() {
   (( failed > 0 )) && parts+=("${failed} failed")
   (( ${#parts[@]} == 0 )) && parts+=("no keys in ${show}")
   parts+=("${agent_n} in the agent")
-  __CHIEF_SSH_LOAD_SUMMARY="$(IFS=' · '; echo "${parts[*]}")"
+  __CHIEF_SSH_LOAD_SUMMARY=""
+  local p
+  for p in "${parts[@]}"; do
+    __CHIEF_SSH_LOAD_SUMMARY+="${__CHIEF_SSH_LOAD_SUMMARY:+ · }${p}"
+  done
 
   if $verbose_mode && ! $summary_mode; then
     ((${#added_names[@]})) && __chief_print "Added: ${added_names[*]}" --verbose
@@ -5806,7 +5818,7 @@ function __chief_get_config_renames() {
 # finishes, so a migration added later runs once on every host. Each id has
 # __chief_migrate_<id>_check (prints one line per change, returns 0 when there is something to
 # do) and __chief_migrate_<id>_apply.
-CHIEF_MIGRATIONS=(settings banner secrets tmpbak commands symlinks)
+CHIEF_MIGRATIONS=(settings banner secrets tmpbak commands symlinks k8s)
 CHIEF_MIGRATIONS_STATE="${HOME}/.config/chief/migrations"
 CHIEF_MIGRATIONS_BACKUPS="${HOME}/.config/chief/backups"
 
@@ -6080,6 +6092,39 @@ function __chief_migrate_commands_apply() { __chief_migrate_files_apply __chief_
 # Symlinked plugins in the plugins directory (not loaded since v3.3.1) whose target is on this
 # host: the target goes on CHIEF_CFG_PLUGINS_EXTRA_PATHS and the symlink is removed. A symlink
 # whose target is missing is left alone. Prints link|target per line.
+# openshift → k8s in CHIEF_CFG_PLUGINS_DISABLED_CORE / ENABLED lists, and chief.oc_* → chief.k8s_*
+# in start-up files. The k8s plugin still defines chief.oc_* wrappers that warn once.
+function __chief_migrate_k8s_plan() {
+  local file="$1" line out="" n=0 nl=$'\n' new_line
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    (( n++ ))
+    new_line="$line"
+    if [[ "$new_line" =~ ^(.*CHIEF_CFG_PLUGINS_(DISABLED_CORE|ENABLED_CONTRIB|DISABLED_USER)=)(.*) ]]; then
+      local pre="${BASH_REMATCH[1]}" rest="${BASH_REMATCH[3]}"
+      if [[ "$rest" == *openshift* ]]; then
+        rest="${rest//openshift/k8s}"
+        new_line="${pre}${rest}"
+        __CHIEF_MIG_NOTES+=("line ${n}: openshift → k8s in the plugins list")
+      fi
+    fi
+    if [[ "$new_line" == *chief.oc_* ]]; then
+      new_line="${new_line//chief.oc_/chief.k8s_}"
+      __CHIEF_MIG_NOTES+=("line ${n}: chief.oc_* → chief.k8s_*")
+    fi
+    out+="${new_line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_k8s_files() {
+  __chief_migrate_settings_files
+  __chief_migrate_startup_files
+}
+function __chief_migrate_k8s_check() { __chief_migrate_files_check __chief_migrate_k8s_plan __chief_migrate_k8s_files; }
+function __chief_migrate_k8s_apply() { __chief_migrate_files_apply __chief_migrate_k8s_plan __chief_migrate_k8s_files; }
+
 function __chief_migrate_symlinks_pairs() {
   local row name state origin where note file clash link
   while IFS=$'\037' read -r name state origin where note file clash; do
@@ -6247,6 +6292,7 @@ ${CHIEF_COLOR_GREEN}Migrations:${CHIEF_NO_COLOR}
   tmpbak      Leftover copies of Chief files in /tmp (._*.bak) from before v3.3.1
   commands    Renamed commands in start-up files, for example chief.secrets_file-load → chief.secrets load
   symlinks    Symlinked plugins in the plugins directory → CHIEF_CFG_PLUGINS_EXTRA_PATHS
+  k8s         openshift → k8s in plugin lists; chief.oc_* → chief.k8s_* in start-up files
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config migrate --dry-run

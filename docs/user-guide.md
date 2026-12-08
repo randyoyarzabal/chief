@@ -302,7 +302,7 @@ chief.etc_shared-term-connect # Join a shared tmux session
 chief.etc_spinner             # Progress spinner for long operations
 chief.etc_ask-yes-or-no       # Interactive yes/no prompts
 
-# OpenShift utilities (openshift_chief-plugin.sh; off by default)
+# Kubernetes / OpenShift utilities (k8s_chief-plugin.sh; off by default; was openshift)
 chief.oc_login                # Login to OpenShift with Vault integration
 chief.oc_status               # Status report across clusters found in Vault
 chief.oc_approve-csrs         # Approve Certificate Signing Requests

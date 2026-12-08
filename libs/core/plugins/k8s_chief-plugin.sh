@@ -15,9 +15,10 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 ########################################################################
 
-# Chief Plugin File: openshift_chief-plugin.sh
+# Chief Plugin File: k8s_chief-plugin.sh
 # Author: Randy E. Oyarzabal
-# Functions and aliases that are Openshift related.
+# Kubernetes and OpenShift helpers (chief.k8s_*). Formerly the openshift plugin (chief.k8s_*).
+# OpenShift-only flows still call oc when needed; portable ones prefer kubectl when present.
 
 # Block interactive execution
 if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
@@ -28,10 +29,10 @@ fi
 # Note: Uses __chief_print_* functions from Chief core library for consistent messaging
 
 # Helper function to check OpenShift login status and display cluster info
-__chief_oc_check_login() {
+__chief_k8s_check_login() {
   if ! oc whoami &>/dev/null; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not logged into OpenShift cluster"
-    echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} Run 'oc login' or 'chief.oc_login' to authenticate"
+    echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} Run 'oc login' or 'chief.k8s_login' to authenticate"
     return 1
   fi
 
@@ -49,7 +50,7 @@ __chief_oc_check_login() {
   return 0
 }
 
-function chief.oc_whoami() {
+function chief.k8s_whoami() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -141,7 +142,7 @@ ${CHIEF_COLOR_BLUE}JSON Format:${CHIEF_NO_COLOR}
       echo '{"error": "Not logged into OpenShift cluster", "logged_in": false}'
     else
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not logged into OpenShift cluster"
-      echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} Run 'oc login' or 'chief.oc_login' to authenticate"
+      echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} Run 'oc login' or 'chief.k8s_login' to authenticate"
     fi
     return 1
   fi
@@ -189,7 +190,7 @@ EOF
   return 0
 }
 
-function chief.oc_get-all-objects() {
+function chief.k8s_get-all-objects() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <namespace> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -308,7 +309,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
   fi
 
   # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -370,7 +371,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
   fi
 }
 
-function chief.oc_clean-olm() {
+function chief.k8s_clean-olm() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -481,7 +482,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
   done
 
   # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -619,7 +620,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
   fi
 }
 
-function chief.oc_clean-replicasets() {
+function chief.k8s_clean-replicasets() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options] [namespace]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -752,7 +753,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
   done
 
   # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -915,7 +916,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
 }
 
 
-function chief.oc_approve-csrs() {
+function chief.k8s_approve-csrs() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -945,12 +946,12 @@ Approving CSRs grants certificates that provide cluster access. Only approve
 CSRs from trusted sources. Review CSR details before approval in production.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_approve-csrs                          # Interactive approval of pending CSRs
-  chief.oc_approve-csrs -l                       # List pending CSRs only
-  chief.oc_approve-csrs -a                       # Approve all pending CSRs
-  chief.oc_approve-csrs -n                       # Dry-run: show what would be approved
-  chief.oc_approve-csrs -f \"node-\"               # Approve only node-related CSRs
-  chief.oc_approve-csrs -f \"system:node\"         # Approve system node CSRs only
+  chief.k8s_approve-csrs                          # Interactive approval of pending CSRs
+  chief.k8s_approve-csrs -l                       # List pending CSRs only
+  chief.k8s_approve-csrs -a                       # Approve all pending CSRs
+  chief.k8s_approve-csrs -n                       # Dry-run: show what would be approved
+  chief.k8s_approve-csrs -f \"node-\"               # Approve only node-related CSRs
+  chief.k8s_approve-csrs -f \"system:node\"         # Approve system node CSRs only
 "
 
   # Check if OpenShift CLI is available
@@ -1010,7 +1011,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -1169,7 +1170,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 }
 
 # Helper function to force finalize a resource using proxy + direct API method
-__chief_oc_force_finalize_resource() {
+__chief_k8s_force_finalize_resource() {
   local resource_type="$1"
   local resource_name="$2"  
   local namespace="$3"
@@ -1181,7 +1182,7 @@ __chief_oc_force_finalize_resource() {
   temp_file="$temp_dir/resource.json"
 
   # Cleanup function for this helper
-  __chief_oc_force_cleanup() {
+  __chief_k8s_force_cleanup() {
     local proxy_pid="$1"
     if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
       kill "$proxy_pid" 2>/dev/null
@@ -1233,7 +1234,7 @@ __chief_oc_force_finalize_resource() {
   done
 
   if [[ $retries -eq 0 ]]; then
-    __chief_oc_force_cleanup "$proxy_pid"
+    __chief_k8s_force_cleanup "$proxy_pid"
     return 1
   fi
 
@@ -1260,7 +1261,7 @@ __chief_oc_force_finalize_resource() {
   local curl_exit_code=$?
   
   # Cleanup
-  __chief_oc_force_cleanup "$proxy_pid"
+  __chief_k8s_force_cleanup "$proxy_pid"
   
   # Check if successful - verify both API response AND actual resource deletion
   if [[ $curl_exit_code -eq 0 ]] && echo "$api_response" | jq -e '.kind' >/dev/null 2>&1; then
@@ -1277,7 +1278,7 @@ __chief_oc_force_finalize_resource() {
 }
 
 # Helper function for general stubborn resource cleanup (simplified)
-__chief_oc_extreme_delete_resource() {
+__chief_k8s_extreme_delete_resource() {
   local resource_type="$1"
   local resource_name="$2"  
   local namespace="$3"
@@ -1305,7 +1306,7 @@ __chief_oc_extreme_delete_resource() {
   return 1
 }
 
-function chief.oc_show-stuck-resources() {
+function chief.k8s_show-stuck-resources() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <namespace> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -1346,11 +1347,11 @@ ${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
 - User must have permissions to list and patch resources in the target namespace
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_show-stuck-resources my-namespace              # Show all resources in my-namespace
-  chief.oc_show-stuck-resources test-ns --dry-run         # Preview what would be deleted/fixed
-  chief.oc_show-stuck-resources old-project --fix         # Complete cleanup with 3-level approach
-  chief.oc_show-stuck-resources cleanup-ns --fix -y       # Non-interactive cleanup
-  chief.oc_show-stuck-resources stuck-ns --fix -t 1       # Fast cleanup (1 second timeout)
+  chief.k8s_show-stuck-resources my-namespace              # Show all resources in my-namespace
+  chief.k8s_show-stuck-resources test-ns --dry-run         # Preview what would be deleted/fixed
+  chief.k8s_show-stuck-resources old-project --fix         # Complete cleanup with 3-level approach
+  chief.k8s_show-stuck-resources cleanup-ns --fix -y       # Non-interactive cleanup
+  chief.k8s_show-stuck-resources stuck-ns --fix -t 1       # Fast cleanup (1 second timeout)
 
 ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
   1. Level 1: Attempt normal deletion for each resource
@@ -1406,7 +1407,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
   fi
 
   # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -1548,16 +1549,16 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
                       else
                         echo -e "    ${CHIEF_COLOR_YELLOW}✗ Level 2 failed - resource still exists after finalizer removal${CHIEF_NO_COLOR}"
                         
-                        # Third fallback: Use proxy + direct API (like chief.oc_delete-stuck-ns)
+                        # Third fallback: Use proxy + direct API (like chief.k8s_delete-stuck-ns)
                         echo -e "    ${CHIEF_COLOR_BLUE}🔄 Level 3: Trying proxy + direct API method...${CHIEF_NO_COLOR}"
-                        if __chief_oc_force_finalize_resource "$resource_type" "$resource_name" "$namespace"; then
+                        if __chief_k8s_force_finalize_resource "$resource_type" "$resource_name" "$namespace"; then
                           echo -e "    ${CHIEF_COLOR_GREEN}✓ Level 3 succeeded - resource is gone${CHIEF_NO_COLOR}"
                         else
                           echo -e "    ${CHIEF_COLOR_YELLOW}✗ Level 3 failed - trying extreme measures...${CHIEF_NO_COLOR}"
                           
                           # Fourth fallback: Extreme measures for stubborn resources
                           echo -e "    ${CHIEF_COLOR_MAGENTA}Level 3 extreme: Deploying force delete + JSON patch...${CHIEF_NO_COLOR}"
-                          if __chief_oc_extreme_delete_resource "$resource_type" "$resource_name" "$namespace"; then
+                          if __chief_k8s_extreme_delete_resource "$resource_type" "$resource_name" "$namespace"; then
                             echo -e "    ${CHIEF_COLOR_GREEN}✓ Level 3 extreme succeeded - resource destroyed${CHIEF_NO_COLOR}"
                           else
                             echo -e "    ${CHIEF_COLOR_RED}✗ All methods failed - resource needs manual intervention${CHIEF_NO_COLOR}"
@@ -1709,8 +1710,8 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
 }
 
 # Helper function to list available clusters from Vault (non-interactive)
-function __chief_oc_list_vault_clusters_only() {
-  # Usage: __chief_oc_list_vault_clusters_only [filter_pattern]
+function __chief_k8s_list_vault_clusters_only() {
+  # Usage: __chief_k8s_list_vault_clusters_only [filter_pattern]
   # 
   # Lists available OpenShift clusters from Vault without any prompting.
   # Useful for scripting or quick reference.
@@ -1790,27 +1791,27 @@ function __chief_oc_list_vault_clusters_only() {
   fi
   echo
   __chief_print_info "To connect to a cluster, use:"
-  echo "  chief.oc_login <cluster_name>     # User authentication"
-  echo "  chief.oc_login <cluster_name> -kc # Kubeconfig authentication"
-  echo "  chief.oc_login <cluster_name> -ka # Kubeadmin authentication"
+  echo "  chief.k8s_login <cluster_name>     # User authentication"
+  echo "  chief.k8s_login <cluster_name> -kc # Kubeconfig authentication"
+  echo "  chief.k8s_login <cluster_name> -ka # Kubeadmin authentication"
   echo ""
   echo "Note: Add -i to any command to skip TLS verification (insecure)"
   echo
   __chief_print_info "To interactively select a cluster, use:"
-  echo "  chief.oc_login -l"
+  echo "  chief.k8s_login -l"
   
   return 0
 }
 
 # Helper function to select cluster interactively and execute callback
-function __chief_oc_select_vault_cluster() {
-  # Usage: __chief_oc_select_vault_cluster <callback_function> [filter_pattern] [callback_arg1] [callback_arg2] ...
+function __chief_k8s_select_vault_cluster() {
+  # Usage: __chief_k8s_select_vault_cluster <callback_function> [filter_pattern] [callback_arg1] [callback_arg2] ...
   # 
   # Lists available OpenShift clusters from Vault and prompts user to select one.
   # After selection, calls the provided callback function with the selected cluster and additional arguments.
   #
   # Arguments:
-  #   callback_function - Function to call with selected cluster (e.g., "__chief_oc_login_with_cluster")
+  #   callback_function - Function to call with selected cluster (e.g., "__chief_k8s_login_with_cluster")
   #   filter_pattern - Optional pattern to filter cluster names (supports wildcards)
   #   callback_arg1, callback_arg2, ... - Additional arguments to pass to callback function
   
@@ -1932,8 +1933,8 @@ function __chief_oc_select_vault_cluster() {
 }
 
 # Helper function to list available clusters from Vault and prompt for selection (legacy compatibility)
-function __chief_oc_list_vault_clusters() {
-  # Usage: __chief_oc_list_vault_clusters <auth_method> <tls_option> [filter_pattern]
+function __chief_k8s_list_vault_clusters() {
+  # Usage: __chief_k8s_list_vault_clusters <auth_method> <tls_option> [filter_pattern]
   # 
   # Lists available OpenShift clusters from Vault and prompts user to select one.
   # After selection, automatically proceeds with login using the specified auth method.
@@ -1952,15 +1953,15 @@ function __chief_oc_list_vault_clusters() {
   echo
   
   # Use the reusable menu function
-  __chief_oc_select_vault_cluster "__chief_oc_login_with_cluster" "$filter_pattern" "$auth_method" "$tls_option"
+  __chief_k8s_select_vault_cluster "__chief_k8s_login_with_cluster" "$filter_pattern" "$auth_method" "$tls_option"
 }
 
 # Helper function to perform login with specified cluster (extracted from main function)
-function __chief_oc_login_with_cluster() {
-  # Usage: __chief_oc_login_with_cluster <cluster> <auth_method> <tls_option>
+function __chief_k8s_login_with_cluster() {
+  # Usage: __chief_k8s_login_with_cluster <cluster> <auth_method> <tls_option>
   # 
   # Performs the actual OpenShift login with the specified cluster and auth method.
-  # This is the core login logic extracted from chief.oc_login for reuse.
+  # This is the core login logic extracted from chief.k8s_login for reuse.
   #
   # Arguments:
   #   cluster - Name of the cluster to connect to
@@ -1973,19 +1974,19 @@ function __chief_oc_login_with_cluster() {
 
   # Handle specific authentication methods (don't fall back to others)
   if [[ "$auth_method" == "kubeconfig" ]]; then
-    __chief_oc_try_vault_login "$cluster" "$auth_method" "$tls_option"
+    __chief_k8s_try_vault_login "$cluster" "$auth_method" "$tls_option"
     return $?
   elif [[ "$auth_method" == "kubeadmin" ]]; then
-    __chief_oc_try_vault_login "$cluster" "$auth_method" "$tls_option"
+    __chief_k8s_try_vault_login "$cluster" "$auth_method" "$tls_option"
     return $?
   fi
   
   # Try authentication methods in order of preference (auto mode)
-  if __chief_oc_try_vault_login "$cluster" "$auth_method" "$tls_option"; then
+  if __chief_k8s_try_vault_login "$cluster" "$auth_method" "$tls_option"; then
     return 0
-  elif __chief_oc_try_local_clusters_login "$cluster" "$auth_method" "$tls_option"; then
+  elif __chief_k8s_try_local_clusters_login "$cluster" "$auth_method" "$tls_option"; then
     return 0
-  elif __chief_oc_try_env_login "$cluster" "$auth_method" "$tls_option"; then
+  elif __chief_k8s_try_env_login "$cluster" "$auth_method" "$tls_option"; then
     return 0
   else
     __chief_print_error "All authentication methods failed for cluster: $cluster"
@@ -1993,7 +1994,7 @@ function __chief_oc_login_with_cluster() {
   fi
 }
 
-function chief.oc_login() {
+function chief.k8s_login() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [cluster_name] [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -2029,14 +2030,14 @@ ${CHIEF_COLOR_MAGENTA}Authentication Methods (in order of preference):${CHIEF_NO
      • CHIEF_OC_USERNAME and optionally CHIEF_OC_PASSWORD
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_login -l              # List available clusters and choose one
-  chief.oc_login --list-only     # Just list clusters (non-interactive)
-  chief.oc_login -l -f 'ocp*'    # List only clusters starting with 'ocp'
-  chief.oc_login --list-only -f 'prod*'  # List only production clusters
-  chief.oc_login hub -kc         # Login with kubeconfig
-  chief.oc_login hub -ka         # Login as kubeadmin  
-  chief.oc_login hub -i          # Login with TLS verification disabled
-  chief.oc_login hub             # Login with user credentials"
+  chief.k8s_login -l              # List available clusters and choose one
+  chief.k8s_login --list-only     # Just list clusters (non-interactive)
+  chief.k8s_login -l -f 'ocp*'    # List only clusters starting with 'ocp'
+  chief.k8s_login --list-only -f 'prod*'  # List only production clusters
+  chief.k8s_login hub -kc         # Login with kubeconfig
+  chief.k8s_login hub -ka         # Login as kubeadmin  
+  chief.k8s_login hub -i          # Login with TLS verification disabled
+  chief.k8s_login hub             # Login with user credentials"
   # Parse arguments and options
   local cluster=""
   local auth_method="user"
@@ -2106,7 +2107,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Handle list clusters option
   if [[ "$list_clusters" == true ]]; then
-    if ! __chief_oc_list_vault_clusters "$auth_method" "$tls_option" "$filter_pattern"; then
+    if ! __chief_k8s_list_vault_clusters "$auth_method" "$tls_option" "$filter_pattern"; then
       return 1
     fi
     return 0
@@ -2114,7 +2115,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Handle list-only option (non-interactive)
   if [[ "$list_only" == true ]]; then
-    if ! __chief_oc_list_vault_clusters_only "$filter_pattern"; then
+    if ! __chief_k8s_list_vault_clusters_only "$filter_pattern"; then
       return 1
     fi
     return 0
@@ -2134,13 +2135,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
 
   # Use the extracted login helper function
-  __chief_oc_login_with_cluster "$cluster" "$auth_method" "$tls_option"
+  __chief_k8s_login_with_cluster "$cluster" "$auth_method" "$tls_option"
   return $?
 }
 
 # Helper function to attempt Vault-based login
-function __chief_oc_try_vault_login() {
-  # Usage: __chief_oc_try_vault_login <cluster> <auth_method> <tls_option>
+function __chief_k8s_try_vault_login() {
+  # Usage: __chief_k8s_try_vault_login <cluster> <auth_method> <tls_option>
   # 
   # Developer usage: Attempts to authenticate to OpenShift using Vault secrets
   # - Checks Vault CLI availability and prerequisites (VAULT_ADDR, VAULT_TOKEN, CHIEF_VAULT_OC_PATH)
@@ -2190,20 +2191,20 @@ function __chief_oc_try_vault_login() {
 
   case "$auth_method" in
     kubeconfig)
-      __chief_oc_vault_kubeconfig_login "$cluster" "$api_url" "$tls_option"
+      __chief_k8s_vault_kubeconfig_login "$cluster" "$api_url" "$tls_option"
       ;;
     kubeadmin)
-      __chief_oc_vault_kubeadmin_login "$cluster" "$api_url" "$tls_option"
+      __chief_k8s_vault_kubeadmin_login "$cluster" "$api_url" "$tls_option"
       ;;
     user)
-      __chief_oc_vault_user_login "$cluster" "$api_url" "$tls_option"
+      __chief_k8s_vault_user_login "$cluster" "$api_url" "$tls_option"
       ;;
   esac
 }
 
 # Helper function for Vault kubeconfig login
-function __chief_oc_vault_kubeconfig_login() {
-  # Usage: __chief_oc_vault_kubeconfig_login <cluster> <api_url> <tls_option>
+function __chief_k8s_vault_kubeconfig_login() {
+  # Usage: __chief_k8s_vault_kubeconfig_login <cluster> <api_url> <tls_option>
   # 
   # Developer usage: Handles kubeconfig-based authentication using Vault secrets
   # - Retrieves kubeconfig content from Vault secret
@@ -2262,8 +2263,8 @@ function __chief_oc_vault_kubeconfig_login() {
 }
 
 # Helper function for Vault kubeadmin login  
-function __chief_oc_vault_kubeadmin_login() {
-  # Usage: __chief_oc_vault_kubeadmin_login <cluster> <api_url> <tls_option>
+function __chief_k8s_vault_kubeadmin_login() {
+  # Usage: __chief_k8s_vault_kubeadmin_login <cluster> <api_url> <tls_option>
   # 
   # Developer usage: Handles kubeadmin authentication using Vault secrets
   # - Retrieves kubeadmin password from Vault secret
@@ -2298,8 +2299,8 @@ function __chief_oc_vault_kubeadmin_login() {
 }
 
 # Helper function for Vault user login
-function __chief_oc_vault_user_login() {
-  # Usage: __chief_oc_vault_user_login <cluster> <api_url> <tls_option>
+function __chief_k8s_vault_user_login() {
+  # Usage: __chief_k8s_vault_user_login <cluster> <api_url> <tls_option>
   # 
   # Developer usage: Handles user credential authentication with API URL from Vault
   # - Uses CHIEF_OC_USERNAME and optionally CHIEF_OC_PASSWORD environment variables
@@ -2338,8 +2339,8 @@ function __chief_oc_vault_user_login() {
 }
 
 # Helper function to attempt local cluster login
-function __chief_oc_try_local_clusters_login() {
-  # Usage: __chief_oc_try_local_clusters_login <cluster> <auth_method> <tls_option>
+function __chief_k8s_try_local_clusters_login() {
+  # Usage: __chief_k8s_try_local_clusters_login <cluster> <auth_method> <tls_option>
   # 
   # Developer usage: Attempts authentication using local CHIEF_OC_CLUSTERS array
   # - Checks if cluster is defined in CHIEF_OC_CLUSTERS associative array
@@ -2393,8 +2394,8 @@ function __chief_oc_try_local_clusters_login() {
 }
 
 # Helper function to attempt environment variable login
-function __chief_oc_try_env_login() {
-  # Usage: __chief_oc_try_env_login <cluster> <auth_method> <tls_option>
+function __chief_k8s_try_env_login() {
+  # Usage: __chief_k8s_try_env_login <cluster> <auth_method> <tls_option>
   # 
   # Developer usage: Fallback authentication using only environment variables
   # - Currently returns failure as it lacks API URL information
@@ -2431,8 +2432,8 @@ function __chief_oc_try_env_login() {
 }
 
 # Helper function to display kubeadmin credentials for a specific cluster
-function __chief_oc_display_kubeadmin_credentials() {
-  # Usage: __chief_oc_display_kubeadmin_credentials <cluster>
+function __chief_k8s_display_kubeadmin_credentials() {
+  # Usage: __chief_k8s_display_kubeadmin_credentials <cluster>
   # 
   # Displays kubeadmin password and console address for the specified cluster
   # from Vault secrets. This is a callback function used by the interactive menu.
@@ -2541,7 +2542,7 @@ function __chief_oc_display_kubeadmin_credentials() {
   fi
   echo ""
   echo -e "${CHIEF_COLOR_GREEN}Or use Chief login:${CHIEF_NO_COLOR}"
-  echo "  chief.oc_login $cluster -ka"
+  echo "  chief.k8s_login $cluster -ka"
   
   if [[ "$clipboard_available" == true ]]; then
     echo ""
@@ -2551,7 +2552,7 @@ function __chief_oc_display_kubeadmin_credentials() {
   return 0
 }
 
-function chief.oc_vault-kubeadmin() {
+function chief.k8s_vault-kubeadmin() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [cluster_name] [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -2586,10 +2587,10 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Cross-platform paste support (clipboard when available, display otherwise)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_vault-kubeadmin -l                # List all clusters and choose one
-  chief.oc_vault-kubeadmin -l -f 'ocp*'      # List only clusters starting with 'ocp'
-  chief.oc_vault-kubeadmin hub               # Display kubeadmin credentials for 'hub' cluster
-  chief.oc_vault-kubeadmin prod-cluster      # Display kubeadmin credentials for 'prod-cluster'
+  chief.k8s_vault-kubeadmin -l                # List all clusters and choose one
+  chief.k8s_vault-kubeadmin -l -f 'ocp*'      # List only clusters starting with 'ocp'
+  chief.k8s_vault-kubeadmin hub               # Display kubeadmin credentials for 'hub' cluster
+  chief.k8s_vault-kubeadmin prod-cluster      # Display kubeadmin credentials for 'prod-cluster'
 
 ${CHIEF_COLOR_BLUE}Security Note:${CHIEF_NO_COLOR}
 Kubeadmin credentials provide cluster-admin privileges. Handle with care and ensure
@@ -2645,7 +2646,7 @@ your terminal session is secure when displaying these credentials."
 
   # Handle list clusters option
   if [[ "$list_clusters" == true ]]; then
-    if ! __chief_oc_select_vault_cluster "__chief_oc_display_kubeadmin_credentials" "$filter_pattern"; then
+    if ! __chief_k8s_select_vault_cluster "__chief_k8s_display_kubeadmin_credentials" "$filter_pattern"; then
       return 1
     fi
     return 0
@@ -2659,11 +2660,11 @@ your terminal session is secure when displaying these credentials."
   fi
 
   # Display credentials for the specified cluster
-  __chief_oc_display_kubeadmin_credentials "$cluster"
+  __chief_k8s_display_kubeadmin_credentials "$cluster"
   return $?
 }
 
-function chief.oc_delete-stuck-ns() {
+function chief.k8s_delete-stuck-ns() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <namespace> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -2708,9 +2709,9 @@ ${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
 - jq command must be available for JSON manipulation
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_delete-stuck-ns stuck-namespace                    # Force delete with confirmation
-  chief.oc_delete-stuck-ns test-env --dry-run                # Preview what would be done
-  chief.oc_delete-stuck-ns broken-ns --no-confirm            # Force delete without prompts
+  chief.k8s_delete-stuck-ns stuck-namespace                    # Force delete with confirmation
+  chief.k8s_delete-stuck-ns test-env --dry-run                # Preview what would be done
+  chief.k8s_delete-stuck-ns broken-ns --no-confirm            # Force delete without prompts
 
 ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR}
 Based on Red Hat's troubleshooting guide:
@@ -2754,7 +2755,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   fi
 
   # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -2818,7 +2819,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   temp_file="$temp_dir/namespace.json"
 
   # Cleanup function
-  __chief_oc_cleanup() {
+  __chief_k8s_cleanup() {
     local proxy_pid="$1"
     if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
       __chief_print_info "Stopping oc proxy (PID: $proxy_pid)"
@@ -2840,7 +2841,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   # Set up trap for cleanup; the shell's own traps are restored by the cleanup.
   local proxy_pid="" saved_traps
   saved_traps="$(trap -p EXIT INT TERM)"
-  trap '__chief_oc_cleanup "$proxy_pid"' EXIT INT TERM
+  trap '__chief_k8s_cleanup "$proxy_pid"' EXIT INT TERM
 
   if [[ "$dry_run" == true ]]; then
     __chief_print_info "DRY RUN: Would force delete namespace '$namespace'"
@@ -2860,7 +2861,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     
     __chief_print_info "Step 5: Cleanup proxy and temp files"
     
-    __chief_oc_cleanup ""
+    __chief_k8s_cleanup ""
     return 0
   fi
 
@@ -2868,7 +2869,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   __chief_print_info "Step 1: Exporting namespace '$namespace' to JSON..."
   if ! oc get namespace "$namespace" -o json > "$temp_file"; then
     __chief_print_error "Failed to export namespace to JSON"
-    __chief_oc_cleanup ""
+    __chief_k8s_cleanup ""
     return 1
   fi
 
@@ -2889,7 +2890,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   if ! { jq 'del(.spec.finalizers)' "$temp_file" > "${temp_file}.new" && mv "${temp_file}.new" "$temp_file"; }; then
     rm -f "${temp_file}.new"
     __chief_print_error "Failed to remove finalizers from JSON"
-    __chief_oc_cleanup ""
+    __chief_k8s_cleanup ""
     return 1
   fi
 
@@ -2910,7 +2911,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     
     if [[ $proxy_port -gt 8010 ]]; then
       __chief_print_error "Could not find available port for oc proxy"
-      __chief_oc_cleanup ""
+      __chief_k8s_cleanup ""
       return 1
     fi
     
@@ -2936,7 +2937,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
 
   if [[ $retries -eq 0 ]]; then
     __chief_print_error "Proxy failed to start or is not responding"
-    __chief_oc_cleanup "$proxy_pid"
+    __chief_k8s_cleanup "$proxy_pid"
     return 1
   fi
 
@@ -2968,13 +2969,13 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   else
     __chief_print_error "Failed to call finalize API"
     echo "API Response: $api_response"
-    __chief_oc_cleanup "$proxy_pid"
+    __chief_k8s_cleanup "$proxy_pid"
     return 1
   fi
 
   # Step 5: Cleanup
   __chief_print_info "Step 5: Cleaning up..."
-  __chief_oc_cleanup "$proxy_pid"
+  __chief_k8s_cleanup "$proxy_pid"
   proxy_pid=""  # Clear so trap doesn't try to clean up again
 
   __chief_print_success "Force delete operation completed for namespace '$namespace'"
@@ -3061,7 +3062,7 @@ __chief_detect_acm_cluster_type() {
   echo "Standalone|"
   return 0
 }
-function chief.oc_status() {
+function chief.k8s_status() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
@@ -3096,11 +3097,11 @@ ${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
 - Network access to cluster API servers for connectivity testing
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_status                           # Full status report for all clusters
-  chief.oc_status -f 'ocp*'                 # Status for clusters starting with 'ocp'
-  chief.oc_status -o json                   # JSON output for automation
-  chief.oc_status -q                        # Quick status (online/offline only)
-  chief.oc_status -t 5                      # 5-second timeout for connectivity checks
+  chief.k8s_status                           # Full status report for all clusters
+  chief.k8s_status -f 'ocp*'                 # Status for clusters starting with 'ocp'
+  chief.k8s_status -o json                   # JSON output for automation
+  chief.k8s_status -q                        # Quick status (online/offline only)
+  chief.k8s_status -t 5                      # 5-second timeout for connectivity checks
 
 ${CHIEF_COLOR_BLUE}Output Format:${CHIEF_NO_COLOR}
 Default table format shows:
@@ -3683,3 +3684,24 @@ __chief_output_status_table() {
     
   fi
 }
+# Deprecated: chief.oc_* names from before the k8s rename. Warn once, then call chief.k8s_*.
+__CHIEF_K8S_OC_WARNED=false
+function __chief_k8s_oc_deprecated() {
+  local new="$1"; shift
+  if ! $__CHIEF_K8S_OC_WARNED; then
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} chief.oc_* was renamed to chief.k8s_*. Use ${CHIEF_COLOR_CYAN}${new}${CHIEF_NO_COLOR} (this warning once per shell)." >&2
+    __CHIEF_K8S_OC_WARNED=true
+  fi
+  "$new" "$@"
+}
+
+function chief.oc_whoami() { __chief_k8s_oc_deprecated chief.k8s_whoami "$@"; }
+function chief.oc_get-all-objects() { __chief_k8s_oc_deprecated chief.k8s_get-all-objects "$@"; }
+function chief.oc_clean-olm() { __chief_k8s_oc_deprecated chief.k8s_clean-olm "$@"; }
+function chief.oc_clean-replicasets() { __chief_k8s_oc_deprecated chief.k8s_clean-replicasets "$@"; }
+function chief.oc_approve-csrs() { __chief_k8s_oc_deprecated chief.k8s_approve-csrs "$@"; }
+function chief.oc_show-stuck-resources() { __chief_k8s_oc_deprecated chief.k8s_show-stuck-resources "$@"; }
+function chief.oc_login() { __chief_k8s_oc_deprecated chief.k8s_login "$@"; }
+function chief.oc_vault-kubeadmin() { __chief_k8s_oc_deprecated chief.k8s_vault-kubeadmin "$@"; }
+function chief.oc_delete-stuck-ns() { __chief_k8s_oc_deprecated chief.k8s_delete-stuck-ns "$@"; }
+function chief.oc_status() { __chief_k8s_oc_deprecated chief.k8s_status "$@"; }

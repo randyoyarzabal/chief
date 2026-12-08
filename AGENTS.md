@@ -34,7 +34,7 @@ Chief has four tiers. Do not invent another.
 
 - One person, one team, or one machine's hardware and paths: **user**. The file stays in that plugins repo. It is not committed to Chief.
 - Useful to many Chief users, and needs a tool, an account, or an opt-in: **contrib**. Ships with Chief, off until `chief.plugin enable contrib.<name>`.
-- Every Chief user, no extra account, part of the default shell: **core**. Only when a maintainer asks for core. A few core plugins (`aws`, `openshift`, `vault`) ship off via `CHIEF_CFG_PLUGINS_DISABLED_CORE`. New core plugins are not the default choice.
+- Every Chief user, no extra account, part of the default shell: **core**. Only when a maintainer asks for core. A few core plugins (`aws`, `k8s`, `vault`) ship off via `CHIEF_CFG_PLUGINS_DISABLED_CORE`. New core plugins are not the default choice.
 - Releasing Chief itself: **dev**. Do not add product features there.
 
 A private plugin does not become contrib because it is useful on one desk. It becomes contrib when it has no personal paths, the commands below, and a reason for Chief to ship it turned off.

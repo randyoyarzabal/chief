@@ -407,7 +407,7 @@ chief.secrets load</code></pre>
 <li><code>chief.aws_set-role</code> — switch between AWS IAM roles</li>
 <li><code>chief.aws_export-creds</code> — export AWS credentials to the environment</li>
 </ul>
-<p>The AWS, OpenShift, and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with <code>chief.plugin enable core.aws</code> (or <code>core.openshift</code>, <code>core.vault</code>). Optional contrib plugins (such as <code>ddc</code> and <code>kvm</code>) ship with Chief and stay off until <code>chief.plugin enable contrib.&lt;name&gt;</code>.</p>
+<p>The AWS, OpenShift, and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with <code>chief.plugin enable core.aws</code> (or <code>core.k8s</code>, <code>core.vault</code>). Optional contrib plugins (such as <code>ddc</code> and <code>kvm</code>) ship with Chief and stay off until <code>chief.plugin enable contrib.&lt;name&gt;</code>.</p>
 <h3>Safety First: Dry-Run Examples</h3>
 <p>Preview potentially destructive operations safely:</p>
 <pre><code># SAFE: Preview what a USB creation would do (before potentially erasing a drive)

@@ -128,7 +128,7 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGINS_GIT_PATH` | [Remote only] Relative path within repo containing plugins (empty = repo root) |
 | `CHIEF_CFG_PLUGINS_CHECK_UPDATES` | Check the remote plugins repo on startup and ask before updating. A current clone stays quiet. |
 | `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
-| `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws openshift vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
+| `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws k8s vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
 | `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `mytools,team` or `mytools team`). Empty = all user plugins enabled. |
 | `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `ddc`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
 
@@ -155,18 +155,18 @@ CHIEF_CFG_PLUGINS_DISABLED_USER="team"      # Skip user plugin "team"
 
 ### Core plugins that are off by default
 
-`aws`, `openshift` and `vault` need tools or accounts most users don't have, so new installs list them in `CHIEF_CFG_PLUGINS_DISABLED_CORE`. They follow the same rule as every other core plugin: loaded unless they're in the disabled list.
+`aws`, `k8s` and `vault` need tools or accounts most users don't have, so new installs list them in `CHIEF_CFG_PLUGINS_DISABLED_CORE`. They follow the same rule as every other core plugin: loaded unless they're in the disabled list.
 
 ```bash
-chief.plugin enable core.openshift   # Removes it from CHIEF_CFG_PLUGINS_DISABLED_CORE
-chief.plugin disable core.openshift  # Adds it back
+chief.plugin enable core.k8s   # Removes it from CHIEF_CFG_PLUGINS_DISABLED_CORE
+chief.plugin disable core.k8s  # Adds it back
 chief.plugin status                  # Shows what's on and off
 ```
 
 | Plugin | Needs |
 |--------|-------|
 | `aws` | AWS credentials, `python3` |
-| `openshift` | `oc` and a cluster login, `jq` |
+| `k8s` | `oc` and a cluster login, `jq` |
 | `vault` | HashiCorp `vault` CLI and a Vault server |
 
 **Upgrading:** existing configs already have their own `CHIEF_CFG_PLUGINS_DISABLED_CORE` line, so whatever was loading keeps loading. Only new installs start with these three off.
