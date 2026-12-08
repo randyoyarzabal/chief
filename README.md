@@ -4,13 +4,11 @@
 
 
 
-[![GitHub release](https://img.shields.io/badge/Download%20Release-v3.3.1-blue.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-v3.3.2--dev-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://img.shields.io/badge/Stable-v3.3.1-green.svg?style=social)](https://github.com/randyoyarzabal/chief) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
+[![GitHub release](https://img.shields.io/badge/Download%20Release-v3.3.1-blue.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://img.shields.io/badge/Dev%20Branch-v3.3.2--dev-orange.svg?style=social)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://img.shields.io/badge/Stable-v3.3.1-green.svg?style=social)](https://github.com/randyoyarzabal/chief) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev) [![Dev CI](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml/badge.svg?branch=dev)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev) [![Main CI](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
-**Coming:** [Chief-BB](https://github.com/randyoyarzabal/chief-bb) is an upcoming app for the [BUSY Bar](https://busy.app). It shows, on the bar, what Chief's `bb` commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The `bb` plugin it needs is not published yet either.
-
-![Git-aware prompt: the branch appears after changing into the Chief checkout](docs/assets/chief-demo-prompt.gif)
+![Chief's rainbow prompt: the git branch and status, then the right side showing a command's status, how long it took, and the clock](docs/assets/chief-demo-hero.gif)
 
 ## One host
 
@@ -277,6 +275,10 @@ When reporting issues, please include:
 - **Expected vs actual behavior**: What you expected vs what happened
 
 This helps us quickly identify and fix issues!
+
+## Coming
+
+[Chief-BB](https://github.com/randyoyarzabal/chief-bb) is an upcoming app for the [BUSY Bar](https://busy.app). It shows, on the bar, what Chief's `bb` commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The `bb` plugin it needs is not published yet either.
 
 ## Learn More
 

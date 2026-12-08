@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://img.shields.io/badge/Download-Release%20v3.3.1-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev)
+[![GitHub release](https://img.shields.io/badge/Download-Release%20v3.3.1-green.svg?style=social)](https://github.com/randyoyarzabal/chief/releases/latest) [![Documentation](https://img.shields.io/badge/Documentation-blue)](https://chief.randyo.dev) [![Dev CI](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml/badge.svg?branch=dev)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Adev) [![Main CI](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
@@ -15,7 +15,6 @@ Chief is a Bash library for your functions, aliases, and tools. One command inst
 
 It loads only in Bash, so zsh and the rest of your shell setup stay as they are. The prompt, extra plugins, and shared secrets are opt-in. Destructive commands take `-n` to preview. `chief.uninstall` removes Chief and leaves the rest of the shell. Updates offer to pull. They do not update silently.
 
-**Coming:** [Chief-BB](https://github.com/randyoyarzabal/chief-bb) is an upcoming app for the [BUSY Bar](https://busy.app). It shows, on the bar, what Chief's `bb` commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The `bb` plugin it needs is not published yet either.
 
 <div class="chief-switch">
 <input checked id="chief-show-demos" name="chief-show" type="radio">
@@ -37,24 +36,28 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <input id="chief-demo-banner" name="chief-demo" type="radio">
 <input id="chief-demo-multiline" name="chief-demo" type="radio">
 <input id="chief-demo-prompt" name="chief-demo" type="radio">
+<input id="chief-demo-styles" name="chief-demo" type="radio">
 <input id="chief-demo-update" name="chief-demo" type="radio">
 <input id="chief-demo-plugins" name="chief-demo" type="radio">
 <input id="chief-demo-help" name="chief-demo" type="radio">
 <input id="chief-demo-commands" name="chief-demo" type="radio">
 <input id="chief-demo-secrets" name="chief-demo" type="radio">
 <input id="chief-demo-profile" name="chief-demo" type="radio">
+<input id="chief-demo-list" name="chief-demo" type="radio">
 <input id="chief-demo-repo" name="chief-demo" type="radio">
 <div class="chief-tabs" role="tablist" aria-label="Demo features">
 <label for="chief-demo-install">Install</label>
 <label for="chief-demo-banner">Banner</label>
 <label for="chief-demo-multiline">Prompt</label>
 <label for="chief-demo-prompt">Git prompt</label>
+<label for="chief-demo-styles">Prompt styles</label>
 <label for="chief-demo-update">Updates</label>
 <label for="chief-demo-plugins">Plugins</label>
 <label for="chief-demo-help">Help</label>
 <label for="chief-demo-commands">Commands</label>
 <label for="chief-demo-secrets">Secrets</label>
 <label for="chief-demo-profile">Profile and config</label>
+<label for="chief-demo-list">Settings</label>
 <label for="chief-demo-repo">Plugin repo</label>
 </div>
 <div class="chief-panel chief-panel-install">
@@ -90,13 +93,6 @@ chief.config-set multiline_prompt true</code></pre>
 <pre><code>chief.config-set short_path true
 chief.config-set colored_prompt false</code></pre>
 </div>
-<div class="chief-note">
-<p class="chief-note-label">Pick a style (legacy, rainbow, classic or lean; Bash 4.4+), add a right side with the last command's status, time taken and clock, and show the host and user only over SSH.</p>
-<pre><code>chief.config-set prompt_style lean
-chief.config-set prompt_right true
-chief.config-set prompt_clock 12
-chief.config-set prompt_host auto</code></pre>
-</div>
 </div>
 <div class="chief-panel chief-panel-prompt">
 <h2>Git prompt</h2>
@@ -109,6 +105,20 @@ chief.git_legend</code></pre>
 <div class="chief-note">
 <p class="chief-note-label">Keep the git marks and drop the colors.</p>
 <pre><code>chief.config-set colored_prompt false</code></pre>
+</div>
+</div>
+<div class="chief-panel chief-panel-styles">
+<h2>Prompt styles</h2>
+<p>Four styles: legacy (the default), rainbow, classic and lean (Bash 4.4+; rainbow and classic need a Nerd Font, which Chief offers to install). The right side shows the last command's status, how long it took, and the clock. With Tab completion on, <code>chief.config-set</code> completes the setting and its values.</p>
+<pre><code>chief.config-set completion true
+chief.config-set prompt_style rainbow
+chief.config-set prompt_right true</code></pre>
+<p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=1" alt="Tab completion offers classic, lean, legacy and rainbow; the prompt switches from rainbow to classic, then lean"></p>
+<div class="chief-note">
+<p class="chief-note-label">A 12-hour clock (3:07p), and the host and user only over SSH or as root.</p>
+<pre><code>chief.config-set prompt_clock 12
+chief.config-set prompt_host auto
+chief.config-set prompt_user auto</code></pre>
 </div>
 </div>
 <div class="chief-panel chief-panel-update">
@@ -191,6 +201,12 @@ CHIEF_CFG_USER</code></pre>
 <pre><code>chief.shared profile --personal
 chief.shared config --personal</code></pre>
 </div>
+</div>
+<div class="chief-panel chief-panel-list">
+<h2>Settings</h2>
+<p>Every setting with the value in effect, the layer it came from (host, shared, personal or default), and what a later layer overrides.</p>
+<pre><code>chief.config --list</code></pre>
+<p><img src="{{ '/assets/chief-demo-list.gif' | relative_url }}?v=1" alt="chief.config --list showing prompt settings from the host and shared layers, with the host values the shared ones override"></p>
 </div>
 <div class="chief-panel chief-panel-repo">
 <h2>Plugin repo</h2>
@@ -417,6 +433,8 @@ chief.oc_clean-olm -n</code></pre>
 <li><a href="plugin-development.html">Plugin Development</a> — create and share a plugin</li>
 <li><a href="conventions.html">Conventions</a> — name, command prefix, and package layout</li>
 </ul>
+<h3>Coming</h3>
+<p><a href="https://github.com/randyoyarzabal/chief-bb">Chief-BB</a> is an upcoming app for the <a href="https://busy.app">BUSY Bar</a>. It shows, on the bar, what Chief's <code>bb</code> commands know: the current task, the next meeting, the session, and pages from Chief plugins. It is in development and not released. The <code>bb</code> plugin it needs is not published yet either.</p>
 <h3>Bug Reports &amp; Support</h3>
 <p>Found a bug or need help? Create an issue on GitHub: <a href="https://github.com/randyoyarzabal/chief/issues">Report an Issue</a>. When reporting issues, please include:</p>
 <ul>

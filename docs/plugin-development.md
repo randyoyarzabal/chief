@@ -875,6 +875,9 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Banner | `chief-demo-banner.tape` | `chief-demo-banner.gif` |
 | Prompt | `chief-demo-multiline.tape` | `chief-demo-multiline.gif` |
 | Git prompt | `chief-demo-prompt.tape`, then `chief-demo-legend.tape` | `chief-demo-prompt.gif`, then `chief-demo-legend.gif` |
+| Prompt styles | `chief-demo-styles.tape` | `chief-demo-styles.gif` |
+| Settings | `chief-demo-list.tape` | `chief-demo-list.gif` |
+| README | `chief-demo-hero.tape` | `chief-demo-hero.gif` |
 | Updates | `chief-demo-update.tape` | `chief-demo-update.gif` |
 | Plugins | `chief-demo-plugins.tape` | `chief-demo-plugins.gif` |
 | Help | `chief-demo-help.tape` | `chief-demo-help.gif` |
@@ -883,7 +886,7 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Profile and config | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
 | Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
 
-`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.shared profile` and `chief.shared config` at a throwaway plugins directory and prints each file with `cat`. Those scripts are sourced inside `Hide`.
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-banner-setup.sh` shows the full logo, then the compact logo, without writing config. `chief-demo-multiline-setup.sh` points `CHIEF_CONFIG` at a throwaway copy so the Prompt clip can run `chief.config-set --yes multiline_prompt true`. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.shared profile` and `chief.shared config` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt styles, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config-set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config --list`. Those scripts are sourced inside `Hide`. The styled clips need a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
 
 The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 17 (full logo, the repository line, then the compact logo). The Prompt tape is Rows 12 and starts with multiline off. The page copy for Prompt omits `--yes`; the tape passes it so the recording does not wait for a prompt. The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.shared profile`, then `chief.shared config`. Each prints the file and leaves it unchanged.
 

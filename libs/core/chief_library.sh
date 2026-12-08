@@ -3229,7 +3229,9 @@ function __chief_prompt_styled() {
     path="$PWD"
   fi
   if __chief_true "${CHIEF_CFG_GIT_PROMPT}" && declare -F __git_ps1 >/dev/null; then
-    git="$(__git_ps1 '%s' 2>/dev/null)"
+    # Without git's color hints: the styles color the segment themselves, and the hints'
+    # escape codes would count as text (the right side then lands short or is dropped).
+    git="$(GIT_PS1_SHOWCOLORHINTS= __git_ps1 '%s' 2>/dev/null)"
     branch="${git%%[| ]*}"
     flags="${git#"$branch"}"; flags="${flags#[| ]}"
     [[ "$flags" == *[*+%]* ]] && dirty=true
