@@ -8435,6 +8435,10 @@ function __chief_complete() {
     if [[ -z "$words" && "$base" == chief.secrets ]] && declare -F "__chief_secrets_file_${args[0]:-}" >/dev/null; then
       words="$(__chief_complete_options "__chief_secrets_file_${args[0]}")"
     fi
+    # Options given to chief.complete count too (a command that hands its options to a helper).
+    key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
+    [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
+    for w in ${!key:-}; do [[ "$w" == -* && " $words " != *" $w "* ]] && words+=" $w"; done
   else
     case "$base" in
       chief.config)
@@ -8518,7 +8522,8 @@ it completes. At the prompt it works only until this shell closes.
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
 command offers these words. Options (--name) the command shows in its help, or matches
-in a case statement, complete too. Needs Bash 4 or later.
+in a case statement, complete too; so do the words you give that start with -, when you
+type a -. Needs Bash 4 or later.
 It still applies after chief.reload.
 Completion is off until you turn it on: chief.config set completion true
 
