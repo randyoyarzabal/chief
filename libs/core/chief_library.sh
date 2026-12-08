@@ -4898,22 +4898,68 @@ function chief.update() {
   return $__chief_update_rc
 }
 
-# After an explicit chief.update: shared plugins and this host's config are separate
-# from the Chief checkout. Offer each once. Skip config when this run already asked
-# (the template changed). Skip plugins when this host has no remote plugins repo.
+# Quiet probe for the chief.update follow-up. Prints one line: plugins=<yes|no|unknown|skip> config=<yes|no|unknown|asked>
+# plugins: remote tip differs (yes), current or ahead (no), check failed (unknown), no remote repo (skip).
+# config: host config differs from the template (yes/no), check failed (unknown), already asked this run (asked).
+# Usage: __chief_update_followup_probe [config-asked:true|false]
+function __chief_update_followup_probe() {
+  local p=skip c=skip rc
+  if [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == remote && -n ${CHIEF_CFG_PLUGINS_GIT_REPO:-} ]]; then
+    if [[ ! -d ${CHIEF_CFG_PLUGINS_PATH:-}/.git ]]; then
+      p=yes
+    else
+      __chief_plugins_remote_current
+      rc=$?
+      case $rc in
+        1) p=yes ;;
+        0) p=no ;;
+        *) p=unknown ;;
+      esac
+    fi
+  fi
+  if [[ "${1:-}" == true ]]; then
+    c=asked
+  else
+    __chief_config_update_cmd --check >/dev/null 2>&1
+    rc=$?
+    case $rc in
+      0) c=no ;;
+      1) c=yes ;;
+      *) c=unknown ;;
+    esac
+  fi
+  echo "plugins=$p config=$c"
+}
+
+# After an explicit chief.update: check plugins and this host's config in the background.
+# Offer to apply only what is pending. Say when nothing is, so those commands are not
+# needed just to look. Skip config when this run already asked (the template changed).
 # Not used for the silent start-up check. Usage: __chief_update_offer_followups [config-asked]
 function __chief_update_offer_followups() {
-  local config_asked="${1:-false}"
+  local config_asked="${1:-false}" line plugins="" config="" tmp=""
   [[ -t 0 ]] || return 0
-  if [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == remote && -n ${CHIEF_CFG_PLUGINS_GIT_REPO:-} ]]; then
-    echo ""
-    if chief.etc_ask-yes-or-no "Update shared plugins (chief.plugin update) now?"; then
+  __chief_spin "Checking shared plugins and config..." "__chief_update_followup_probe ${config_asked}" tmp
+  line="${tmp##*$'\n'}"
+  [[ "$line" =~ plugins=([a-z]+) ]] && plugins="${BASH_REMATCH[1]}"
+  [[ "$line" =~ config=([a-z]+) ]] && config="${BASH_REMATCH[1]}"
+  echo ""
+  case "$plugins" in
+    yes) ;;
+    no) echo -e "${CHIEF_COLOR_GREEN}Plugins:${CHIEF_NO_COLOR} no updates." ;;
+    unknown) echo -e "${CHIEF_COLOR_YELLOW}Plugins:${CHIEF_NO_COLOR} could not check (offline, or the repo could not be read)." ;;
+  esac
+  case "$config" in
+    yes) ;;
+    no) echo -e "${CHIEF_COLOR_GREEN}Config:${CHIEF_NO_COLOR} matches the template." ;;
+    unknown) echo -e "${CHIEF_COLOR_YELLOW}Config:${CHIEF_NO_COLOR} could not check." ;;
+  esac
+  if [[ "$plugins" == yes ]]; then
+    if chief.etc_ask-yes-or-no "${CHIEF_COLOR_GREEN}Shared plugin updates found${CHIEF_NO_COLOR}. Apply them (chief.plugin update)?"; then
       chief.plugin update || true
     fi
   fi
-  if [[ "$config_asked" != true ]]; then
-    echo ""
-    if chief.etc_ask-yes-or-no "Update this host's config from the template (chief.config update) now?"; then
+  if [[ "$config" == yes ]]; then
+    if chief.etc_ask-yes-or-no "${CHIEF_COLOR_GREEN}Config updates found${CHIEF_NO_COLOR}. Apply them (chief.config update)?"; then
       chief.config update || true
     fi
   fi
@@ -4939,7 +4985,7 @@ ${CHIEF_COLOR_BLUE}Update Process:${CHIEF_NO_COLOR}
 3. Switch to target branch if needed (main/dev)
 4. Pull latest Chief version from target branch
 5. Reload Chief environment
-6. Offer to update shared plugins (chief.plugin update) and this host's config (chief.config update)
+6. Check shared plugins and this host's config in the background; offer to apply only when something is pending
 7. Return to original directory
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
@@ -6658,6 +6704,7 @@ Chief ask to commit a file that host had only just pulled.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --dry-run         Show what would be changed without making changes
+  --check           Say nothing; exit 1 when the config differs from the template, 0 when it matches
   --no-backup       Skip creating backup (not recommended)
   --force           Update even if no changes detected
   -?, --help        Show this help message
@@ -6676,6 +6723,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Parse arguments
   local dry_run=false
+  local check_only=false
   local no_backup=false  
   local force_update=false
   
@@ -6683,6 +6731,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     case $1 in
       --dry-run)
         dry_run=true
+        shift
+        ;;
+      --check)
+        check_only=true
         shift
         ;;
       --no-backup)
@@ -6722,15 +6774,15 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  echo -e "${CHIEF_COLOR_CYAN}Chief Configuration Update${CHIEF_NO_COLOR}"
-  echo -e "${CHIEF_COLOR_CYAN}=========================${CHIEF_NO_COLOR}"
-  echo
-  echo -e "${CHIEF_COLOR_BLUE}Current config:${CHIEF_NO_COLOR} $CHIEF_CONFIG"
-  echo -e "${CHIEF_COLOR_BLUE}Template:${CHIEF_NO_COLOR} $template_file"
-  echo
-
-  # Parse template and user config first to determine if changes are needed
-  echo -e "${CHIEF_COLOR_BLUE}Analyzing configuration files...${CHIEF_NO_COLOR}"
+  if ! $check_only; then
+    echo -e "${CHIEF_COLOR_CYAN}Chief Configuration Update${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_CYAN}=========================${CHIEF_NO_COLOR}"
+    echo
+    echo -e "${CHIEF_COLOR_BLUE}Current config:${CHIEF_NO_COLOR} $CHIEF_CONFIG"
+    echo -e "${CHIEF_COLOR_BLUE}Template:${CHIEF_NO_COLOR} $template_file"
+    echo
+    echo -e "${CHIEF_COLOR_BLUE}Analyzing configuration files...${CHIEF_NO_COLOR}"
+  fi
   
   local template_options user_options
   template_options=$(__chief_parse_config_template "$template_file") || {
@@ -6954,6 +7006,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ${#old_chief_vars[@]} -gt 0 ]]; then
     retired_options+=("${old_chief_vars[@]}")
     changes_needed=true
+  fi
+
+  # chief.update probes with --check: no listing, no rewrite, no migrate prompt.
+  if $check_only; then
+    $changes_needed && return 1
+    return 0
   fi
 
   # Display what will be changed
