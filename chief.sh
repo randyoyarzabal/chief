@@ -208,7 +208,7 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
       if ! __chief_prompt_styles_ok; then
         echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2
       else
-        __chief_prompt_font_check --no-ask
+        __chief_prompt_font_check
       fi ;;
     *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); using the legacy prompt." >&2 ;;
   esac

@@ -3186,6 +3186,58 @@ function __chief_prompt_font_installed() {
   fi
 }
 
+# Font face the current terminal profile uses (empty when it can't be read).
+# A file in ~/Library/Fonts is not the same as the profile actually using it.
+function __chief_prompt_terminal_font() {
+  case "${TERM_PROGRAM:-}" in
+    Apple_Terminal)
+      python3 -c '
+import plistlib, os, re, sys
+p = os.path.expanduser("~/Library/Preferences/com.apple.Terminal.plist")
+try:
+    d = plistlib.load(open(p, "rb"))
+except Exception:
+    sys.exit(0)
+name = d.get("Default Window Settings") or d.get("Startup Window Settings") or ""
+font = ((d.get("Window Settings") or {}).get(name) or {}).get("Font") or b""
+if not isinstance(font, (bytes, bytearray)):
+    sys.exit(0)
+for raw in re.findall(rb"[\x20-\x7e]{6,}", bytes(font)):
+    t = raw.decode()
+    if "$" in t or t.startswith(("NS", "bplist", "XNS", "Z$")):
+        continue
+    if re.search(r"(?i)class|archiver|object|null|NSSize|NSFont", t):
+        continue
+    if re.search(r"(?i)mono|menlo|monaco|meslo|nerd|powerline|dejavu|hack|fira|inconsolata|jetbrains|source code", t):
+        print(t)
+        break
+' 2>/dev/null
+      ;;
+    iTerm.app)
+      defaults read com.googlecode.iterm2 2>/dev/null \
+        | awk -F'"' '/Normal Font/ { print $2; exit }'
+      ;;
+    vscode)
+      local f settings
+      for settings in \
+        "${HOME}/Library/Application Support/Cursor/User/settings.json" \
+        "${HOME}/Library/Application Support/Code/User/settings.json" \
+        "${HOME}/.config/Cursor/User/settings.json" \
+        "${HOME}/.config/Code/User/settings.json"; do
+        [[ -f "$settings" ]] || continue
+        f="$(grep -E '"terminal\.integrated\.fontFamily"' "$settings" 2>/dev/null | head -1)"
+        f="${f#*:}"; f="${f//\"/}"; f="${f//,/}"; f="${f#"${f%%[![:space:]]*}"}"
+        [[ -n "$f" ]] && { echo "$f"; return; }
+      done
+      ;;
+  esac
+}
+
+# 0 when this face name is a Powerline or Nerd font.
+function __chief_prompt_font_name_ok() {
+  [[ "$1" =~ [Nn]erd|[Pp]owerline|[Mm]eslo|NF ]]
+}
+
 # How to pick a font in the terminal you're using (TERM_PROGRAM). Usage: __chief_prompt_font_steps <font>
 function __chief_prompt_font_steps() {
   local font="$1"
@@ -3217,8 +3269,29 @@ function __chief_prompt_font_check() {
     echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config set prompt_style lean"
     return 0
   fi
-  __chief_prompt_font_installed && return 0
-  local cmd="" font=""
+  local cmd="" font="" termfont=""
+  # Installed on disk is not enough: the terminal profile has to use that face, or the
+  # arrows still draw as boxes. When we can read the profile font and it isn't one, say how
+  # to set it. When the font isn't installed at all, offer to install it and then set it.
+  if __chief_prompt_font_installed; then
+    termfont="$(__chief_prompt_terminal_font)"
+    if [[ -n "$termfont" ]] && __chief_prompt_font_name_ok "$termfont"; then
+      return 0
+    fi
+    if [[ -n "$termfont" ]]; then
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. This terminal is using ${CHIEF_COLOR_CYAN}${termfont}${CHIEF_NO_COLOR}, so the arrows show as boxes."
+    else
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Pick one as this terminal's font or the arrows show as boxes."
+    fi
+    case "${PLATFORM:-}" in
+      MacOS) font="MesloLGM Nerd Font" ;;
+      *) font="DejaVu Sans Mono for Powerline" ;;
+    esac
+    echo "  Set it as your terminal's font:"
+    __chief_prompt_font_steps "$font"
+    echo "  Or use a style that needs no font: chief.config set prompt_style lean"
+    return 0
+  fi
   if [[ ${PLATFORM} == "MacOS" ]] && command -v brew >/dev/null 2>&1; then
     cmd="brew install --cask font-meslo-lg-nerd-font"; font="MesloLGM Nerd Font"
   elif command -v apt-get >/dev/null 2>&1; then
