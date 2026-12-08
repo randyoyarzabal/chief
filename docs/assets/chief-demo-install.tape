@@ -7,6 +7,8 @@
 # made-up $USER. Render only once main has prompt styles (v3.3.1+). Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-install.tape
 
+# Hide clears CHIEF_* from the recording shell, or the installer finds this host's install.
+# The throwaway home gets a Nerd Font file name, so the blocks style is accepted.
 Output docs/assets/chief-demo-install.gif
 
 Set Shell bash
@@ -22,7 +24,7 @@ Env TERM "xterm-256color"
 Env LANG "en_US.UTF-8"
 
 Hide
-Type@10ms `export HOME=/tmp/ada-install; mkdir -p "$HOME" && touch "$HOME/.bash_profile"; rm -rf "$HOME/.chief" "$HOME/.chief_config.sh"; cd "$HOME"; unset PROMPT_COMMAND; PS1='devbox:\W riley\$ '; export USER=riley CHIEF_HOST=devbox; set +m; clear`
+Type@10ms `unset $(compgen -v CHIEF_); export HOME=/tmp/ada-install; mkdir -p "$HOME/Library/Fonts" && touch "$HOME/.bash_profile" "$HOME/Library/Fonts/MesloLGSNerdFont-Regular.ttf"; rm -rf "$HOME/.chief" "$HOME/.chief_config.sh"; cd "$HOME"; unset PROMPT_COMMAND; PS1='devbox:\W riley\$ '; export USER=riley CHIEF_HOST=devbox; set +m; clear`
 Enter
 Sleep 2s
 Show
@@ -35,10 +37,17 @@ Sleep 8s
 Type "clear"
 Enter
 Sleep 500ms
-Type "source ~/.bash_profile && chief.config set prompt_style blocks"
+Type "source ~/.bash_profile && chief.config set -y prompt_style blocks"
 Sleep 500ms
 Enter
 Sleep 6s
+Type "chief.config set -y multiline_prompt true && chief.config set -y prompt_right true"
+Sleep 500ms
+Enter
+Sleep 8s
+Type "clear"
+Enter
+Sleep 500ms
 Type "cd ~/.chief"
 Sleep 300ms
 Enter
