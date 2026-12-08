@@ -9189,10 +9189,10 @@ function chief.whereis() {
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Find where environment variables, functions, and aliases are defined across your system and Chief
-configuration. Chief's own CHIEF_* settings count too, exported or not; other shell variables (a
-script's internals) don't.
+configuration. Only true environment variables (exported) are shown, plus Chief's own CHIEF_*
+settings, exported or not. Shell variables that aren't exported (a script's internals) are not shown.
 An exact name is case-sensitive, as in Bash. Know only part of a name? When nothing by that exact
-name is loaded, it lists the loaded functions, aliases and variables whose names contain it, in any
+name is loaded, it lists the loaded functions, aliases and environment variables whose names contain it, in any
 case, and where each one is defined.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
