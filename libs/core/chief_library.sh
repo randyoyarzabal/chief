@@ -9024,11 +9024,32 @@ function __chief_search_help() {
   fi
 }
 
+# The first file:line in the given files that defines an alias or variable (Bash doesn't
+# record where those came from, only functions). Same rule as chief.whereis: the definition
+# starts a statement. Prints nothing when none is found (set at the prompt, or elsewhere).
+function __chief_whereis_first_def() {
+  local kind="$1" name="$2" esc re f hit
+  shift 2
+  esc="$(printf '%s' "$name" | sed 's/[][\\.*^$+?(){}|/]/\\&/g')"
+  if [[ "$kind" == alias ]]; then
+    re="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)alias[[:space:]]+${esc}="
+  else
+    re="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)((export|local|readonly|declare([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+)?${esc}\\+?="
+  fi
+  for f in "$@"; do
+    [[ -f "$f" && -r "$f" ]] || continue
+    hit="$(grep -n -E "$re" "$f" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#' | head -1 | cut -d: -f1)"
+    if [[ -n "$hit" ]]; then echo "${f/#$HOME/\~}:${hit}"; return 0; fi
+  done
+}
+
 # chief.whereis with part of a name: list the loaded functions, aliases and variables whose
 # names contain it. Functions show the file and line Bash loaded them from; variable values are
 # never shown. Returns 1 when nothing matches (the caller then reports "not found").
 function __chief_whereis_partial() {
-  local part="$1" f line file shown=0 max=40
+  local part="$1" f line file shown=0 max=40 where
+  shift
+  local -a files=("$@")   # the files chief.whereis searches: aliases and variables are found there
   local -a funcs=() aliases=() vars=()
   mapfile -t funcs < <(compgen -A function | grep -F -- "$part" | grep -v '^_' | sort)
   mapfile -t aliases < <(compgen -a | grep -F -- "$part" | sort)
@@ -9054,11 +9075,13 @@ function __chief_whereis_partial() {
     (( shown++ < max )) || break
     local def
     def="$(alias "$f" 2>/dev/null)"
-    echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}"
+    where="$(__chief_whereis_first_def alias "$f" "${files[@]}")"
+    echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}${where:+  ${CHIEF_COLOR_CYAN}(${where})${CHIEF_NO_COLOR}}"
   done
   for f in "${vars[@]}"; do
     (( shown++ < max )) || break
-    echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
+    where="$(__chief_whereis_first_def var "$f" "${files[@]}")"
+    echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden${where:+; ${where}})${CHIEF_NO_COLOR}"
   done
   local total=$(( ${#funcs[@]} + ${#aliases[@]} + ${#vars[@]} ))
   (( total > max )) && echo -e "  ${CHIEF_COLOR_YELLOW}... and $(( total - max )) more; try a longer part of the name.${CHIEF_NO_COLOR}"
@@ -9284,14 +9307,14 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     if $is_alias; then
       local alias_def
       alias_def=$(alias "$name" 2>/dev/null)
-      echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${alias_def}"
+      echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${name}${CHIEF_NO_COLOR}=${alias_def#alias "$name"=}"
     fi
     echo
   fi
 
   # Only part of a name? List the loaded names that contain it (functions with where they're defined).
   if ! $is_var && ! $is_func && ! $is_alias; then
-    __chief_whereis_partial "$name" && return 0
+    __chief_whereis_partial "$name" "${search_files[@]}" && return 0
   fi
 
   # Summary
