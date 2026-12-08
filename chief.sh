@@ -200,10 +200,16 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
     PROMPT_COMMAND="__chief_build_git_prompt${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
   fi
   # A style this Bash can't draw, or a name Chief doesn't know: say so once, use legacy.
+  # Font note for blocks/classic too: shared settings can set the style without going through
+  # chief.config set, which is where the font check used to run only.
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
     legacy) ;;
     blocks|classic|lean)
-      __chief_prompt_styles_ok || echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2 ;;
+      if ! __chief_prompt_styles_ok; then
+        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2
+      else
+        __chief_prompt_font_check --no-ask
+      fi ;;
     *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); using the legacy prompt." >&2 ;;
   esac
   # When each command starts, for the right side's timer: PS0 (Bash 4.4+) is expanded just
@@ -217,3 +223,11 @@ unset __CHIEF_PS1_HOST
 
 # Last: run what the shared/personal profile queued with chief.on_startup (once per shell).
 __chief_run_on_startup
+
+# Job control stayed off for start-up (see __chief_load_library) so macOS bash would not
+# print "child setpgid: Operation not permitted" for the SSH spinner, hostname, or
+# on_startup commands (e.g. curl/wttr). Put it back now for the interactive session.
+if [[ -n ${__CHIEF_STARTUP_RESTORE_MONITOR:-} ]]; then
+  set -m || true
+  unset __CHIEF_STARTUP_RESTORE_MONITOR
+fi

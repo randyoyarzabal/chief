@@ -457,10 +457,11 @@ pass_fail "complete versions: next patch, minor and major after a release" \
 out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; COMP_WORDS=(chief.release publish --next ""); COMP_CWORD=3; __chief_complete; echo "[${COMPREPLY[*]}]"')"
 pass_fail "complete: chief.release publish --next offers the next versions" \
     "$( [[ "$out" == *v3.* && "$out" == *v4.0.0* ]]; echo $?)" "$out"
-out="$(lib_eval 'mkdir -p "$HOME/.ssh"; printf "Host github.com lab-* *.example\n  HostName x\nHost rackpi wolfman\n" >"$HOME/.ssh/config"; echo "[$(__chief_complete_ssh_hosts)]"')"
+# Isolate HOME so these fixtures never write the developer's real ~/.ssh.
+out="$(lib_eval 'th=$(mktemp -d); export HOME="$th"; mkdir -p "$HOME/.ssh"; printf "Host github.com lab-* *.example\n  HostName x\nHost rackpi wolfman\n" >"$HOME/.ssh/config"; echo "[$(__chief_complete_ssh_hosts)]"; rm -rf "$th"')"
 pass_fail "complete SSH hosts: Host names, not wildcards" \
     "$( [[ "$out" == *github.com* && "$out" == *rackpi* && "$out" == *wolfman* && "$out" != *lab-* && "$out" != *'*.example'* ]]; echo $?)" "$out"
-out="$(lib_eval 'd=$(__chief_ssh_keys_path); mkdir -p "$d"; touch "$d/github.key" "$d/work.key"; echo "[$(__chief_complete_ssh_keys)]"')"
+out="$(lib_eval 'th=$(mktemp -d); export HOME="$th"; unset CHIEF_CFG_SSH_KEYS_PATH; d=$(__chief_ssh_keys_path); mkdir -p "$d"; touch "$d/github.key" "$d/work.key"; echo "[$(__chief_complete_ssh_keys)]"; rm -rf "$th"')"
 pass_fail "complete SSH keys: *.key names and the name without .key" \
     "$( [[ "$out" == *github.key* && "$out" == *' github '* && "$out" == *work.key* && "$out" == *' work'* ]]; echo $?)" "$out"
 out="$(lib_eval 'td=$(mktemp -d); git -C "$td" init -q -b main; git -C "$td" commit -q --allow-empty -m one; git -C "$td" tag v1; git -C "$td" checkout -q -b feature/x; cd "$td"; echo "b=[$(__chief_complete_git branches)] t=[$(__chief_complete_git tags)]"; cd /; rm -rf "$td"')"

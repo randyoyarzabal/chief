@@ -208,8 +208,14 @@ function __chief_load_library() {
   __chief_framework_print "library reloaded." "$1"
   # Job control was already off in a non-interactive shell. Restoring it only
   # when this reload turned it off keeps a successful reload from returning failure.
-  if $__chief_monitor; then
+  # During first start-up (__CHIEF_STARTUP), leave monitor off: chief.sh still runs the
+  # SSH spinner, update checks, hostname, and chief.on_startup (e.g. curl/wttr). Putting
+  # job control back here makes macOS bash print "child setpgid: Operation not permitted"
+  # for those. chief.sh restores it after __chief_run_on_startup.
+  if $__chief_monitor && [[ -z ${__CHIEF_STARTUP:-} ]]; then
     set -m
+  elif $__chief_monitor; then
+    __CHIEF_STARTUP_RESTORE_MONITOR=1
   fi
 }
 
@@ -1714,15 +1720,31 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Clone, or reuse an existing clone of the same repo. A non-empty local
   # plugins folder (not that clone) is moved aside first — same as chief.plugin update.
+  # A clone of a different URL (e.g. an old shared repo) can be moved aside too, after ask.
   local cloned_now=false
   if [[ -d "$dir/.git" ]]; then
     local origin
     origin="$(git -C "$dir" remote get-url origin 2>/dev/null)"
-    if [[ "$origin" != "$url" ]]; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $(__chief_tilde "$dir") is already a clone of ${origin:-another repo}. Pick another place with --dir." >&2
-      return 1
+    if [[ -n "$origin" && "$origin" != "$url" ]]; then
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} $(__chief_tilde "$dir") is a clone of ${CHIEF_COLOR_CYAN}${origin}${CHIEF_NO_COLOR}, not ${CHIEF_COLOR_CYAN}${url}${CHIEF_NO_COLOR}."
+      if { : </dev/tty; } 2>/dev/null && chief.etc_ask-yes-or-no "Move it aside and clone the new repo into $(__chief_tilde "$dir")?"; then
+        if ! __chief_backup_local_plugins "$dir"; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not back up $(__chief_tilde "$dir"). Nothing was changed." >&2
+          return 1
+        fi
+        echo -e "${CHIEF_COLOR_BLUE}Cloning${CHIEF_NO_COLOR} ${url} into $(__chief_tilde "$dir")..."
+        if ! git clone -q ${branch:+--branch "$branch"} "$url" "$dir"; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git clone failed (see git's message above). The previous clone is in the backup path above." >&2
+          return 1
+        fi
+        cloned_now=true
+      else
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Refusing to reuse a clone of another repo. Re-run and confirm, or pick another place with --dir." >&2
+        return 1
+      fi
     fi
-  else
+  fi
+  if [[ "$cloned_now" == false && ! -d "$dir/.git" ]]; then
     if [[ -e "$dir" ]]; then
       if ! __chief_backup_local_plugins "$dir"; then
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not back up $(__chief_tilde "$dir"). Nothing was changed." >&2
@@ -3099,19 +3121,34 @@ function __chief_load_ssh_keys() {
     fi
   done
 
-  local agent_n parts=()
+  # Name the keys in the summary (reload/start-up only showed counts before).
+  local agent_n parts=() names
+  __chief_ssh_join_names() { local IFS=', '; echo "$*"; }
   agent_n="$(__chief_ssh_agent_key_count)"
-  (( added > 0 )) && parts+=("${added} added")
-  (( already > 0 )) && parts+=("${already} already loaded")
-  (( needs_pass > 0 )) && parts+=("${needs_pass} needs a passphrase")
-  (( failed > 0 )) && parts+=("${failed} failed")
-  (( ${#parts[@]} == 0 )) && parts+=("no keys in ${show}")
+  if (( added > 0 )); then
+    names="$(__chief_ssh_join_names "${added_names[@]}")"
+    parts+=("${added} added (${names})")
+  fi
+  if (( already > 0 )); then
+    names="$(__chief_ssh_join_names "${already_names[@]}")"
+    parts+=("${already} already loaded (${names})")
+  fi
+  if (( needs_pass > 0 )); then
+    names="$(__chief_ssh_join_names "${pass_names[@]}")"
+    parts+=("${needs_pass} needs a passphrase (${names})")
+  fi
+  if (( failed > 0 )); then
+    names="$(__chief_ssh_join_names "${fail_names[@]}")"
+    parts+=("${failed} failed (${names})")
+  fi
+  (( ${#parts[@]} == 0 )) && parts+=("no *.key/*.private in ${show}")
   parts+=("${agent_n} in the agent")
   __CHIEF_SSH_LOAD_SUMMARY=""
   local p
   for p in "${parts[@]}"; do
     __CHIEF_SSH_LOAD_SUMMARY+="${__CHIEF_SSH_LOAD_SUMMARY:+ · }${p}"
   done
+  unset -f __chief_ssh_join_names
 
   if $verbose_mode && ! $summary_mode; then
     ((${#added_names[@]})) && __chief_print "Added: ${added_names[*]}" --verbose
@@ -4177,6 +4214,10 @@ function __chief_spin() {
   local __cs_msg="$1" __cs_cmd="$2" __cs_var="${3:-}" __cs_out __cs_rc __cs_pid __cs_f=0 __cs_monitor=false
   local -a __cs_frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   local -a __cs_classic=('|' '/' '-' '\')
+  # Monitor off before any external command (mktemp, stty, backgrounded work). Doing
+  # mktemp first with job control on is enough for macOS bash to print setpgid.
+  [[ $- == *m* ]] && __cs_monitor=true && set +m
+  __CHIEF_SPIN_MONITOR=$__cs_monitor
   # Name-only temp: shell > creates it (noclobber-safe on macOS/Linux/WSL). mktemp alone
   # creates an empty file first, and > into that fails when noclobber is on.
   __cs_out="$(mktemp -u "${TMPDIR:-/tmp}/chief-spin.XXXXXX" 2>/dev/null)" \
@@ -4191,10 +4232,6 @@ function __chief_spin() {
   __CHIEF_SPIN_INTR=false
   trap '__chief_spin_interrupted' INT
   if __chief_steps_live_ok; then
-    # Same window as __chief_steps_exec: monitor mode off before the background command
-    # and the spinner's sleep, or macOS bash prints "child setpgid (N to N)".
-    [[ $- == *m* ]] && __cs_monitor=true && set +m
-    __CHIEF_SPIN_MONITOR=$__cs_monitor
     __chief_steps_width
     __cs_msg="$(__chief_steps_fit "$__cs_msg" $((__CHIEF_STEPS_COLS - 6)))"
     __cs_pid="$(
@@ -4218,11 +4255,15 @@ function __chief_spin() {
     __cs_rc="$(cat "${__cs_out}.rc" 2>/dev/null)"
     rm -f "${__cs_out}.rc"
     [[ "$__cs_rc" =~ ^[0-9]+$ ]] || __cs_rc=1
-    if $__cs_monitor; then set -m || true; fi
   else
     # A subshell, as in terminal mode: an "exit" in the command must not end the caller.
     ( set +m; eval "$__cs_cmd" ) >"$__cs_out" 2>&1
     __cs_rc=$?
+  fi
+  # Do not put job control back mid start-up (chief.sh owns that). chief.reload and
+  # other callers that had monitor on get it back here.
+  if $__cs_monitor && [[ -z ${__CHIEF_STARTUP_RESTORE_MONITOR:-} ]]; then
+    set -m || true
   fi
   # Interrupted: the handler already stopped the command, removed the temp files and put the
   # old Ctrl+C handling back (once). Don't touch the trap again; stop here with 130.
@@ -4743,6 +4784,18 @@ Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.conf
   fi
   
   if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]]; then
+    # Configured URL vs what this folder actually clones — catch an old shared repo still in place.
+    local __cpu_origin="" __cpu_want="${CHIEF_CFG_PLUGINS_GIT_REPO:-}"
+    if [[ -n "$__cpu_want" && -d "${CHIEF_CFG_PLUGINS_PATH:-}/.git" ]]; then
+      __cpu_origin="$(git -C "$CHIEF_CFG_PLUGINS_PATH" remote get-url origin 2>/dev/null)"
+      if [[ -n "$__cpu_origin" && "$__cpu_origin" != "$__cpu_want" ]]; then
+        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugins folder $(__chief_tilde "$CHIEF_CFG_PLUGINS_PATH") clones ${CHIEF_COLOR_CYAN}${__cpu_origin}${CHIEF_NO_COLOR},"
+        echo -e "  but CHIEF_CFG_PLUGINS_GIT_REPO is ${CHIEF_COLOR_CYAN}${__cpu_want}${CHIEF_NO_COLOR}."
+        echo -e "  Updating would pull the old remote. Point this host at the right repo:"
+        echo -e "  ${CHIEF_COLOR_GREEN}chief.plugin repo ${__cpu_want}${CHIEF_NO_COLOR}"
+        return 1
+      fi
+    fi
     # Check for local changes before updating (unless --force is used)
     if [[ "$1" != "--force" ]] && __chief_check_plugins_local_changes; then
       echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes detected in plugins directory: ${CHIEF_CFG_PLUGINS_PATH}"
