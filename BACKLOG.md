@@ -21,34 +21,47 @@ Planned work for Chief, not yet scheduled. Open items are `- [ ]`; when one ship
 - [ ] **Streamline the `chief.reload` (and start-up) screen, SSH key loading included.** Today a
   reload prints a framed list (`│ ...`), and SSH key loading then breaks out of the frame with three
   lines of its own (the keys directory, "Loading key:" with the full path, then the same names again).
-  Other lines read as notes for maintainers, not status. Aim for one short line per part, all inside
-  the frame, in the order the work happens, for example:
+  Other lines read as notes for maintainers, not status. Aim for one short line per part, as steps, in the
+  order the work happens, for example:
 
   ```
   Chief (cf) — reloading…
-  │ library   reloaded
-  │ core      etc, git, python, secrets, ssh, ssl · off: aws, openshift, vault
-  │ contrib   ddc, kvm
-  │ user      <your plugins>
-  │ secrets   shared file, loaded at start-up 00:25 (gpg, keychain)
-  │ ssh       1 key added · 3 in the agent
+    ✓ library   reloaded
+    ✓ core      etc, git, python, secrets, ssh, ssl · off: aws, openshift, vault
+    ✓ contrib   ddc, kvm
+    ✓ user      <your plugins>
+    ✓ secrets   shared file, loaded at start-up 00:25 (gpg, keychain)
+    ⠋ ssh       adding keys…            (spinner while running; becomes ✓ 1 key added · 3 in the agent)
   Chief — ready (0.8s).
   ```
+
+  - **Use Chief's step progress UI** (`__chief_steps_begin` / `_start` / `_done` / `_skip` / `_fail` /
+    `_note` / `_end`, the same as `chief.release` and `ddc.setup`) instead of the hand-built `│` frame.
+    That gives a spinner on the running step, ✓ / ↷ / ✗ per part, and plain output when stdout isn't a
+    terminal, `NO_COLOR` is set, or `CHIEF_STEPS_PLAIN=1`. Things to solve:
+    - Reloading re-sources `chief_library.sh`, which resets the `__CHIEF_STEPS_*` state at top level.
+      Begin the steps after the library is reloaded, or keep the state across the re-source.
+    - `ssh-add` and the secrets password (gpg, keychain) may prompt. Don't run those through
+      `__chief_steps_exec`, which captures output: end the spinner line before a prompt can appear,
+      then resume.
+    - Start-up must stay fast and quiet. Only use the spinner where a step can take noticeable time
+      (ssh keys, secrets, a git plugin pull), and keep the default screen as short as the mock-up.
 
   - **Header:** fold "aliased as cf." into the title line; don't spend a line on it.
   - **Order:** "library reloaded." comes after the plugin lists today, though the library loads
     first. Print each part when it finishes, in load order.
-  - **Labels:** line up `core`, `contrib`, `dev`, `user`, `secrets`, `ssh` as a column.
+  - **Labels:** line up `library`, `core`, `contrib`, `dev`, `user`, `secrets`, `ssh` as a column after the step mark.
   - **Secrets line:** "The core secrets plugin found a shared secrets file under your plugins tree:
     loaded at start-up (CHIEF_CFG_SECRETS_LOAD) at ... · silent (--quiet)" becomes the facts only:
     which file (shared or host), when it was loaded, the cipher, where the password comes from. Say
     whether this reload loaded it again or kept the start-up copy. Setting names and flags go in
     `chief.secrets_* --help`, not here.
-  - **SSH, inside the frame:** one `ssh` line ("N added, M already loaded, K in the agent"). With
+  - **SSH as a step:** one `ssh` line ("N added, M already loaded, K in the agent"). With
     `--verbose` (or `chief.ssh_load-keys` run by hand), one line per key saying what happened: added,
     already in the agent, needs a passphrase, or failed. Show paths with `~`, and name each key once.
   - **Problems stand out:** a warning (key limit, a plugin that failed to load, a legacy key name) is
-    one yellow line in the frame, with the command that fixes it. Everything else stays plain.
+    one yellow `__chief_steps_note` line under its step, with the command that fixes it; a failed
+    step is ✗ with its hint. Everything else stays plain.
   - **Legacy key names:** say when a key uses the old `.private` name and how to rename it to `.key`.
     The key-limit hint's "Your keys:" line lists only `*.key`, so a `.private` key is loaded but never
     named there.
