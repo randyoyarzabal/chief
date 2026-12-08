@@ -4898,6 +4898,27 @@ function chief.update() {
   return $__chief_update_rc
 }
 
+# After an explicit chief.update: shared plugins and this host's config are separate
+# from the Chief checkout. Offer each once. Skip config when this run already asked
+# (the template changed). Skip plugins when this host has no remote plugins repo.
+# Not used for the silent start-up check. Usage: __chief_update_offer_followups [config-asked]
+function __chief_update_offer_followups() {
+  local config_asked="${1:-false}"
+  [[ -t 0 ]] || return 0
+  if [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == remote && -n ${CHIEF_CFG_PLUGINS_GIT_REPO:-} ]]; then
+    echo ""
+    if chief.etc_ask-yes-or-no "Update shared plugins (chief.plugin update) now?"; then
+      chief.plugin update || true
+    fi
+  fi
+  if [[ "$config_asked" != true ]]; then
+    echo ""
+    if chief.etc_ask-yes-or-no "Update this host's config from the template (chief.config update) now?"; then
+      chief.config update || true
+    fi
+  fi
+}
+
 function __chief_update_run() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.update
 
@@ -4918,7 +4939,8 @@ ${CHIEF_COLOR_BLUE}Update Process:${CHIEF_NO_COLOR}
 3. Switch to target branch if needed (main/dev)
 4. Pull latest Chief version from target branch
 5. Reload Chief environment
-6. Return to original directory
+6. Offer to update shared plugins (chief.plugin update) and this host's config (chief.config update)
+7. Return to original directory
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
 - Only updates Chief core files
@@ -5070,6 +5092,9 @@ You can also manually update by running git pull in the Chief directory.
         fi
       fi
       __chief_migrations_run --quiet
+      if ! $startup; then
+        __chief_update_offer_followups "$template_changed"
+      fi
       return 0
     else
       echo -e "${CHIEF_COLOR_YELLOW}Branch switch cancelled. Continuing with update check on current branch.${CHIEF_NO_COLOR}"
@@ -5181,8 +5206,14 @@ You can also manually update by running git pull in the Chief directory.
         fi
       fi
       __chief_migrations_run --quiet
+      if ! $startup; then
+        __chief_update_offer_followups "$template_changed"
+      fi
     else
       echo -e "${CHIEF_COLOR_YELLOW}Update skipped.${CHIEF_NO_COLOR}"
+      if ! $startup; then
+        __chief_update_offer_followups
+      fi
     fi
   else
     if ! $startup; then
@@ -5195,6 +5226,7 @@ You can also manually update by running git pull in the Chief directory.
       else
         echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
       fi
+      __chief_update_offer_followups
     fi
   fi
 }
