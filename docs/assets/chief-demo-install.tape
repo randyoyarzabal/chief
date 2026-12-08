@@ -9,6 +9,8 @@
 
 # Hide clears CHIEF_* from the recording shell, or the installer finds this host's install.
 # The throwaway home gets a Nerd Font file name, so the blocks style is accepted.
+# The two-line layout and the right side are set while hidden: their reload output
+# doubled the gif's size. After rendering, re-encode to keep it small (see the guide).
 Output docs/assets/chief-demo-install.gif
 
 Set Shell bash
@@ -18,7 +20,7 @@ Set Columns 80
 Set Rows 24
 Set Padding 16
 Set TypingSpeed 100ms
-Set Framerate 24
+Set Framerate 12
 Set Theme { "name": "Chief Dark", "background": "#1c1c1c", "foreground": "#e8e6e3", "black": "#1c1c1c", "red": "#e06c75", "green": "#98c379", "yellow": "#d19a66", "blue": "#61afef", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#e8e6e3", "brightBlack": "#5c6370", "brightRed": "#ff6b6b", "brightGreen": "#b6e890", "brightYellow": "#ffe066", "brightBlue": "#79b8ff", "brightMagenta": "#d2a8ff", "brightCyan": "#7fdbda", "brightWhite": "#ffffff" }
 Env TERM "xterm-256color"
 Env LANG "en_US.UTF-8"
@@ -41,13 +43,11 @@ Type "source ~/.bash_profile && chief.config set -y prompt_style blocks"
 Sleep 500ms
 Enter
 Sleep 6s
-Type "chief.config set -y multiline_prompt true && chief.config set -y prompt_right true"
-Sleep 500ms
+Hide
+Type "chief.config set -y multiline_prompt true >/dev/null && chief.config set -y prompt_right true >/dev/null; clear"
 Enter
-Sleep 8s
-Type "clear"
-Enter
-Sleep 500ms
+Sleep 6s
+Show
 Type "cd ~/.chief"
 Sleep 300ms
 Enter

@@ -916,7 +916,7 @@ env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" bash -c '
 
 **Identity.** Chief-prompt clips use login `riley`, host `devbox`, prompt `riley@devbox`. The demo shell sets `CHIEF_HOST=devbox` and replaces `\u` with `riley`. User plugins enabled: `tf`, `helm`, `ship`, `logs`. Disabled: `scan` (`CHIEF_CFG_PLUGINS_DISABLED_USER=scan`). The demo alias is `c`, so the personal prefix is not on screen. Never the real login, the real hostname, or this machine's user plugins.
 
-**Install.** This clip only. Do not source the demo shell. The prompt is the plain Mac prompt `devbox:~ riley$`, with no git status. Hide exports `HOME=/tmp/ada-install`, creates `.bash_profile` there, removes any previous sandbox install, `cd`s there, unsets `PROMPT_COMMAND`, and sets `PS1='devbox:\W riley\$ '`. The visible command is the quick-install one-liner, with no `HOME=` prefix and no `--local`:
+**Install.** This clip only. Do not source the demo shell. The prompt is the plain Mac prompt `devbox:~ riley$`, with no git status. Hide exports `HOME=/tmp/ada-install`, creates `.bash_profile` there, removes any previous sandbox install, `cd`s there, unsets `PROMPT_COMMAND`, and sets `PS1='devbox:\W riley\$ '`. The visible command is the quick-install one-liner, with no `HOME=` prefix and no `--local`: After rendering, re-encode it (the install output scrolls, so the raw gif is large): `ffmpeg -i docs/assets/chief-demo-install.gif -vf "fps=8,split[a][b];[a]palettegen=max_colors=64:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" /tmp/small.gif`, then copy it back. That keeps it near 300 KB.
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
