@@ -354,8 +354,8 @@ out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo 
 pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
     "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_VERSION=v9.8.0-dev; ${BASH_ALIASES[chief.ver]}')"
-pass_fail "chief.ver ends with the dev release-notes link" \
-    "$( [[ "$(tail -1 <<<"$out")" == "Release notes: "*"/blob/dev/release-notes/v9.8.0-dev.md" ]]; echo $?)" "$out"
+pass_fail "chief.ver ends with the dev release-notes link, then where to report a bug" \
+    "$( [[ "$(tail -2 <<<"$out" | head -1)" == "Release notes: "*"/blob/dev/release-notes/v9.8.0-dev.md" && "$(tail -1 <<<"$out")" == "Report a bug: "*"/issues"* ]]; echo $?)" "$out"
 out="$(lib_eval '__chief_notes_url v3.3.1')"
 pass_fail "__chief_notes_url for a release is the GitHub release" "$( [[ "$out" == *"/releases/tag/v3.3.1" ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_VERSION=v9.8.0-dev; ${BASH_ALIASES[chief.banner]}')"

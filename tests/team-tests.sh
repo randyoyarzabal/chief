@@ -378,8 +378,8 @@ check "plugin repo: clones the repo and points the config at the deep folder, as
 check "plugin repo: reports what the repo holds and applies the shared settings right away" \
   "$( [[ "$out" == *"Found: shared settings, shared profile"*"your settings, your profile"* && "$out" == *"layers=[local shared personal]"* ]]; echo $?)" "$out"
 out="$(start "$HOMEC" -c "chief.plugin repo '$WORK/other.git' --user alice")"
-check "plugin repo: refuses to reuse a folder that's a clone of another repo" \
-  "$( [[ "$out" == *"already a clone of"* ]]; echo $?)" "$out"
+check "plugin repo: with no terminal to ask, refuses to reuse a clone of another repo and leaves it as it was" \
+  "$( [[ "$out" == *"is a clone of"*"not"*"other.git"* && "$out" == *"Refusing to reuse a clone of another repo"* && "$(git -C "$HOMEC/chief_plugins" remote get-url origin)" == "$BARE" ]]; echo $?)" "$out"
 # Non-empty local plugins (not a git clone): move aside, then clone.
 HOMEC2="$WORK/home-c2"; mkdir -p "$HOMEC2/chief_plugins/home"
 printf 'local\n' > "$HOMEC2/chief_plugins/home/keep-me"
