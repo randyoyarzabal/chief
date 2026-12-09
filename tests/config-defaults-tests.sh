@@ -351,6 +351,10 @@ out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SS
 pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 0; }; __chief_prompt_style_note --no-ask; echo rc=$?')"
 pass_fail "Prompt: on WSL there is no font install or detection" "$( [[ "$out" == *"rc=0"* && "$out" != *"Install"* && "$out" != *"DejaVu"* && "$out" != *"none is installed"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 0; }; __chief_prompt_terminal_font() { :; }; __chief_prompt_font_check --startup')"
+pass_fail "Prompt: at start-up, a font installed and a terminal font Chief can't read says nothing" "$( [[ -z "$out" ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 0; }; __chief_prompt_terminal_font() { echo Menlo-Regular; }; __chief_prompt_font_check --startup')"
+pass_fail "Prompt: at start-up, a terminal font that isn't Nerd or Powerline still gets the note" "$( [[ "$out" == *"This terminal is using"*"Menlo-Regular"* ]]; echo $?)" "$out"
 cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"\n' > "$cfgp"
 out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
     source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1

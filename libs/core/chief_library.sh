@@ -3367,11 +3367,16 @@ function __chief_prompt_font_steps() {
 # Nerd font. If none is installed here, offer to install one with the package manager, and
 # say to pick it in the terminal's settings. Over SSH the font comes from the computer you
 # connect from, so only say that. Returns 2 when the font is still missing afterwards
-# (declined, couldn't ask, or the install failed). Usage: __chief_prompt_font_check [--no-ask]
+# (declined, couldn't ask, or the install failed).
+# --startup (chief.sh, every new shell): say nothing when a font is installed
+# but this terminal's font can't be read (a terminal Chief doesn't know, such as an editor's
+# or an app's built-in one): it may well be using it, and a note on every shell is noise.
+# Usage: __chief_prompt_font_check [--no-ask | --startup]
 function __chief_prompt_font_check() {
   case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in blocks|classic) ;; *) return 0 ;; esac
-  local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true
+  local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true startup=false
   [[ "${1:-}" == --no-ask ]] && ask=false
+  [[ "${1:-}" == --startup ]] && startup=true
   if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config set prompt_style lean"
     return 0
@@ -3392,6 +3397,7 @@ function __chief_prompt_font_check() {
     if [[ -n "$termfont" ]] && __chief_prompt_font_name_ok "$termfont"; then
       return 0
     fi
+    $startup && [[ -z "$termfont" ]] && return 0
     if [[ -n "$termfont" ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. This terminal is using ${CHIEF_COLOR_CYAN}${termfont}${CHIEF_NO_COLOR}, so the arrows show as boxes."
     else
