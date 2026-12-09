@@ -84,11 +84,14 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <div class="chief-panel chief-panel-prompt">
 <h2>Prompt</h2>
 <p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in two styles, neither needing a special font: chief (the default), colored text in brackets, and legacy, Chief's original. For themes and icons, keep it off and use Starship or Oh My Bash.</p>
-<pre><code>[randy@mbp][~/project][main *%] ❯</code></pre>
-<p>Put the command on its own line, and add the right side: the last command's status, how long it took and the clock. With Tab completion on, <code>chief.config set</code> completes the setting and its values.</p>
+<pre><code>[riley@devbox][~/project][main *%] ❯</code></pre>
+<p>Put the command on its own line, and add the right side: the last command's status, how long it took and the clock.</p>
 <pre><code>chief.config set multiline_prompt true
-chief.config set prompt_right true
-chief.config set completion true</code></pre>
+chief.config set prompt_right true</code></pre>
+<p>The git marks change as you work: <code>%</code> for a new file, <code>+</code> once it's staged. A failed command turns the arrow red and shows its exit code on the right, and one that takes more than 2 seconds shows how long it took.</p>
+<p><img src="{{ '/assets/chief-demo-prompt.gif' | relative_url }}?v=1" alt="In a git checkout, the branch shows % after a new file and + after git add; ls of a missing file shows ✘ 1 on the right; sleep 3 shows 3s"></p>
+<p>With Tab completion on, <code>chief.config set</code> completes the setting and its values, and the prompt changes right away.</p>
+<pre><code>chief.config set completion true</code></pre>
 <p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=6" alt="Tab completion offers chief and legacy; the prompt switches from chief to legacy and back"></p>
 <p>Both styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
 <p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=2" alt="The chief and legacy prompt styles in a git checkout, each on two lines"></p>

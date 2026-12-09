@@ -260,11 +260,11 @@ CHIEF_CFG_GIT_PROMPT=true
 
 | Style | Looks like |
 |-------|------------|
-| `chief` (default) | Colored text in `[ ]` brackets, in the spirit of Oh My Bash's Brainy theme, with an optional right side: `[randy@mbp][~/project][main *%] ❯` |
-| `legacy` | Chief's original prompt, the lightest: `randy@mbp:~/project (main *%)$` |
+| `chief` (default) | Colored text in `[ ]` brackets, in the spirit of Oh My Bash's Brainy theme, with an optional right side: `[riley@devbox][~/project][main *%] ❯` |
+| `legacy` | Chief's original prompt, the lightest: `riley@devbox:~/project (main *%)$` |
 
 ```text
-┌─[randy@mbp][~/project][main *%]                 [✓][7s][15:07]
+┌─[riley@devbox][~/project][main *%]              [✓][7s][15:07]
 └─❯
 ```
 
