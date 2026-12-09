@@ -5246,16 +5246,33 @@ Run the install script again to reinstall Chief with your backed up configuratio
 # (~/.chief_config.sh), shared, personal, or default (the template's, when no layer sets it).
 # When a higher layer overrides a lower one, the lower value is shown too. The layers are
 # read in a subshell, the same way start-up applies them, so if-blocks count as they do on
-# this host. Used by chief.config list and chief.config set --list.
+# this host. Sorted A-Z; --file-order keeps the config template's order (grouped by topic).
+# Used by chief.config list and chief.config set --list.
 function __chief_config_list() {
+  local file_order=false
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --file-order) file_order=true ;;
+      -\?|--help)
+        echo -e "${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config list [--file-order]
+
+Every setting, its value in effect and the layer it comes from (host, shared, personal or
+default), sorted A-Z.
+  --file-order   In config-file order instead (the template's, grouped by topic)"
+        return 0 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option '$1'. See: chief.config list -?" >&2; return 1 ;;
+    esac
+    shift
+  done
   __chief_require_bash4 "chief.config list" || return 1
-  local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" dir user_dir var layer val
+  local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" dir user_dir var layer val sorter=cat
   local -a vars=()
   local -A seen=() host=() shared=() personal=()
+  $file_order || sorter="env LC_ALL=C sort"
   while IFS= read -r var; do
     [[ -n "${seen[$var]:-}" ]] && continue
     seen[$var]=1; vars+=("$var")
-  done < <(grep -oE '^#?[[:space:]]*CHIEF_CFG_[A-Z0-9_]+=' "$tpl" | sed -E 's/^#?[[:space:]]*//; s/=$//')
+  done < <($sorter < <(grep -oE '^#?[[:space:]]*CHIEF_CFG_[A-Z0-9_]+=' "$tpl" | sed -E 's/^#?[[:space:]]*//; s/=$//'))
   dir="$(__chief_shared_dir 2>/dev/null)"
   user_dir="$(__chief_user_dir 2>/dev/null)"
   # One line per layer and setting: layer<TAB>VAR<TAB>value (only the ones that are set).
@@ -5293,6 +5310,11 @@ function __chief_config_list() {
   echo -e "${CHIEF_COLOR_BLUE}host${CHIEF_NO_COLOR} $(__chief_tilde "${CHIEF_CONFIG}")"
   [[ -n "$dir" && -f "$dir/.chief_shared-config.sh" ]] && echo -e "${CHIEF_COLOR_BLUE}shared${CHIEF_NO_COLOR} $(__chief_tilde "$dir/.chief_shared-config.sh")"
   [[ -n "$dir" && -n "$user_dir" && -f "$user_dir/config.sh" ]] && echo -e "${CHIEF_COLOR_BLUE}personal${CHIEF_NO_COLOR} $(__chief_tilde "$user_dir/config.sh")"
+  if $file_order; then
+    echo -e "In config-file order. Sorted A-Z: ${CHIEF_COLOR_GREEN}chief.config list${CHIEF_NO_COLOR}"
+  else
+    echo -e "Sorted A-Z. In config-file order: ${CHIEF_COLOR_GREEN}chief.config list --file-order${CHIEF_NO_COLOR}"
+  fi
   echo
   for var in "${vars[@]}"; do
     from=default under=""
@@ -5332,7 +5354,8 @@ ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   set <name> <value>     Change one setting
   update                 Add new settings from the template
   migrate                Carry renamed settings, files and commands forward after an update
-  list                   Every setting, its value and the layer it comes from
+  list [--file-order]    Every setting, its value and the layer it comes from (A-Z;
+                         --file-order: in config-file order)
   shared [--personal]    .chief_shared-config.sh: Chief settings for every host
   profile [--personal]   .chief_shared-profile.sh: start-up code for every host
                          (--personal: your copy under users/\$CHIEF_CFG_USER/)
@@ -5409,7 +5432,8 @@ By default, prompts for confirmation before modifying config file. Use --yes to 
 
 ${CHIEF_COLOR_GREEN}Options:${CHIEF_NO_COLOR}
   --list, -l     Every setting with the value in effect and the layer it came from
-                 (host, shared, personal or default); same as chief.config list
+                 (host, shared, personal or default), sorted A-Z; same as chief.config list
+                 (add --file-order for config-file order)
   --yes, -y      Skip confirmation prompt (non-interactive mode for scripting)
                  Can be placed anywhere in the argument list
   --shared       Set it in the shared settings (chief.config shared): every host using the
@@ -5495,9 +5519,9 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     return
   fi
 
-  # Handle --list option
+  # Handle --list option (--file-order may follow)
   if [[ $1 == "--list" || $1 == "-l" ]]; then
-    __chief_config_list
+    __chief_config_list "${@:2}"
     return
   fi
 
@@ -9421,7 +9445,7 @@ function __chief_complete() {
       migrate) optsrc=__chief_config_migrate_cmd ;;
       shared) optsrc=__chief_shared_config_command ;;
       profile) optsrc=__chief_shared_profile_edit ;;
-      list) optsrc="" ;;
+      list) optsrc=__chief_config_list ;;
     esac
   elif [[ ( "$base" == chief.secrets || "$base" == chief.release ) && -n "${args[0]:-}" ]]; then
     optsrc="__chief_${base#chief.}_cmd_${args[0]}"

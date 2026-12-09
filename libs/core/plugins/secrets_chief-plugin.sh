@@ -1568,7 +1568,8 @@ function __chief_secrets_loaded_desc() {
     "saved password (file)") pw="file store" ;;
   esac
   desc="loaded ${origin} at ${t} · ${backend} · password: ${pw}"
-  [[ "$quiet" == "yes" ]] && desc+=" · ${CHIEF_COLOR_YELLOW}silent (--quiet)${CHIEF_NO_COLOR}"
+  # Chief's own start-up load is always quiet, so saying so there tells you nothing.
+  [[ "$quiet" == "yes" && "$origin" != "at start-up"* ]] && desc+=" · ${CHIEF_COLOR_YELLOW}silent (--quiet)${CHIEF_NO_COLOR}"
   printf '%s' "$desc"
 }
 

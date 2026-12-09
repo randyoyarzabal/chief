@@ -63,7 +63,8 @@ chief.plugin mytools
 
 ```bash
 # Every setting: the value in effect and the layer it came from (host, shared, personal, default)
-chief.config list                   # same as chief.config set --list
+chief.config list                   # sorted A-Z; same as chief.config set --list
+chief.config list --file-order      # in config-file order, grouped by topic
 
 # Set configuration values
 chief.config set PROMPT true

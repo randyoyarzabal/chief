@@ -39,7 +39,8 @@ chief.config set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts 
 
 # Every setting: the value in effect, the layer it came from (host, shared, personal or
 # default) and what it overrides
-chief.config list                   # same as chief.config set --list
+chief.config list                   # sorted A-Z; same as chief.config set --list
+chief.config list --file-order      # in config-file order, grouped by topic
 
 # Update configuration with new template options (perfect for upgrades)
 chief.config update                   # Add missing options, handle renames, drop retired settings
@@ -455,7 +456,7 @@ Settings apply in this order, later ones winning: this host's `~/.chief_config.s
 - **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_CHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
 - `chief.config update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
 
-To see what's in effect and where each value comes from, run `chief.config list` (or `chief.config set --list`). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
+To see what's in effect and where each value comes from, run `chief.config list` (or `chief.config set --list`). Settings are sorted A-Z (`--file-order` lists them in the config file's order, grouped by topic). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
 
 ```
   PROMPT                       shared   "true"  (overrides host: "false")
