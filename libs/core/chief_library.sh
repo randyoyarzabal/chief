@@ -2587,7 +2587,7 @@ function __chief_banner_indicator() {
         update_branch="$(__chief_update_branch)"
         __chief_update_branch_auto && auto_tag=", auto"
         if [[ "${update_branch}" == "dev" ]]; then
-          printf '%s' "tracking: ${CHIEF_COLOR_YELLOW}${update_branch} ${CHIEF_COLOR_RED}(bleeding-edge${auto_tag})${CHIEF_NO_COLOR}"
+          printf '%s' "tracking: ${CHIEF_COLOR_YELLOW}${update_branch}${auto_tag:+ ${CHIEF_COLOR_CYAN}(${auto_tag#, })}${CHIEF_NO_COLOR}"
         elif [[ "${update_branch}" == "main" ]]; then
           printf '%s' "tracking: ${CHIEF_COLOR_GREEN}${update_branch} ${CHIEF_COLOR_CYAN}(stable${auto_tag})${CHIEF_NO_COLOR}"
         else
@@ -2608,6 +2608,13 @@ function __chief_list_count() {
   echo "${#items[@]}"
 }
 
+# The banner's version line color: a mid gray (256-color 244) that reads on light and dark
+# backgrounds alike. Nothing when colors are off.
+function __chief_banner_muted() {
+  [[ -n "${CHIEF_NO_COLOR:-}" ]] && printf '\033[38;5;244m'
+  return 0
+}
+
 # The "secrets" indicator: loaded / loaded (N) / loaded, silent / not loaded. At start-up it
 # says "found" instead: the banner prints before ~/.bash_profile gets a chance to load them.
 # Hidden when the secrets plugin is off, or there's no secrets file and nothing is loaded.
@@ -2615,8 +2622,12 @@ function __chief_banner_secrets() {
   declare -F __chief_secrets_loaded_desc >/dev/null || return 0
   local n=${#CHIEF_SECRETS_LOADED[@]} silent=false f
   if (( n > 0 )); then
+    # "silent" only for a load you made quiet; Chief's own start-up load is always quiet.
+    local e o
     for f in "${!CHIEF_SECRETS_LOADED[@]}"; do
-      [[ "${CHIEF_SECRETS_LOADED[$f]##*|}" == "yes" ]] && silent=true
+      e="${CHIEF_SECRETS_LOADED[$f]}"
+      IFS='|' read -r _ _ o _ _ <<<"$e"
+      [[ "${e##*|}" == "yes" && "$o" != "at start-up"* ]] && silent=true
     done
     local text="secrets: ${CHIEF_COLOR_GREEN}loaded"
     (( n > 1 )) && text+=" (${n})"
@@ -2682,7 +2693,7 @@ function __chief.banner {
       (( j >= cfirst )) && cslot="${slots[$((j - cfirst))]:-}"
       echo -e "${CHIEF_COLOR_YELLOW}${small[$j]}${CHIEF_NO_COLOR}${cslot}${CHIEF_NO_COLOR}"
     done
-    echo -e "${CHIEF_VERSION} [${PLATFORM}]"
+    echo -e "$(__chief_banner_muted)${CHIEF_VERSION} [${PLATFORM}]${CHIEF_NO_COLOR}"
     __chief_stale_hint
     return 0
   fi
@@ -2703,7 +2714,7 @@ function __chief.banner {
     (( i >= first )) && slot="${slots[$((i - first))]:-}"
     echo -e "${CHIEF_COLOR_YELLOW}${pad}${CHIEF_NO_COLOR}${slot}${CHIEF_NO_COLOR}"
   done
-  echo -e "${CHIEF_COLOR_YELLOW}\___/_/ /_/_/\___/_/ ${CHIEF_NO_COLOR}${CHIEF_VERSION} [${PLATFORM}]"
+  echo -e "${CHIEF_COLOR_YELLOW}\___/_/ /_/_/\___/_/ ${CHIEF_NO_COLOR}$(__chief_banner_muted)${CHIEF_VERSION} [${PLATFORM}]${CHIEF_NO_COLOR}"
   __chief_stale_hint
 }
 
@@ -3248,9 +3259,9 @@ function __chief_load_ssh_keys() {
   fi
 
   if [[ "${1}" == '--verbose' ]] || $verbose_mode; then
-    __chief_ssh_key_limit_hint "$(__chief_ssh_agent_key_count)" --always
+    __chief_ssh_key_limit_hint "$(__chief_ssh_offered_key_count)" --always
   else
-    __chief_ssh_key_limit_hint "$(__chief_ssh_agent_key_count)"
+    __chief_ssh_key_limit_hint "$(__chief_ssh_offered_key_count)"
   fi
   (( failed == 0 ))
 }
@@ -4360,8 +4371,10 @@ Supported key file patterns:
 This supports RSA, ed25519, and other key types. Symlinks are allowed for selective loading.
 Note: Standard SSH keys (id_rsa, id_ed25519, etc.) are automatically used by SSH clients and don't need to be loaded.
 
-Many keys: SSH servers count every key offered and disconnect after MaxAuthTries (often 3-6), so with
-${CHIEF_SSH_KEYS_WARN_AT}+ keys loaded the right one may never be tried (\"Too many authentication failures\").
+Many keys: SSH servers count every key offered (ssh-agent keys plus ~/.ssh/id_*) and may disconnect
+after their own limit (MaxAuthTries, often 3-6), so with ${CHIEF_SSH_KEYS_WARN_AT}+ keys the right one may never be
+tried (\"Too many authentication failures\"). The warning is quiet when \"Host *\" sets IdentitiesOnly yes,
+and off with: chief.config set ssh_key_limit_warn false
 Pin a key to each host so ssh offers only that key: chief.ssh_host-key <host> <key>
 Check which hosts are pinned: chief.ssh_status
 "
@@ -4443,13 +4456,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Key-limit check: many agent keys + hosts that don't pin a key
   local agent_keys cfg missing
-  agent_keys=$(__chief_ssh_agent_key_count)
+  agent_keys=$(__chief_ssh_offered_key_count)
   cfg="${CHIEF_SSH_CONFIG:-$HOME/.ssh/config}"
   echo
   echo -e "${CHIEF_COLOR_BLUE}Key pinning (${cfg}):${CHIEF_NO_COLOR}"
-  # Only matters when many keys are in the agent; stay quiet otherwise.
+  # Only matters when ssh would offer many keys (agent plus ~/.ssh/id_*); quiet otherwise.
   if [[ "$agent_keys" -lt "${CHIEF_SSH_KEYS_WARN_AT}" ]]; then
-    echo -e "${CHIEF_COLOR_GREEN}${agent_keys} key(s) in ssh-agent: under the limit, nothing to pin.${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_GREEN}ssh offers ${agent_keys} key(s) (ssh-agent plus ~/.ssh/id_*): few enough, nothing to pin.${CHIEF_NO_COLOR}"
     return 0
   fi
   if [[ ! -f "$cfg" ]]; then
@@ -4461,7 +4474,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     elif [[ -z "$missing" ]]; then
       echo -e "${CHIEF_COLOR_GREEN}Every named host pins its key (IdentitiesOnly yes).${CHIEF_NO_COLOR}"
     else
-      echo -e "Hosts without ${CHIEF_COLOR_CYAN}IdentitiesOnly yes${CHIEF_NO_COLOR} (ssh may offer every agent key):"
+      echo -e "Hosts without ${CHIEF_COLOR_CYAN}IdentitiesOnly yes${CHIEF_NO_COLOR} (ssh may offer them every key):"
       echo "$missing" | sed 's/^/  • /'
       echo -e "Fix one with: ${CHIEF_COLOR_GREEN}chief.ssh_host-key <host> <key>${CHIEF_NO_COLOR}   (preview with --dry-run)"
       __chief_ssh_key_names_line
@@ -4482,22 +4495,49 @@ function __chief_ssh_agent_key_count() {
   echo "$out" | grep -c .
 }
 
-# Explain the key-limit problem and the fix when many keys are loaded.
+# How many keys ssh offers a host that doesn't pin one: every key in ssh-agent, plus each
+# default identity file (~/.ssh/id_rsa, id_ed25519, ...) whose key isn't already in the agent
+# (ssh tries those too). A default file without a .pub next to it counts as one more.
+function __chief_ssh_offered_key_count() {
+  local count fps="" f fp
+  count=$(__chief_ssh_agent_key_count)
+  if (( count > 0 )); then
+    fps=" $(ssh-add -l 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+  fi
+  for f in "$HOME"/.ssh/id_rsa "$HOME"/.ssh/id_ecdsa "$HOME"/.ssh/id_ecdsa_sk "$HOME"/.ssh/id_ed25519 \
+           "$HOME"/.ssh/id_ed25519_sk "$HOME"/.ssh/id_xmss "$HOME"/.ssh/id_dsa; do
+    [[ -f "$f" ]] || continue
+    if [[ -f "$f.pub" ]]; then
+      fp=$(ssh-keygen -lf "$f.pub" 2>/dev/null | awk '{print $2}')
+      [[ -n "$fp" && "$fps" == *" $fp "* ]] && continue
+    fi
+    count=$((count + 1))
+  done
+  echo "$count"
+}
+
+# Explain the key-limit problem and the fix when ssh would offer many keys.
 # Usage: __chief_ssh_key_limit_hint <key_count> [--always]
-#   Without --always the hint is shown once per machine (marker under XDG state dir).
+#   Without --always the hint is shown once per machine (marker under XDG state dir), and not
+#   at all with CHIEF_CFG_SSH_KEY_LIMIT_WARN=false. Quiet when "Host *" sets IdentitiesOnly yes:
+#   then ssh offers each host only the keys named for it.
 function __chief_ssh_key_limit_hint() {
   local count="${1:-0}"
   [[ "$count" -ge "${CHIEF_SSH_KEYS_WARN_AT}" ]] || return 0
+  [[ "$(__chief_ssh_hosts_without_identitiesonly 2>/dev/null)" == "__ALL__" ]] && return 0
   local marker="${XDG_STATE_HOME:-$HOME/.local/state}/chief/ssh-key-limit-hint-shown"
   if [[ "$2" != "--always" ]]; then
+    __chief_true "${CHIEF_CFG_SSH_KEY_LIMIT_WARN:-true}" || return 0
     [[ -f "$marker" ]] && return 0
     mkdir -p "$(dirname "$marker")" 2>/dev/null && touch "$marker" 2>/dev/null
   fi
-  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${count} keys are loaded in ssh-agent. Servers may stop before the right one is tried"
-  echo -e "(\"Too many authentication failures\"). Pin one key per host:"
+  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ssh may offer ${count} keys (ssh-agent plus ~/.ssh/id_*) to a host that doesn't pin one."
+  echo -e "Each counts as a try, and the server decides how many it allows (often 3 to 6), so it may"
+  echo -e "disconnect before the right one (\"Too many authentication failures\"). Pin one key per host:"
   echo -e "  ${CHIEF_COLOR_GREEN}chief.ssh_status${CHIEF_NO_COLOR}                  list hosts that don't pin a key"
   echo -e "  ${CHIEF_COLOR_GREEN}chief.ssh_host-key <host> <key>${CHIEF_NO_COLOR}   pin one (add --dry-run to preview)"
   __chief_ssh_key_names_line
+  echo -e "  Once they're pinned: ${CHIEF_COLOR_GREEN}chief.config set ssh_key_limit_warn false${CHIEF_NO_COLOR}"
 }
 
 # Print the key names chief.ssh_host-key accepts (from the keys directory), if any.
@@ -5456,6 +5496,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   BASH_WARN                 Warn at start-up if Bash is older than 4.0 (true/false)
   HINTS                     Show/hide startup hints (true/false)
   VERBOSE                   Enable verbose output (true/false)
+  STARTUP_STEPS             Show secrets and SSH keys as step lines at start-up (true/false)
   CHECK_UPDATES         Check for Chief updates at start-up and ask before updating (true/false)
   UPDATE_BRANCH             Branch to track for updates (any valid Git branch) 
   CONFIG_SET_INTERACTIVE    Enable/disable confirmation prompts (true/false)
@@ -5483,6 +5524,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   COLORED_LS                Enable colored ls output (true/false)
   COMPLETION                Tab completion for chief.* commands (true/false, Bash 4+)
   SSH_KEYS_PATH             Path to SSH keys directory (keys must end in .key)
+  SSH_KEY_LIMIT_WARN        Warn when ssh would offer more keys than a server may accept (true/false)
   ALIAS                     Custom alias for chief commands
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -5883,7 +5925,7 @@ function __chief_config_layer_vars() {
 function __chief_config_reload_cant_apply() {
   case "$1" in
     CHIEF_CFG_PROMPT|CHIEF_CFG_COLORED_PROMPT|CHIEF_CFG_GIT_PROMPT|CHIEF_CFG_SHORT_PATH|CHIEF_CFG_COLORED_LS) return 0 ;;
-    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN) return 0 ;;
+    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN|CHIEF_CFG_STARTUP_STEPS) return 0 ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
   esac
@@ -5899,7 +5941,7 @@ function __chief_config_restart_note() {
       note="$1 is applied when a terminal starts, so Chief didn't reload (it can't change this terminal; neither can chief.reload). Open a new terminal to see the change." ;;
     CHIEF_CFG_ALIAS)
       note="The new alias works now, but commands from a previous alias stay in this terminal. Open a new terminal for a clean set." ;;
-    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN)
+    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN|CHIEF_CFG_STARTUP_STEPS)
       note="$1 only matters when a terminal starts, so no reload was needed. You'll see the change in the next new terminal." ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH)
       note="$1 is used when a terminal starts and by chief.reload, so no reload was done now. To load keys now, run: chief.ssh_load-keys" ;;
@@ -9698,7 +9740,18 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   __chief_steps_done "$(plain "${__CHIEF_LOAD_USER:-none}")"
   if [[ -n ${__CHIEF_LOAD_SECRETS:-} ]]; then
     __chief_steps_start "secrets"
-    __chief_steps_done "$(plain "${__CHIEF_LOAD_SECRETS}")"
+    if declare -F __chief_secrets_step_desc >/dev/null && [[ -n "${CHIEF_SECRETS_FILE:-}" ]]; then
+      if [[ -n "${CHIEF_SECRETS_LOADED[${CHIEF_SECRETS_FILE}]:-}" ]]; then
+        __chief_steps_done "$(__chief_secrets_step_desc "${CHIEF_SECRETS_FILE}")"
+      else
+        __chief_steps_skip "$(__chief_secrets_step_desc "${CHIEF_SECRETS_FILE}") (run $(__chief_get_command_prefix)secrets load)"
+      fi
+    else
+      __chief_steps_done "$(plain "${__CHIEF_LOAD_SECRETS}")"
+    fi
+    # The legacy-name note, if any, is its own line.
+    [[ "${__CHIEF_LOAD_SECRETS}" == *"rename .chief_shared-vault"* ]] && \
+      __chief_steps_note "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} rename .chief_shared-vault → .chief_shared-secrets when you can."
   fi
   local note
   for note in "${__CHIEF_LOAD_NOTES[@]:-}"; do
@@ -9706,19 +9759,49 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
-    __chief_steps_start "ssh" "adding keys"
-    __chief_ssh_ensure_agent >/dev/null 2>&1
-    __CHIEF_SSH_LOAD_SUMMARY=""
-    if __chief_load_ssh_keys --summary; then
-      __chief_steps_done "${__CHIEF_SSH_LOAD_SUMMARY:-keys loaded}"
-    else
-      __chief_steps_fail "${__CHIEF_SSH_LOAD_SUMMARY:-SSH key load failed}" "Run: chief.ssh_load-keys"
-    fi
+    __chief_steps_ssh
   else
     __chief_steps_start "ssh"
     __chief_steps_skip "off"
   fi
   __chief_steps_end "Chief — ready ($((SECONDS - t0))s)."
+}
+
+# The "ssh" step (chief.reload, and start-up with CHIEF_CFG_STARTUP_STEPS): add the keys and
+# show the summary ("1 added (work.key) · 1 in the agent").
+function __chief_steps_ssh() {
+  __chief_steps_start "ssh" "adding keys"
+  __chief_ssh_ensure_agent >/dev/null 2>&1
+  __CHIEF_SSH_LOAD_SUMMARY=""
+  if __chief_load_ssh_keys --summary; then
+    __chief_steps_done "${__CHIEF_SSH_LOAD_SUMMARY:-keys loaded}"
+  else
+    __chief_steps_fail "${__CHIEF_SSH_LOAD_SUMMARY:-SSH key load failed}" "Run: chief.ssh_load-keys"
+  fi
+}
+
+# Start-up with CHIEF_CFG_STARTUP_STEPS=true: the slow parts as step lines, no title or footer.
+# Secrets were already loaded (quietly, before the banner); this shows what was loaded.
+# Returns 1 when there is nothing to show (no secrets loaded, SSH key loading off).
+function __chief_startup_steps() {
+  local -a names=()
+  local sec=false ssh=false
+  if [[ -n "${CHIEF_SECRETS_FILE:-}" ]] && declare -F __chief_secrets_step_desc >/dev/null \
+    && [[ -n "${CHIEF_SECRETS_LOADED[${CHIEF_SECRETS_FILE}]:-}" ]]; then
+    sec=true; names+=(secrets)
+  fi
+  if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+    ssh=true; names+=(ssh)
+  fi
+  (( ${#names[@]} )) || return 1
+  __chief_steps_begin "" "${names[@]}"
+  if $sec; then
+    __chief_steps_start "secrets"
+    __chief_steps_done "$(__chief_secrets_step_desc "${CHIEF_SECRETS_FILE}")"
+  fi
+  $ssh && __chief_steps_ssh
+  __chief_steps_end ""
+  return 0
 }
 
 # Show Chief statistics and status

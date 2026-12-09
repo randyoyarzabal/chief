@@ -1573,6 +1573,23 @@ function __chief_secrets_loaded_desc() {
   printf '%s' "$desc"
 }
 
+# Short form for chief.reload's secrets step: file, when loaded, cipher, password source
+# ("<file> · loaded 17:03:15 · gpg · keychain"), or "<file> · not loaded".
+function __chief_secrets_step_desc() {
+  local entry t backend origin pw quiet
+  entry="${CHIEF_SECRETS_LOADED[$1]:-}"
+  if [[ -z "$entry" ]]; then
+    printf '%s · not loaded' "${1##*/}"
+    return 0
+  fi
+  IFS='|' read -r t backend origin pw quiet <<<"$entry"
+  case "$pw" in
+    "saved password (keychain)") pw="keychain" ;;
+    "saved password (file)") pw="file store" ;;
+  esac
+  printf '%s · loaded %s · %s · %s' "${1##*/}" "$t" "$backend" "$pw"
+}
+
 # Print the load record for chief.status. Usage: __chief_secrets_loaded_report
 function __chief_secrets_loaded_report() {
   local f n=${#CHIEF_SECRETS_LOADED[@]}

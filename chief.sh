@@ -125,8 +125,11 @@ fi
 unset __CHIEF_STARTUP __CHIEF_INVENTORY_CACHE __CHIEF_INVENTORY_DIR
 
 # SSH keys and both update checks run after the banner, so the spinners read as Chief.
-# Quiet when that checkout is already current.
-if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+# Quiet when that checkout is already current. With CHIEF_CFG_STARTUP_STEPS, secrets and SSH
+# show as step lines instead (the same ones chief.reload prints).
+if __chief_true "${CHIEF_CFG_STARTUP_STEPS:-false}" && [[ $- == *i* ]] && declare -F __chief_startup_steps >/dev/null; then
+  __chief_startup_steps || true
+elif __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
   # Start the agent (Linux) in this shell first: the spinner runs the loader in a subshell.
   __chief_ssh_ensure_agent >/dev/null
   __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out

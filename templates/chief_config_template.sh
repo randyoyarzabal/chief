@@ -40,6 +40,11 @@ CHIEF_CFG_BASH_WARN=true
 # If set to true, will display output when plugins and SSH keys are loaded at start-up.
 CHIEF_CFG_VERBOSE=false
 
+# If set to true, a new terminal shows the slow parts of start-up (secrets, SSH keys) as
+# step lines, the same ones chief.reload prints ("✓ ssh (1 added · 1 in the agent)"),
+# instead of a spinner. Off: start-up stays as short as it is.
+CHIEF_CFG_STARTUP_STEPS=false
+
 # If set to true, will display hints at start-up.
 CHIEF_CFG_HINTS=true
 
@@ -267,6 +272,12 @@ CHIEF_CFG_SSH_LOAD_KEYS=false
 
 # Where the keys are. Optional: Chief uses ~/.ssh unless you set a different directory here.
 #CHIEF_CFG_SSH_KEYS_PATH="$HOME/.ssh"
+
+# Warn (once per machine) when ssh would offer so many keys that a server may disconnect
+# before the right one ("Too many authentication failures"). Quiet when "Host *" sets
+# IdentitiesOnly yes. Turn it off once your hosts pin their keys:
+#   chief.config set ssh_key_limit_warn false
+CHIEF_CFG_SSH_KEY_LIMIT_WARN=true
 
 # Load your encrypted secrets at start-up, instead of a chief.secrets load line in
 # ~/.bash_profile. Loads every secrets file that exists (shared, personal, this host), quietly.

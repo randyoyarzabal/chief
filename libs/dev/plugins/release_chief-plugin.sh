@@ -1201,8 +1201,14 @@ function __chief_release_engine() {
     __chief_steps_skip "skipped (--no-ci)"
   elif __chief_release_todo; then
     local interval="${CHIEF_RELEASE_CI_INTERVAL:-10}" timeout="${CHIEF_RELEASE_CI_TIMEOUT:-1800}"
-    local waited=0 out rc total passed pending failed f nochecks tick
-    while :; do
+    local waited=0 out rc total passed pending failed f nochecks tick ci_why="" ci_wait=true
+    # Already tested on dev (see __chief_release_ci_already_passed): don't wait again, unless
+    # --wait-ci. A dry run only says what it would do.
+    if ! ${waitci:-false} && ci_why="$(__chief_release_ci_already_passed "$repo")"; then
+      __chief_steps_skip "$ci_why"
+      ci_wait=false
+    fi
+    while $ci_wait; do
       out="$(gh pr checks "$pr_num" --repo "$repo" 2>&1)"; rc=$?
       total="$(echo "$out" | awk -F'\t' 'NF>1' | wc -l | tr -d ' ')"
       passed="$(echo "$out" | awk -F'\t' '$2=="pass"' | wc -l | tr -d ' ')"
@@ -1440,6 +1446,39 @@ function __chief_release_engine() {
   fi
 }
 
+# Is waiting for CI on the release pull request redundant? Yes (prints why, returns 0) only when:
+# dev's head is the "Release vX.Y.Z" commit and it changes only what a version bump changes
+# (__chief_release_bump_paths: VERSION, the version in README.md and two docs pages, release notes); the commit before it passed the test workflow on dev; main has no
+# commits that dev lacks (so the pull request merges what dev's CI tested); and main's branch
+# rules don't require status checks (GitHub would refuse the merge until they pass). Otherwise
+# returns 1 and the release waits as usual. Usage: __chief_release_ci_already_passed <owner/repo>
+function __chief_release_ci_already_passed() {
+  local repo="$1" parent files f run req
+  [[ "$(__chief_release_git log -1 --format=%s HEAD 2>/dev/null)" == "Release v"* ]] || return 1
+  parent="$(__chief_release_git rev-parse HEAD~1 2>/dev/null)" || return 1
+  files="$(__chief_release_git diff --name-only HEAD~1 HEAD 2>/dev/null)" || return 1
+  [[ -n "$files" ]] || return 1
+  while IFS= read -r f; do
+    case "$f" in VERSION|README.md|docs/index.md|docs/getting-started.md|release-notes/*) ;; *) return 1 ;; esac
+  done <<<"$files"
+  __chief_release_git fetch -q origin main 2>/dev/null
+  __chief_release_git merge-base --is-ancestor origin/main "$parent" 2>/dev/null || return 1
+  run="$(gh run list --repo "$repo" --branch dev --commit "$parent" --workflow test.yml \
+    --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null)" || return 1
+  [[ "$run" == "completed success" ]] || return 1
+  # Required status checks on main: any answer but "none" (or a 404: not protected) keeps the wait.
+  req="$(gh api "repos/${repo}/branches/main/protection/required_status_checks" --jq '.contexts | length' 2>&1)"
+  if [[ "$req" =~ ^[0-9]+$ ]]; then
+    (( req == 0 )) || return 1
+  elif [[ "$req" != *"Not Found"* && "$req" != *"not protected"* && "$req" != *"not enabled"* ]]; then
+    return 1
+  fi
+  # Rulesets (GitHub's newer branch rules) can require checks too.
+  req="$(gh api "repos/${repo}/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")] | length' 2>/dev/null)" || return 1
+  [[ "$req" == 0 ]] || return 1
+  echo "not needed: dev's CI passed on ${parent:0:7}, and the release commit only bumps the version"
+}
+
 # Shared option parsing for the release commands.
 function __chief_release_parse_opts() {
   while [[ $# -gt 0 ]]; do
@@ -1453,6 +1492,7 @@ function __chief_release_parse_opts() {
       --admin)    admin=true; shift ;;
       --no-ci)    noci=true; shift ;;
       --run-tests) runtests=true; shift ;;
+      --wait-ci)  waitci=true; shift ;;
       *)          __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
@@ -1843,7 +1883,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false waitci=false
   __chief_release_parse_opts "$@" || { __chief_help_print "${USAGE}"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
@@ -1858,7 +1898,7 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
 }
 
 function __chief_release_cmd_publish() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release publish --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--track main|dev] [--dry-run] [--yes]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release publish --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--wait-ci] [--track main|dev] [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Releases the version on dev and starts the next development cycle, in one run:
@@ -1878,6 +1918,10 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
                   With --no-ci the test suite runs on this machine first.
   --run-tests     Also run the test suite on this machine before pushing. Without it the
                   tests run only in CI, which must pass before the merge.
+  --wait-ci       Always wait for CI on the pull request. Without it the wait is skipped when
+                  it can't tell you anything new: dev's CI already passed on the commit before
+                  "Release vX.Y.Z", that commit only bumps the version (VERSION, the version in
+                  the README and docs, release notes), main has nothing dev lacks, and main doesn't require checks.
   --track BRANCH  Also switch your own Chief updates to main or dev (CHIEF_CFG_UPDATE_BRANCH).
                   Without it your config is not touched.
   --dry-run       Show every step and what it would do; change nothing
@@ -1891,7 +1935,7 @@ ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
   if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false waitci=false
   __chief_release_parse_opts "$@" || { __chief_help_print "${USAGE}"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""

@@ -56,7 +56,7 @@ chief.config set config_set_interactive false
 |---------|----------------------|
 | `PROMPT`, `COLORED_PROMPT`, `GIT_PROMPT`, `SHORT_PATH`, `COLORED_LS` | A new terminal (`chief.reload` doesn't re-apply them) |
 | `ALIAS` | Now, but a previous alias's commands stay until a new terminal |
-| `BANNER`, `HINTS`, `CHECK_UPDATES`, `BASH_WARN` | The next terminal you open (they only run at start-up) |
+| `BANNER`, `HINTS`, `CHECK_UPDATES`, `BASH_WARN`, `STARTUP_STEPS` | The next terminal you open (they only run at start-up) |
 | `SSH_LOAD_KEYS`, `SSH_KEYS_PATH` | Start-up or `chief.reload`; run `chief.ssh_load-keys` to load keys now |
 
 ---
@@ -72,6 +72,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_BANNER_STYLE` | `"full"` | Banner logo: `full` (classic) or `compact` (a 3-line, 13-column logo that leaves more room on narrow screens) |
 | `CHIEF_CFG_HINTS` | `true` | Display helpful tips on startup |
 | `CHIEF_CFG_VERBOSE` | `false` | Show output while plugins and SSH keys load at start-up |
+| `CHIEF_CFG_STARTUP_STEPS` | `false` | Show the slow parts of start-up (secrets, SSH keys) as step lines, like `chief.reload` (`✓ ssh (1 added · 1 in the agent)`), instead of a spinner |
 | `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
 | `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config set default_editor_path "vim"` |
 | `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
@@ -92,6 +93,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
 | `CHIEF_CFG_SSH_LOAD_KEYS` | `false` | Load SSH keys into ssh-agent at start-up and on `chief.reload` |
 | `CHIEF_CFG_SSH_KEYS_PATH` | _unset_ (`~/.ssh`) | Optional: a different directory to load keys from |
+| `CHIEF_CFG_SSH_KEY_LIMIT_WARN` | `true` | Warn once when ssh would offer so many keys (agent keys plus `~/.ssh/id_*`) that a server may disconnect before the right one. Quiet when `Host *` sets `IdentitiesOnly yes`. Turn off once your hosts pin their keys |
 | `CHIEF_CFG_ALIAS` | _unset_ | Create short alias (e.g., `"cf"`) |
 | `CHIEF_CFG_CHECK_UPDATES` | `false` | Check for Chief updates on startup and ask before updating. A current checkout stays quiet. |
 | `CHIEF_CFG_GIT_COMMIT_WARN_MB` | `50` | `chief.git_commit` warns before committing staged files larger than this many MB (skip the check with `-f`) |
@@ -207,20 +209,20 @@ chief.config set banner_style compact                   # smaller logo
 |-----------|---------|-------|
 | `alias` | `alias: cf.* = chief.*` | Your `CHIEF_CFG_ALIAS` and what it stands for (only when set) |
 | `plugins` | `plugins: 22 on, 4 off · git, manual update` | Plugins loaded and turned off (core, contrib, user), and where user plugins come from |
-| `tracking` | `tracking: dev (bleeding-edge, auto)` | The branch Chief updates from |
-| `secrets` | `secrets: loaded, silent` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (loaded with `--quiet`), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
+| `tracking` | `tracking: dev (auto)` | The branch Chief updates from |
+| `secrets` | `secrets: loaded` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (you loaded them with `--quiet`, from `~/.bash_profile` say; Chief's own start-up load is always quiet, so it doesn't say so), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
 
 The banner keeps its size. Indicators fill the logo's lines (4 in the full style, 3 in the compact one), with any extras sharing the last line after a ` · `. An indicator with nothing to show takes no line.
 
 ```
   _____/ /_  (_)__  / __/ plugins: 22 on, 4 off · git, manual update
- / ___/ __ \/ / _ \/ /_   tracking: dev (bleeding-edge, auto)
-/ /__/ / / / /  __/ __/   secrets: loaded, silent
+ / ___/ __ \/ / _ \/ /_   tracking: dev (auto)
+/ /__/ / / / /  __/ __/   secrets: loaded
 \___/_/ /_/_/\___/_/ v3.2.1-dev [MacOS]
 
 ┌─┐┬ ┬┬┌─┐┌─┐  plugins: 22 on, 4 off · git, manual update
-│  ├─┤│├┤ ├┤   tracking: dev (bleeding-edge, auto)
-└─┘┴ ┴┴└─┘└    secrets: loaded, silent
+│  ├─┤│├┤ ├┤   tracking: dev (auto)
+└─┘┴ ┴┴└─┘└    secrets: loaded
 v3.2.1-dev [MacOS]
 ```
 

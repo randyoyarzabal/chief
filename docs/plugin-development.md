@@ -872,6 +872,8 @@ chief.release retarget v3.3.0                 # before preparing: this cycle rel
 
 The test suite runs in CI on the pull request, and the release won't merge unless it passes, so it isn't run on your machine too. Add `--run-tests` to run it locally as well. With `--no-ci` (no CI to wait for) it runs locally instead. `chief.release prepare` always runs it locally.
 
+Waiting for CI on the pull request is skipped when it can't tell you anything new: the "Release vX.Y.Z" commit only bumps the version (`VERSION`, the version in the README and docs, the release notes), the dev commit before it already passed the test workflow, main has no commits dev lacks, and main's branch rules (classic or ruleset) don't require status checks. The step then reads `↷ Wait for CI (not needed: dev's CI passed on <sha>…)`. If any of those doesn't hold, it waits as before. `--wait-ci` always waits.
+
 To review the release commit before going public, run `chief.release prepare` first, then `chief.release publish` when ready.
 
 If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release publish --next v3.2.1 --admin`.

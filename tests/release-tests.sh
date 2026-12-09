@@ -124,6 +124,15 @@ case "$1 $2" in
     fi
     if [[ -f "$S/no_checks" ]]; then echo "no checks reported on the 'dev' branch" >&2; exit 1; fi
     printf 'test\tpass\t1m\thttps://example.com/run/1\n'; exit 0 ;;
+  # dev_ci_passed: the test workflow passed on dev (gh run list, after --jq).
+  "run list")  [[ -f "$S/dev_ci_passed" ]] && echo "completed success"; exit 0 ;;
+  # required_checks: main's branch rules require one status check; otherwise not protected.
+  "api repos/test/chief/branches/main/protection/required_status_checks")
+    if [[ -f "$S/required_checks" ]]; then echo 1; exit 0; fi
+    echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
+  # The same through a ruleset (required_checks_ruleset).
+  "api repos/test/chief/rules/branches/main")
+    if [[ -f "$S/required_checks_ruleset" ]]; then echo 1; else echo 0; fi; exit 0 ;;
   "pr view")   if [[ -f "$S/require_review" ]]; then echo REVIEW_REQUIRED; else echo APPROVED; fi; exit 0 ;;
   "pr merge")
     if [[ -f "$S/fail_merge_once" ]]; then rm -f "$S/fail_merge_once"; echo "merge blocked (stub)" >&2; exit 1; fi
@@ -758,6 +767,39 @@ test_resume_after_next_dev_bump() {
 
 # On a fresh scratch project: no CI checks, --no-ci, a merge whose gh call fails after
 # merging, main moving on (a hotfix that also drops the release notes), then recovery.
+test_ci_skip() {
+    log_info "publish: skips the CI wait when dev's CI already passed (and only then)"
+    setup
+    touch "$TEMP_DIR/gh/dev_ci_passed" "$TEMP_DIR/gh/required_checks" "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "main requires checks: it waits"         contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+
+    rm -f "$TEMP_DIR/gh/required_checks"; touch "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "dev passed, version-only commit: skipped" contains "$TEMP_DIR/out.log" "↷ Wait for CI (not needed: dev's CI passed on"
+    check "and it still merges after that"         contains "$TEMP_DIR/out.log" "✗ Merge into main"
+
+    touch "$TEMP_DIR/gh/required_checks_ruleset" "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "a ruleset requires checks: it waits"    contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+    rm -f "$TEMP_DIR/gh/required_checks_ruleset"
+
+    touch "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes --wait-ci
+    check "--wait-ci always waits"                 contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+
+    rm -f "$TEMP_DIR/gh/dev_ci_passed"; touch "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "dev's CI not passed: it waits"          contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+
+    touch "$TEMP_DIR/gh/dev_ci_passed" "$TEMP_DIR/gh/fail_merge_once"
+    remote_commit main "Hotfix on main" "echo fix > hotfix.txt && git add hotfix.txt"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "main has a commit dev lacks: it waits"  contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+    rm -f "$TEMP_DIR/gh/fail_merge_once" "$TEMP_DIR/gh/dev_ci_passed"
+    echo ""
+}
+
 test_recovery() {
     log_info "recovery: no CI checks, merge reported failed, main moved on, notes missing"
     setup
@@ -965,6 +1007,7 @@ main() {
     test_rerun_after_success
     test_resume_after_next_dev_bump
     test_retarget_hint
+    test_ci_skip
     test_recovery
     test_tidy_notes
 
