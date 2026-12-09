@@ -8037,6 +8037,22 @@ Chief user plugin \`${name}\`.
 The directory layout is optional. The simple form is one file, \`${name}_chief-plugin.sh\`, in the plugins directory. Chief sources that file. Nothing else is required.
 
 When you use a directory, \`${name}_chief-plugin.sh\` is the plugin file. It is sourced. It is not run as a script. \`files/\`, \`scripts/\`, and \`templates/\` are optional places for extra files, helper scripts, and files copied for the user. Chief does not load plugins from those three directories.
+
+## Install
+
+**With Chief (the best experience).** Chief loads the plugin in every shell, and turns it on and off (\`chief.plugin enable|disable ${name}\`), reloads it (\`chief.reload\`), completes its commands with Tab, and packs it for sharing (\`chief.plugin pack ${name}\`). Install Chief (https://chief.randyo.dev):
+
+\`\`\`bash
+bash -c "\$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+\`\`\`
+
+Then add the plugin: \`chief.plugin install ${name}-chief-plugin.tgz\` for a packed plugin, or \`chief.plugin link /path/to/${name}\` for this folder.
+
+**Without Chief.** The plugin also works on its own. Source the plugin file from \`~/.bashrc\`:
+
+\`\`\`bash
+source /path/to/${name}/${name}_chief-plugin.sh
+\`\`\`
 EOF
   fi
   echo -e "${CHIEF_COLOR_GREEN}Created${CHIEF_NO_COLOR} ${pkg}"
@@ -9970,6 +9986,7 @@ function __chief_plugin_dev_help() {
   echo -e "• Tab completion: ${CHIEF_COLOR_GREEN}chief.complete <command> <word>...${CHIEF_NO_COLOR} right after the function (Chief's setting turns it on: ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR})"
   echo -e "• In a plugin file: ${CHIEF_COLOR_GREEN}chief.on_startup <command>${CHIEF_NO_COLOR} runs it once after all plugins load; ${CHIEF_COLOR_GREEN}chief.host_is <pattern>${CHIEF_NO_COLOR} for per-host blocks"
   echo -e "• Share it: ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin pack <name>${CHIEF_NO_COLOR} (needs a README.md); each command above has ${CHIEF_COLOR_CYAN}-?${CHIEF_NO_COLOR} for details"
+  echo -e "• Works without Chief: sourced from ~/.bashrc it still loads and runs; the template's stand-ins cover ${CHIEF_COLOR_CYAN}__chief_help_print${CHIEF_NO_COLOR} and ${CHIEF_COLOR_CYAN}chief.complete${CHIEF_NO_COLOR}. Chief is the best experience"
   echo
   echo -e "The full guide: ${CHIEF_COLOR_CYAN}https://chief.randyo.dev/plugin-development${CHIEF_NO_COLOR}"
 }

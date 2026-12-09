@@ -22,6 +22,7 @@ The same list prints at the prompt with `chief.help plugin-dev`.
 - **Tab completion:** `chief.complete <command> <word>...` on its own line right after the function. Chief's setting turns it on (`chief.config set completion true`), so the plugin needs no switch of its own. See [Tab completion for your commands](#tab-completion-for-your-commands).
 - **Helpers for a plugin file:** `chief.on_startup <command>` runs it once after all plugins load; `chief.host_is <pattern>` for per-host blocks.
 - **Share it:** `chief.plugin pack <name>` (needs a `README.md`).
+- **Works without Chief:** sourced from `~/.bashrc`, a plugin still loads and runs. Chief is the best experience, not a requirement. See [Using a plugin without Chief](#using-a-plugin-without-chief).
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -214,35 +215,40 @@ A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns onc
 
 ### Plugin Template
 
-When you create a new plugin, Chief provides this template:
+`chief.plugin <name>` starts the plugin from `templates/chief_plugin_template.sh`: a sourced-only guard, the stand-ins below, a sample alias, a sample command with color-coded help and Tab completion, and `<name>.help`. Nothing prints while it loads.
+
+### Using a plugin without Chief
+
+A plugin is a Bash file that is sourced. It does not need Chief to run. Source it from `~/.bashrc` and its commands work:
 
 ```bash
-#!/usr/bin/env bash
-# Your custom plugin
-
-# Prevent direct execution
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  echo "Error: $(basename "${BASH_SOURCE[0]}") must be sourced, not executed."
-  exit 1
-fi
-
-echo "Chief plugin: myproject loaded."
-
-# Your functions
-function myproject.deploy() {
-    echo "Deploying project..."
-    # Your deployment logic
-}
-
-function myproject.backup() {
-    echo "Backing up project..."
-    # Your backup logic
-}
-
-# Your aliases
-alias myproject.status='git status && docker ps'
-alias myproject.logs='tail -f /var/log/myproject.log'
+source ~/code/weather/weather_chief-plugin.sh
 ```
+
+Chief is the best experience. It loads every plugin in every shell, turns each on and off (`chief.plugin enable|disable <name>`), reloads them (`chief.reload`), completes their commands with Tab, and packs and installs them for sharing (`chief.plugin pack`, `chief.plugin install`). Install Chief:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+```
+
+Then add the plugin with `chief.plugin install <name>-chief-plugin.tgz`, or `chief.plugin link <folder>` for a checkout.
+
+To keep a plugin working on its own:
+
+- Without Chief, `CHIEF_COLOR_*` are unset, so help prints in plain text. Nothing to do.
+- Every Chief helper the file calls must exist without Chief. The template defines stand-ins for `__chief_help_print` (prints the help as written) and `chief.complete` (registers the words with `complete -W`), only when Chief has not defined them:
+
+```bash
+if ! declare -F __chief_help_print >/dev/null 2>&1; then
+  function __chief_help_print() { printf '%b\n' "$*"; }
+fi
+if ! declare -F chief.complete >/dev/null 2>&1; then
+  function chief.complete() { local cmd="$1"; shift; complete -W "$*" "$cmd" 2>/dev/null; return 0; }
+fi
+```
+
+- Calls to anything else from Chief (`chief.on_startup`, `chief.host_is`, `chief.config`, `__chief_*`) go behind `declare -F <name> >/dev/null 2>&1 &&`, with a plain fallback. For `chief.on_startup <cmd>`, the fallback is to run `<cmd>` directly.
+- Say in the plugin's `README.md` how to use it both ways. `chief.plugin init` writes that section for you.
 
 ---
 

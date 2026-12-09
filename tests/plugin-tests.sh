@@ -394,6 +394,45 @@ test_missing_link_plugin() {
     fi
 }
 
+# A plugin made from the template also works without Chief: sourced on its own, it loads
+# quietly, its help prints and its commands run. Chief is the best experience, not a requirement.
+test_template_standalone() {
+    if (( BASH_VERSINFO[0] < 4 )); then
+        log_warning "Standalone template test skipped (Bash ${BASH_VERSION} < 4)"
+        return 0
+    fi
+    local dir="$TEMP_DIR/standalone" plugin
+    mkdir -p "$dir"
+    plugin="$dir/zzsolo_chief-plugin.sh"
+    sed -e 's/\$CHIEF_PLUGIN_NAME/zzsolo/g' "$PROJECT_ROOT/templates/chief_plugin_template.sh" > "$plugin"
+
+    local out
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$("$BASH" --norc --noprofile -c 'source "$1"' _ "$plugin" 2>&1 </dev/null)"
+    if [[ -z "$out" ]]; then
+        log_success "Template without Chief: sources with no output"
+    else
+        log_error "Template without Chief: sourcing printed: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$("$BASH" --norc --noprofile -c 'source "$1"; zzsolo.greet -?; zzsolo.greet morning --loud; zzsolo.help' _ "$plugin" 2>&1 </dev/null)"
+    if grep -q "Usage: zzsolo.greet" <<<"$out" && grep -q "GOOD MORNING!" <<<"$out" && grep -q "zzsolo.greet" <<<"$out" \
+        && ! grep -q "command not found" <<<"$out"; then
+        log_success "Template without Chief: help and commands work"
+    else
+        log_error "Template without Chief: expected help and output; got: $out"
+    fi
+
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    out="$("$BASH" --norc --noprofile -c 'source "$1"; complete -p zzsolo.greet' _ "$plugin" 2>&1 </dev/null)"
+    if grep -q "morning evening" <<<"$out"; then
+        log_success "Template without Chief: Tab completion is registered"
+    else
+        log_error "Template without Chief: expected completion words; got: $out"
+    fi
+}
+
 # Extra plugin paths load like user plugins. An empty setting changes nothing.
 # A missing path and a dangling symlink are skipped. A symlink in the plugins directory is
 # not loaded: Chief says so once per shell and names the chief.plugin link command.
@@ -743,6 +782,8 @@ main() {
 
     # A plugin symlink with a missing target warns but never blocks loading
     test_missing_link_plugin
+    echo ""
+    test_template_standalone
 
     # Extra paths, link/unlink, and symlinks in the plugins directory (not loaded)
     test_extra_plugin_paths

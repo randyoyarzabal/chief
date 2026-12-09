@@ -12,6 +12,17 @@ if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
   exit 1
 fi
 
+# Works without Chief too: source this file from ~/.bashrc. These stand in for the two Chief
+# helpers the file uses, and only when Chief hasn't defined them; with Chief they're skipped.
+# Chief is the best experience (enable/disable, reload, Tab completion, sharing):
+# https://chief.randyo.dev, then chief.plugin link <this folder>.
+if ! declare -F __chief_help_print >/dev/null 2>&1; then
+  function __chief_help_print() { printf '%b\n' "$*"; }
+fi
+if ! declare -F chief.complete >/dev/null 2>&1; then
+  function chief.complete() { local cmd="$1"; shift; complete -W "$*" "$cmd" 2>/dev/null; return 0; }
+fi
+
 # Sample alias.
 alias $CHIEF_PLUGIN_NAME.weather='curl -s --connect-timeout 3 -m 5 "https://wttr.in/?0"'
 
