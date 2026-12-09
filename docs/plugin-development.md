@@ -236,14 +236,14 @@ Then add the plugin with `chief.plugin install <name>-chief-plugin.tgz`, or `chi
 To keep a plugin working on its own:
 
 - Without Chief, `CHIEF_COLOR_*` are unset, so help prints in plain text. Nothing to do.
-- Every Chief helper the file calls must exist without Chief. The template defines stand-ins for `__chief_help_print` (prints the help as written) and `chief.complete` (registers the words with `complete -W`), only when Chief has not defined them:
+- Every Chief helper the file calls must exist without Chief. The template defines stand-ins for `__chief_help_print` (prints the help as written) and `chief.complete` (does nothing: Tab completion comes with Chief), only when Chief has not defined them:
 
 ```bash
 if ! declare -F __chief_help_print >/dev/null 2>&1; then
   function __chief_help_print() { printf '%b\n' "$*"; }
 fi
 if ! declare -F chief.complete >/dev/null 2>&1; then
-  function chief.complete() { local cmd="$1"; shift; complete -W "$*" "$cmd" 2>/dev/null; return 0; }
+  function chief.complete() { return 0; }
 fi
 ```
 

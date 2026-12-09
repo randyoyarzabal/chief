@@ -20,7 +20,7 @@ if ! declare -F __chief_help_print >/dev/null 2>&1; then
   function __chief_help_print() { printf '%b\n' "$*"; }
 fi
 if ! declare -F chief.complete >/dev/null 2>&1; then
-  function chief.complete() { local cmd="$1"; shift; complete -W "$*" "$cmd" 2>/dev/null; return 0; }
+  function chief.complete() { return 0; }
 fi
 
 # Sample alias.

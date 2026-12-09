@@ -425,11 +425,10 @@ test_template_standalone() {
     fi
 
     TOTAL_TESTS=$((TOTAL_TESTS + 1))
-    out="$("$BASH" --norc --noprofile -c 'source "$1"; complete -p zzsolo.greet' _ "$plugin" 2>&1 </dev/null)"
-    if grep -q "morning evening" <<<"$out"; then
-        log_success "Template without Chief: Tab completion is registered"
+    if "$BASH" --norc --noprofile -c 'source "$1"; complete -p zzsolo.greet' _ "$plugin" >/dev/null 2>&1 </dev/null; then
+        log_error "Template without Chief: Tab completion should come only with Chief, but it was registered"
     else
-        log_error "Template without Chief: expected completion words; got: $out"
+        log_success "Template without Chief: no Tab completion is set up"
     fi
 }
 
