@@ -6,19 +6,17 @@
 __chief_demo_gallery() {
   local style label
   clear
-  for style in legacy blocks classic lean; do
+  for style in chief legacy; do
     case "$style" in
-      legacy) label="legacy (the default)" ;;
-      blocks) label="blocks (Nerd Font)" ;;
-      classic) label="classic (Nerd Font)" ;;
-      lean) label="lean" ;;
+      chief) label="chief (the default)" ;;
+      legacy) label="legacy (Chief's original)" ;;
     esac
     printf '\033[2m# %s\033[0m\n' "$label"
     CHIEF_CFG_PROMPT_STYLE="$style"
     ( exit 0 ); __chief_build_git_prompt
     PS1="${PS1//\\u/riley}"
     printf '%s%s\n' "${PS1@P}" "git pull"
-    [[ "$style" == lean ]] || printf '\n'
+    [[ "$style" == legacy ]] || printf '\n'
   done
   # No prompt under the last style.
   PS1='' PROMPT_COMMAND=''

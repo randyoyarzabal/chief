@@ -189,14 +189,15 @@ CHIEF_CFG_SHORT_PATH=false
 # line shows the actual prompt symbol.
 CHIEF_CFG_MULTILINE_PROMPT=false
 
-# Prompt style: legacy (Chief's original prompt), blocks (colored blocks with arrows),
-# classic (dark blocks with thin dividers) or lean (colored text, no blocks).
-#   blocks and classic draw arrows from a Powerline or Nerd font; without one they show as
-#   boxes, so use lean. blocks, classic and lean need Bash 4.4 or newer; on older Bash Chief
-#   warns at start-up and uses legacy. CHIEF_CFG_MULTILINE_PROMPT picks one line or two.
-CHIEF_CFG_PROMPT_STYLE="legacy"
+# Prompt style. Neither needs a special font.
+#   chief   (default) colored text in [ ] brackets:  [user@host][~/path][main *] ❯
+#           Has the right side below.
+#   legacy  Chief's original prompt, the lightest:   user@host:~/path (main *)$
+# For themed or icon prompts, turn Chief's prompt off (CHIEF_CFG_PROMPT=false) and use a
+# prompt app such as Starship or oh-my-bash.
+CHIEF_CFG_PROMPT_STYLE="chief"
 
-# Right side of the prompt (blocks, classic and lean): the last command's status, the Python
+# Right side of the prompt (chief style, Bash 4.4 or newer): the last command's status, the Python
 # virtual environment, how long the last command took (over 2 seconds) and the time. On two
 # lines it sits at the end of the first line; on one line, at the right edge of the terminal.
 CHIEF_CFG_PROMPT_RIGHT=false
@@ -204,7 +205,7 @@ CHIEF_CFG_PROMPT_RIGHT=false
 # The clock on the right side: "24" (15:07) or "12" (3:07p, a or p for am/pm).
 CHIEF_CFG_PROMPT_CLOCK="24"
 
-# Show the host and the user in the prompt (every style): always, never, or auto (only over
+# Show the host and the user in the prompt: always, never, or auto (only over
 # SSH or as root). auto keeps your own machine's prompt short and still says where you are
 # when you log in elsewhere. CHIEF_HOST (below) still changes the host name shown.
 CHIEF_CFG_PROMPT_HOST="always"

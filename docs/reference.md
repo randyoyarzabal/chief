@@ -68,7 +68,7 @@ chief.config list                   # same as chief.config set --list
 # Set configuration values
 chief.config set PROMPT true
 chief.config set default_editor_path "vim"
-chief.config set --shared prompt_style lean    # in the shared repo's settings (every host)
+chief.config set --shared prompt_right true    # in the shared repo's settings (every host)
 chief.config set --personal banner_style compact  # in your settings in the shared repo
 
 # Tab completion for chief.* commands (Bash 4+); plugins add words with chief.complete
@@ -589,10 +589,6 @@ chmod 644 ~/.chief_config.sh
 ```
 
 ### Configuration Issues
-
-#### Q: Prompt arrows on WSL
-
-**Known limitation.** `blocks` and `classic` draw their arrows from a Powerline or Nerd font. On WSL that font has to be installed in Windows and selected in the terminal client (Windows Terminal, VS Code, or Cursor). Chief does not detect that face and does not offer to install a font inside Linux: the install would not show up in the Windows client's font list. The styles still run, and the arrows show as plain text. A shared settings file can force `legacy` on WSL. See [Prompt styles](configuration.md#prompt-styles).
 
 #### Q: Configuration changes not taking effect
 

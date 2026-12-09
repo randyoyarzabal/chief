@@ -1,6 +1,5 @@
 # Prompt styles with Tab completion: chief.config set completes the setting name and its
-# values, and the prompt changes right away. Starts in blocks, then classic, then lean.
-# Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here).
+# values, and the prompt changes right away. Starts in chief, then legacy, then chief.
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-styles.tape
 
@@ -34,7 +33,7 @@ Tab
 Sleep 800ms
 Tab@300ms 2
 Sleep 1.5s
-Type "cl"
+Type "le"
 Tab
 Sleep 800ms
 Enter
@@ -42,7 +41,7 @@ Sleep 3s
 Type "clear"
 Enter
 Sleep 300ms
-Type "chief.config set prompt_style lea"
+Type "chief.config set prompt_style ch"
 Tab
 Sleep 800ms
 Enter

@@ -78,8 +78,8 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
-| `CHIEF_CFG_PROMPT_STYLE` | `"legacy"` | `legacy`, `blocks`, `classic` or `lean`. See [Prompt styles](#prompt-styles) |
-| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (blocks, classic, lean): status, venv, last command's time, clock |
+| `CHIEF_CFG_PROMPT_STYLE` | `"chief"` | `chief` or `legacy`. See [Prompt styles](#prompt-styles) |
+| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (`chief` style, Bash 4.4+): status, venv, last command's time, clock |
 | `CHIEF_CFG_PROMPT_CLOCK` | `"24"` | The right side's clock: `24` (15:07) or `12` (3:07p) |
 | `CHIEF_CFG_PROMPT_HOST` | `"always"` | Show the host: `always`, `never`, or `auto` (only over SSH or as root) |
 | `CHIEF_CFG_PROMPT_USER` | `"always"` | Show the user: `always`, `never`, or `auto` (only over SSH or as root) |
@@ -248,35 +248,37 @@ Chief leaves your prompt alone. Oh My Bash, Starship, or a prompt of your own st
 CHIEF_CFG_PROMPT=true
 CHIEF_CFG_GIT_PROMPT=true
 
-# Shows: user@host:~/project (main|+2-1) $ 
-#        ↑              ↑     ↑    ↑  ↑
-#        user           path  branch +staged -unstaged
+# Shows (chief style): [user@host][~/project][main|+2-1] ❯
+#          ↑          ↑          ↑    ↑  ↑
+#          user       path       branch +staged -unstaged
 ```
 
 #### Prompt styles
 
-`CHIEF_CFG_PROMPT_STYLE` picks the look. Each style works on one line or two (`CHIEF_CFG_MULTILINE_PROMPT`):
+`CHIEF_CFG_PROMPT_STYLE` picks the look. Neither style needs a special font, and both work on one line or two (`CHIEF_CFG_MULTILINE_PROMPT`):
 
 | Style | Looks like |
 |-------|------------|
-| `legacy` (default) | Chief's original prompt: `user@host:~/project (main\|*)$` |
-| `blocks` | Colored blocks with arrows between them (the Powerlevel10k "Rainbow" look) |
-| `classic` | Dark gray blocks with thin dividers (the Powerlevel10k "Classic" look) |
-| `lean` | Colored text, no blocks, with `❯` to type at (the Powerlevel10k "Lean" look) |
+| `chief` (default) | Colored text in `[ ]` brackets, in the spirit of Oh My Bash's Brainy theme, with an optional right side: `[randy@mbp][~/project][main *%] ❯` |
+| `legacy` | Chief's original prompt, the lightest: `randy@mbp:~/project (main *%)$` |
 
-![The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right side](assets/chief-prompt-styles.png)
+```text
+┌─[randy@mbp][~/project][main *%]                 [✓][7s][15:07]
+└─❯
+```
 
-Above: each style on two lines in a git checkout, with `CHIEF_CFG_PROMPT_RIGHT=true` and `CHIEF_CFG_PROMPT_CLOCK="12"` (legacy has no right side).
+![The chief and legacy prompt styles in a git checkout, each on two lines](assets/chief-prompt-styles.png)
 
-- `blocks` and `classic` draw their arrows with a [Powerline](https://github.com/powerline/fonts) or [Nerd](https://www.nerdfonts.com/) font. Without one the arrows show as boxes; use `lean`, which works with any font. Without a UTF-8 locale, Chief leaves the arrows out.
-- When you set `blocks` or `classic` (`chief.config set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. If you say no, or the install fails, `chief.config set` leaves the style as it was, since the new one would only show boxes. With `--yes` it doesn't ask: it prints the install command and leaves the style as it was. A save in `chief.config` only warns.
-- **Known limitation: WSL.** Chief does not detect or install a Powerline or Nerd font there. The prompt is drawn by the Windows terminal (Windows Terminal, VS Code, or Cursor). A font installed inside Linux does not appear in that client's font list, and Chief cannot see which face the client is using. `blocks` and `classic` still run; the arrows show as plain text, which is usable. To avoid that, set `legacy` for WSL in the shared settings (`if` on `WSL_DISTRO_NAME` / `WSL_INTEROP`). Pick the font in the Windows client yourself if you want the arrows.
-- `blocks`, `classic` and `lean` need Bash 4.4 or newer. On an older Bash (such as macOS's `/bin/bash` 3.2) Chief warns once at start-up and uses `legacy`. An unknown style name does the same.
-- `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side: ✓ or ✘ with the last exit code, the Python virtual environment (moved from the front), how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt.
-- `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (every style): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
+- In `chief`, the brackets are dim. The user and host are blue, the path yellow, and git green (orange with changes). `❯` is green after a command that worked, red after one that failed. Without color it's the same text.
+- Without a UTF-8 locale, `❯` becomes `$`, ✓ and ✘ become `ok` and `x`, and the two-line corners are left out.
+- `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side to `chief` (Bash 4.4 or newer): ✓ or ✘ with the last exit code, the Python virtual environment, how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt. Without the right side, a failed status and the virtual environment lead the left side.
+- `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (both styles): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
+- An unknown style name (such as `blocks`, `classic` or `lean`, which were removed) warns once at start-up and uses `chief`.
+- Want themes, icons or Powerline blocks? Leave `CHIEF_CFG_PROMPT=false` and use a prompt app such as [Starship](https://starship.rs) or [Oh My Bash](https://ohmybash.nntoan.com). Chief's other features work the same.
 
 ```bash
-chief.config set prompt_style lean
+chief.config set prompt_style legacy
+chief.config set multiline_prompt true
 chief.config set prompt_right true
 chief.config set prompt_host auto
 chief.config set prompt_user auto
@@ -293,7 +295,7 @@ chief.config set completion true
 It needs Bash 4 or newer and applies right away (Chief reloads). Then Tab completes:
 
 - **Options** of any `chief.*` command: `chief.help --<Tab>` offers `--compact --help --search`.
-- **`chief.config set`**: setting names, then their values. `chief.config set prompt_style <Tab>` offers `legacy blocks classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
+- **`chief.config set`**: setting names, then their values. `chief.config set prompt_style <Tab>` offers `chief legacy`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
 - **`chief.plugin`**: subcommands and your plugin names; after `enable` or `disable`, also `core.<name>` and `contrib.<name>`.
 - **`chief.config`**: `set update list shared profile`, then each one's options.
 - **`chief.secrets`**: `edit load save status forget`, then each one's options.

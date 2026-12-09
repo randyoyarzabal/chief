@@ -177,20 +177,20 @@ check "chief.config shared: warns when your personal settings override the share
 # --- chief.config set --shared / --personal ---------------------------------
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 PCF="$HOMEA/chief_plugins/$FOLDER/users/alice/config.sh"
-out="$(start "$HOMEA" -c 'chief.config set --shared -y prompt_style lean; echo "rc=$? style=$CHIEF_CFG_PROMPT_STYLE"')"
+out="$(start "$HOMEA" -c 'chief.config set --shared -y prompt_style legacy; echo "rc=$? style=$CHIEF_CFG_PROMPT_STYLE"')"
 check "config-set --shared: sets it in the shared settings, applies it, and says how to push (--yes)" \
-  "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" && [[ "$out" == *"rc=0 style=lean"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
+  "$( grep -qx 'CHIEF_CFG_PROMPT_STYLE=legacy' "$SCF" && [[ "$out" == *"rc=0 style=legacy"* && "$out" == *"Not pushed (--yes doesn't push)"*"git -C"*"push"* ]]; echo $?)" "$out
 $(cat "$SCF")"
 check "config-set --shared: the line takes the setting's place, under its Options comment" \
-  "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SCF" | grep -qx '# Options: legacy | blocks | classic | lean' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
+  "$( grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=legacy' "$SCF" | grep -qx '# Options: chief | legacy' && ! grep -q '^#CHIEF_CFG_PROMPT_STYLE=' "$SCF"; echo $?)" "$(cat "$SCF")"
 out="$(start "$HOMEA" -c 'chief.config list; echo ===; chief.config set --list')"
 check "chief.config list and config-set --list: the value in effect, from the shared layer" \
-  "$( [[ "$(echo "$out" | grep -cE 'PROMPT_STYLE.*shared.*"lean"')" == 2 && "$out" == *"layers: host shared"* ]]; echo $?)" "$out"
+  "$( [[ "$(echo "$out" | grep -cE 'PROMPT_STYLE.*shared.*"legacy"')" == 2 && "$out" == *"layers: host shared"* ]]; echo $?)" "$out"
 check "chief.config list: a setting no layer sets shows default" \
   "$( echo "$out" | grep -qE 'PROMPT_CLOCK.*default'; echo $?)" "$out"
 check "chief.config list: true/false are not quoted, other values are" \
   "$( echo "$out" | grep -qE '^ +BANNER +[a-z]+ +(true|false)( |$)' && echo "$out" | grep -qE 'PROMPT_CLOCK +default +"24"'; echo $?)" "$out"
-out="$(start "$HOMEA" -c 'chief.config set --shared -y prompt_style classic; chief.config set --shared -y prompt_style lean')"
+out="$(start "$HOMEA" -c 'chief.config set --shared -y prompt_style chief; chief.config set --shared -y prompt_style legacy')"
 check "config-set --shared: setting it again replaces the line instead of adding one" \
   "$( [[ "$(grep -c '^CHIEF_CFG_PROMPT_STYLE=' "$SCF")" == 1 ]]; echo $?)" "$(cat "$SCF")"
 out="$(start "$HOMEA" -c 'chief.config set --personal -y banner_style compact')"
@@ -205,7 +205,7 @@ check "config-set --shared: refuses a setting that comes from each host's own co
 SCF="$HOMEA/chief_plugins/$FOLDER/.chief_shared-config.sh"
 out="$(start "$HOMEA" -c 'chief.config shared' EDITOR=true)"
 check "chief.config shared: every setting in order, unset ones commented with options above, local-only left out" \
-  "$( grep -B1 -x '#CHIEF_CFG_PROMPT_STYLE="legacy"' "$SCF" | grep -qx '# Options: legacy | blocks | classic | lean' && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF" && ! grep -q '^# ---- Settings you can use' "$SCF"; echo $?)" "$(cat "$SCF")"
+  "$( grep -B1 -x '#CHIEF_CFG_PROMPT_STYLE="chief"' "$SCF" | grep -qx '# Options: chief | legacy' && ! grep -q 'CHIEF_CFG_PLUGINS_GIT_REPO\|CHIEF_CFG_USER=' "$SCF" && grep -qx 'CHIEF_CFG_HINTS=true' "$SCF" && ! grep -q '^# ---- Settings you can use' "$SCF"; echo $?)" "$(cat "$SCF")"
 check "chief.config shared: with no edits, says the file was updated and offers to share it" \
   "$( [[ "$out" == *"Chief updated"*"template's order"* ]]; echo $?)" "$out"
 printf '#!/bin/sh\nsleep 1\nsed -i.bak "s/^#CHIEF_CFG_COLORED_LS=false$/CHIEF_CFG_COLORED_LS=true/" "$1"; rm -f "$1.bak"\n' > "$WORK/uncomment-editor.sh"; chmod +x "$WORK/uncomment-editor.sh"

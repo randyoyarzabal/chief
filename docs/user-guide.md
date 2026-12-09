@@ -228,8 +228,9 @@ chief.config set MULTILINE_PROMPT true
 
 ```bash
 # Git-aware prompts (when enabled)
-# Shows: user@host:~/project (main*) $
-# Styles: chief.config set prompt_style legacy|blocks|classic|lean (Bash 4.4+)
+# Shows: [user@host][~/project][main *] ❯
+# Styles: chief.config set prompt_style chief|legacy
+# Two lines: chief.config set multiline_prompt true
 # Right side (status, time taken, clock): chief.config set prompt_right true
 
 # SSH key auto-loading (opt-in: chief.config set ssh_load_keys true)
@@ -239,7 +240,7 @@ chief.config set MULTILINE_PROMPT true
 # Consistent color scheme across tools
 ```
 
-![The four prompt styles: legacy, blocks, classic and lean](assets/chief-prompt-styles.png)
+![The chief and legacy prompt styles](assets/chief-prompt-styles.png)
 
 ### Built-in Tools
 

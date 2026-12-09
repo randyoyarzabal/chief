@@ -1309,7 +1309,7 @@ function __chief_setting_values() {
       done
       echo "any of: ${names}" ;;
     CHIEF_CFG_PLUGINS_DISABLED_USER) echo "names of your plugins (chief.plugin status)" ;;
-    CHIEF_CFG_PROMPT_STYLE) echo "legacy | blocks | classic | lean" ;;
+    CHIEF_CFG_PROMPT_STYLE) echo "chief | legacy" ;;
     CHIEF_CFG_PROMPT_HOST|CHIEF_CFG_PROMPT_USER) echo "always | never | auto (only over SSH or as root)" ;;
     CHIEF_CFG_PROMPT_CLOCK) echo "24 | 12" ;;
     CHIEF_CFG_DEFAULT_EDITOR_PATH) echo "an editor command, e.g. vim or nano" ;;
@@ -1360,7 +1360,7 @@ function __chief_shared_settings_refresh() {
   # (oh-my-bash, and many WSL shells). A plain > stops here with
   # "cannot overwrite existing file".
   if __chief_shared_settings_skeleton >| "$skel" && [[ -s "$skel" ]] &&
-     RENAMES="$(__chief_get_config_renames | tr '\n' ' ')" awk -F'\t' '
+     RENAMES="$(__chief_get_config_renames | tr '\n' ' ')" RETIRED="$(__chief_get_config_retired | tr '\n' ' ')" awk -F'\t' '
       # Shell blocks are counted on the code only: a comment ("" for none) is not a loop.
       function code(s) { if (s ~ /^[ \t]*#/) return ""; sub(/[ \t]#.*$/, "", s); return s }
       function opens(s,   n, t) { n = 0; s = code(s); t = " " s " "
@@ -1379,6 +1379,8 @@ function __chief_shared_settings_refresh() {
       FNR == 1 {
         n = split(ENVIRON["RENAMES"], rr, " ")
         for (i = 1; i <= n; i++) { split(rr[i], p, ":"); ren[p[1]] = p[2] }
+        n = split(ENVIRON["RETIRED"], rr, " ")
+        for (i = 1; i <= n; i++) retired[rr[i]] = 1
         inhdr = 1
       }
       {
@@ -1400,6 +1402,7 @@ function __chief_shared_settings_refresh() {
           v = line; sub(/^export[ \t]+/, "", v); name = v; sub(/=.*/, "", name)
           if (name in ren) { sub("^" name, ren[name], v); name = ren[name] }
           if (name in known) { set[name] = v; np = 0; next }
+          if (name in retired) { np = 0; next }
           flush(); other[++no] = line; next
         }
         # What Chief writes itself is written again: commented settings, section names,
@@ -1552,7 +1555,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_CYAN}Config/profile helpers:${CHIEF_NO_COLOR} (for these files, not the prompt; see chief.host_is -?)
-  if chief.host_is build-01; then CHIEF_CFG_PROMPT_STYLE=lean; fi   only on build-01
+  if chief.host_is build-01; then CHIEF_CFG_PROMPT_RIGHT=true; fi  only on build-01
   if ! chief.host_is 'root@*'; then CHIEF_CFG_PROMPT_RIGHT=true; fi  not in root shells
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -2798,10 +2801,6 @@ function __chief.hints_text() {
     if [[ ${user_plugin_list} != "" ]]; then
       echo -e "${CHIEF_COLOR_GREEN}User plugins: ${CHIEF_COLOR_CYAN}${user_plugin_list}${CHIEF_NO_COLOR}"
     fi
-    # Chief's prompt in its default (legacy) style: say there are others.
-    if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
-    fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
       local update_branch
@@ -2831,7 +2830,8 @@ function __chief.hints_text() {
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}${cmd_prefix}git_legend${CHIEF_NO_COLOR} for colors"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set short_path true${CHIEF_NO_COLOR} for compact directory paths"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style legacy${CHIEF_NO_COLOR} for Chief's original prompt (${CHIEF_COLOR_GREEN}chief${CHIEF_NO_COLOR} is the default)"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
@@ -3267,183 +3267,13 @@ function __chief_prompt_show() {
   esac
 }
 
-# 0 on Bash 4.4+, which the blocks, classic and lean styles need (PS0, ${var@P}-era features).
-function __chief_prompt_styles_ok() {
+# 0 on Bash 4.4+, which the right side and the command timer need (PS0, bind -x with
+# READLINE_LINE). The left side works on any Bash.
+function __chief_prompt_right_ok() {
   (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) ))
 }
 
-# The prompt style in use: CHIEF_CFG_PROMPT_STYLE, or legacy when it's unknown or this Bash
-# is older than 4.4 (chief.sh warns about that once, at start-up).
-function __chief_prompt_style() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
-    blocks|classic|lean) __chief_prompt_styles_ok && { echo "${CHIEF_CFG_PROMPT_STYLE}"; return; } ;;
-  esac
-  echo legacy
-}
-
-# 0 when a Powerline or Nerd font is installed on this computer. It can't tell which font
-# the terminal uses, only that one is there to pick.
-function __chief_prompt_font_installed() {
-  if [[ ${PLATFORM} == "MacOS" ]]; then
-    ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null | grep -Eqi 'nerd|powerline|[-_ ]NF[-_. ]|MesloLGS'
-  else
-    { fc-list 2>/dev/null; ls "$HOME/.local/share/fonts" "$HOME/.fonts" /usr/share/fonts 2>/dev/null; } \
-      | grep -Eqi 'nerd|powerline'
-  fi
-}
-
-# Font face the current terminal profile uses (empty when it can't be read).
-# A file in ~/Library/Fonts is not the same as the profile actually using it.
-function __chief_prompt_terminal_font() {
-  case "${TERM_PROGRAM:-}" in
-    Apple_Terminal)
-      python3 -c '
-import plistlib, os, re, sys
-p = os.path.expanduser("~/Library/Preferences/com.apple.Terminal.plist")
-try:
-    d = plistlib.load(open(p, "rb"))
-except Exception:
-    sys.exit(0)
-name = d.get("Default Window Settings") or d.get("Startup Window Settings") or ""
-font = ((d.get("Window Settings") or {}).get(name) or {}).get("Font") or b""
-if not isinstance(font, (bytes, bytearray)):
-    sys.exit(0)
-for raw in re.findall(rb"[\x20-\x7e]{6,}", bytes(font)):
-    t = raw.decode()
-    if "$" in t or t.startswith(("NS", "bplist", "XNS", "Z$")):
-        continue
-    if re.search(r"(?i)class|archiver|object|null|NSSize|NSFont", t):
-        continue
-    if re.search(r"(?i)mono|menlo|monaco|meslo|nerd|powerline|dejavu|hack|fira|inconsolata|jetbrains|source code", t):
-        print(t)
-        break
-' 2>/dev/null
-      ;;
-    iTerm.app)
-      # "Normal Font" = "MesloLGMNF-Regular 14";  — the face is the fourth quote field.
-      defaults read com.googlecode.iterm2 2>/dev/null \
-        | awk -F'"' '/Normal Font/ { print $4; exit }'
-      ;;
-    vscode)
-      local f settings
-      for settings in \
-        "${HOME}/Library/Application Support/Cursor/User/settings.json" \
-        "${HOME}/Library/Application Support/Code/User/settings.json" \
-        "${HOME}/.config/Cursor/User/settings.json" \
-        "${HOME}/.config/Code/User/settings.json"; do
-        [[ -f "$settings" ]] || continue
-        f="$(grep -E '"terminal\.integrated\.fontFamily"' "$settings" 2>/dev/null | head -1)"
-        f="${f#*:}"; f="${f//\"/}"; f="${f//,/}"; f="${f#"${f%%[![:space:]]*}"}"
-        [[ -n "$f" ]] && { echo "$f"; return; }
-      done
-      ;;
-  esac
-}
-
-# 0 when this face name is a Powerline or Nerd font.
-function __chief_prompt_font_name_ok() {
-  [[ "$1" =~ [Nn]erd|[Pp]owerline|[Mm]eslo|NF ]]
-}
-
-# How to pick a font in the terminal you're using (TERM_PROGRAM). Usage: __chief_prompt_font_steps <font>
-function __chief_prompt_font_steps() {
-  local font="$1"
-  case "${TERM_PROGRAM:-}" in
-    iTerm.app) echo "  iTerm2: Settings > Profiles > (your profile) > Text > Font, choose ${font}." ;;
-    Apple_Terminal) echo "  Terminal: Settings > Profiles > (your profile) > Text > Font > Change..., choose ${font}, then close the window." ;;
-    vscode) echo "  VS Code or Cursor: Settings, search \"terminal font family\", set Terminal > Integrated: Font Family to '${font}'." ;;
-    *)
-      if [[ -n "${GNOME_TERMINAL_SCREEN:-}${VTE_VERSION:-}" ]]; then
-        echo "  GNOME Terminal: Preferences > (your profile) > Text > Custom font, choose ${font}."
-      else
-        echo "  In your terminal's settings (usually Profile > Text or Appearance > Font), choose ${font}."
-      fi
-      ;;
-  esac
-  echo "  Then open a new terminal tab."
-}
-
-# After the prompt style is set to blocks or classic: they draw arrows from a Powerline or
-# Nerd font. If none is installed here, offer to install one with the package manager, and
-# say to pick it in the terminal's settings. Over SSH the font comes from the computer you
-# connect from, so only say that. Returns 2 when the font is still missing afterwards
-# (declined, couldn't ask, or the install failed).
-# --startup (chief.sh, every new shell): say nothing when a font is installed
-# but this terminal's font can't be read (a terminal Chief doesn't know, such as an editor's
-# or an app's built-in one): it may well be using it, and a note on every shell is noise.
-# Usage: __chief_prompt_font_check [--no-ask | --startup]
-function __chief_prompt_font_check() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in blocks|classic) ;; *) return 0 ;; esac
-  local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true startup=false
-  [[ "${1:-}" == --no-ask ]] && ask=false
-  [[ "${1:-}" == --startup ]] && startup=true
-  if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config set prompt_style lean"
-    return 0
-  fi
-  # WSL draws the prompt in the Windows terminal (Windows Terminal, VS Code, Cursor).
-  # A font installed inside Linux does not show up there, and fc-list cannot see which
-  # face that client uses. blocks and classic still run; the arrows show as text.
-  # Do not offer to install or detect a font. See the known limitation in the docs.
-  if __chief_is_wsl; then
-    return 0
-  fi
-  local cmd="" font="" termfont=""
-  # Installed on disk is not enough: the terminal profile has to use that face, or the
-  # arrows still draw as boxes. When we can read the profile font and it isn't one, say how
-  # to set it. When the font isn't installed at all, offer to install it and then set it.
-  if __chief_prompt_font_installed; then
-    termfont="$(__chief_prompt_terminal_font)"
-    if [[ -n "$termfont" ]] && __chief_prompt_font_name_ok "$termfont"; then
-      return 0
-    fi
-    $startup && [[ -z "$termfont" ]] && return 0
-    if [[ -n "$termfont" ]]; then
-      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. This terminal is using ${CHIEF_COLOR_CYAN}${termfont}${CHIEF_NO_COLOR}, so the arrows show as boxes."
-    else
-      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Pick one as this terminal's font or the arrows show as boxes."
-    fi
-    case "${PLATFORM:-}" in
-      MacOS) font="MesloLGM Nerd Font" ;;
-      *) font="DejaVu Sans Mono for Powerline" ;;
-    esac
-    echo "  Set it as your terminal's font:"
-    __chief_prompt_font_steps "$font"
-    echo "  Or use a style that needs no font: chief.config set prompt_style lean"
-    return 0
-  fi
-  if [[ ${PLATFORM} == "MacOS" ]] && command -v brew >/dev/null 2>&1; then
-    cmd="brew install --cask font-meslo-lg-nerd-font"; font="MesloLGM Nerd Font"
-  elif command -v apt-get >/dev/null 2>&1; then
-    cmd="sudo apt-get install -y fonts-powerline"; font="DejaVu Sans Mono for Powerline"
-  elif command -v dnf >/dev/null 2>&1; then
-    cmd="sudo dnf install -y powerline-fonts"; font="DejaVu Sans Mono for Powerline"
-  fi
-  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font, and none is installed on this computer. Without one the arrows show as boxes."
-  if [[ -z "$cmd" ]]; then
-    echo "  Install one from https://www.nerdfonts.com, pick it in your terminal's settings, or use: chief.config set prompt_style lean"
-    return 2
-  fi
-  local answer=""
-  $ask && [[ -t 0 ]] && read -r -p "Install it now (${cmd})? [y/N] " answer
-  if [[ "$answer" =~ ^[Yy] ]]; then
-    if $cmd; then
-      echo -e "${CHIEF_COLOR_GREEN}Installed.${CHIEF_NO_COLOR} Now set it as your terminal's font:"
-      __chief_prompt_font_steps "$font"
-    else
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} the install failed. Run it yourself: ${cmd}"
-      return 2
-    fi
-  else
-    echo "  To install it: ${cmd}"
-    echo "  Then set it as your terminal's font:"
-    __chief_prompt_font_steps "$font"
-    echo "  Or use a style that needs no font: chief.config set prompt_style lean"
-    return 2
-  fi
-}
-
-# Runs before every prompt (PROMPT_COMMAND) and sets PS1 for CHIEF_CFG_PROMPT_STYLE.
+# Runs before every prompt (PROMPT_COMMAND) and sets PS1.
 function __chief_build_git_prompt() {
   # First: keep the exit status of your last command, and give it back at the end, so other
   # PROMPT_COMMAND hooks (before or after this one) and $? in the prompt still see it.
@@ -3455,10 +3285,28 @@ function __chief_build_git_prompt() {
     unset __CHIEF_CMD_T0
   fi
   case "$(__chief_prompt_style)" in
-    blocks|classic|lean) __chief_prompt_styled "${CHIEF_CFG_PROMPT_STYLE}" "$__chief_prompt_rc" ;;
-    *) __chief_prompt_legacy ;;
+    legacy) __chief_prompt_legacy ;;
+    *) __chief_prompt_draw "$__chief_prompt_rc" ;;
   esac
   return $__chief_prompt_rc
+}
+
+# The prompt style in use: legacy, or chief (the default, and for a name Chief doesn't know;
+# chief.sh warns about that once, at start-up).
+function __chief_prompt_style() {
+  case "${CHIEF_CFG_PROMPT_STYLE:-chief}" in
+    legacy) echo legacy ;;
+    *) echo chief ;;
+  esac
+}
+
+# A warning when CHIEF_CFG_PROMPT_STYLE names a style Chief doesn't have (the blocks, classic
+# and lean styles were removed); nothing otherwise. Usage: __chief_prompt_style_note
+function __chief_prompt_style_note() {
+  case "${CHIEF_CFG_PROMPT_STYLE:-chief}" in
+    chief|legacy) return 0 ;;
+  esac
+  echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (chief or legacy); using chief. Set it with: chief.config set prompt_style chief"
 }
 
 # The legacy style: Chief's original prompt.
@@ -3512,19 +3360,26 @@ function __chief_prompt_legacy() {
   else
     PS1="${info}${end}"
   fi
+  # No right side here: put back readline's own settings if the chief style had set one.
+  __CHIEF_RP_RAW=""
+  __chief_prompt_right_set
 }
 
-# The blocks, classic and lean styles (see CHIEF_CFG_PROMPT_STYLE).
+
+# The chief style (the default): plain colored text in [ ] brackets, no background blocks and no special
+# font (in the spirit of oh-my-bash's Brainy). Without color it is the same text:
+#   [user@host][~/path][main *] ❯        or, two lines:  ┌─[user@host][~/path][main *]
+#                                                         └─❯
 # Every text that comes from outside (path, branch, venv name) goes in __CHIEF_PS and PS1
 # refers to it, so a folder or branch name is shown as-is, never run.
-# Usage: __chief_prompt_styled <blocks|classic|lean> <last exit status>
-function __chief_prompt_styled() {
-  local style="$1" rc="$2" e=$'\e'
+# Usage: __chief_prompt_draw <last exit status>
+function __chief_prompt_draw() {
+  local rc="$1" e=$'\e'
   local color=false utf8=false
   __chief_true "${CHIEF_CFG_COLORED_PROMPT}" && [[ -n "${CHIEF_NO_COLOR}" ]] && color=true
   [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" == *[Uu][Tt][Ff]-8* || "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" == *[Uu][Tt][Ff]8* ]] && utf8=true
   local right=false multi=false
-  __chief_true "${CHIEF_CFG_PROMPT_RIGHT:-false}" && right=true
+  __chief_true "${CHIEF_CFG_PROMPT_RIGHT:-false}" && __chief_prompt_right_ok && right=true
   __chief_true "${CHIEF_CFG_MULTILINE_PROMPT:-false}" && multi=true
 
   # The parts: user@host, path, git, then the right side.
@@ -3546,17 +3401,17 @@ function __chief_prompt_styled() {
     path="$PWD"
   fi
   if __chief_true "${CHIEF_CFG_GIT_PROMPT}" && declare -F __git_ps1 >/dev/null; then
-    # Without git's color hints: the styles color the segment themselves, and the hints'
-    # escape codes would count as text (the right side then lands short or is dropped).
+    # Without git's color hints: the prompt colors the block itself, and the hints' escape
+    # codes would count as text (the right side then lands short or is dropped).
     git="$(GIT_PS1_SHOWCOLORHINTS= __git_ps1 '%s' 2>/dev/null)"
     branch="${git%%[| ]*}"
     flags="${git#"$branch"}"; flags="${flags#[| ]}"
     [[ "$flags" == *[*+%]* ]] && dirty=true
     git="$branch${flags:+ $flags}"
   fi
-  # Powerline arrows (U+E0B0-E0B3, in Powerline and Nerd fonts), as UTF-8 bytes.
-  local ok="✓" bad="✘" char="❯" sepl=$'\xee\x82\xb0' thinl=$'\xee\x82\xb1' sepr=$'\xee\x82\xb2' thinr=$'\xee\x82\xb3'
-  if ! $utf8; then ok="ok"; bad="x"; char=">"; sepl=""; sepr=""; thinl="|"; thinr="|"; fi
+  # The marks fall back to ASCII without UTF-8.
+  local ok="✓" bad="✘" char="❯" top="┌─" bottom="└─"
+  if ! $utf8; then ok="ok"; bad="x"; char="\$"; top=""; bottom=""; fi
   local status="" venv="${VIRTUAL_ENV:+${VIRTUAL_ENV##*/}}" took=""
   ((rc != 0)) && status="${bad} ${rc}"
   if [[ -n "$__CHIEF_PROMPT_SECS" ]] && ((__CHIEF_PROMPT_SECS > 2)); then
@@ -3566,10 +3421,11 @@ function __chief_prompt_styled() {
     else took="$((t / 3600))h$((t % 3600 / 60))m"; fi
   fi
 
-  # Segments: "fg bg text" (256 colors). Left, then right.
+  # Parts: "color text" (256 colors). Left, then right. Without the right side, the status
+  # and venv lead the left side instead.
   local L=() R=()
-  local gitbg=70 gitfg=76
-  $dirty && { gitbg=178; gitfg=178; }
+  local gitc=76
+  $dirty && gitc=214
   # The clock: 24-hour (\A, Bash's own) or 12-hour with a or p ("3:07p").
   local clock="\\A"
   if $right && [[ "${CHIEF_CFG_PROMPT_CLOCK:-24}" == 12 ]]; then
@@ -3579,98 +3435,41 @@ function __chief_prompt_styled() {
     _h=$((_h % 12)); ((_h == 0)) && _h=12
     clock="${_h}:${_m}${_ap}"
   fi
-  case $style in
-    blocks)
-      $right || { [[ -n "$status" ]] && L+=("231 160 $status"); }
-      $right || { [[ -n "$venv" ]] && L+=("231 97 $venv"); }
-      [[ -n "$who" ]] && L+=("231 24 $who")
-      L+=("231 31 $path")
-      [[ -n "$git" ]] && L+=("16 $gitbg $git")
-      if $right; then
-        if [[ -n "$status" ]]; then R+=("231 160 $status"); else R+=("16 70 $ok"); fi
-        [[ -n "$venv" ]] && R+=("231 97 $venv")
-        [[ -n "$took" ]] && R+=("16 178 $took")
-        R+=("16 250 $clock")
-      fi
-      ;;
-    classic|lean)
-      $right || { [[ -n "$status" ]] && L+=("160 236 $status"); }
-      $right || { [[ -n "$venv" ]] && L+=("140 236 $venv"); }
-      [[ -n "$who" ]] && L+=("250 236 $who")
-      L+=("39 236 $path")
-      [[ -n "$git" ]] && L+=("$gitfg 236 $git")
-      if $right; then
-        if [[ -n "$status" ]]; then R+=("160 236 $status"); else R+=("76 236 $ok"); fi
-        [[ -n "$venv" ]] && R+=("140 236 $venv")
-        [[ -n "$took" ]] && R+=("178 236 $took")
-        R+=("244 236 $clock")
-      fi
-      ;;
-  esac
+  $right || { [[ -n "$status" ]] && L+=("160 $status"); }
+  $right || { [[ -n "$venv" ]] && L+=("140 $venv"); }
+  [[ -n "$who" ]] && L+=("75 $who")
+  L+=("220 $path")
+  [[ -n "$git" ]] && L+=("$gitc $git")
+  if $right; then
+    if [[ -n "$status" ]]; then R+=("160 $status"); else R+=("76 $ok"); fi
+    [[ -n "$venv" ]] && R+=("140 $venv")
+    [[ -n "$took" ]] && R+=("178 $took")
+    R+=("141 $clock")
+  fi
 
-  # Draw. fg/bg/reset are empty without color; widths count only what is shown.
+  # Draw: each part as [text], the brackets dim. Colors are empty without color; widths
+  # count only what is shown.
   __CHIEF_PS=()
-  local fg="" bg="" rst="" i n txt f b ref w_l=0 w_r=0 left="" rside=""
+  local rst="" i n txt c ref w w_l=0 w_r=0 left="" rside="" lb="[" rb="]"
   _cp_fg() { $color && printf '\\[%s[38;5;%sm\\]' "$e" "$1"; }
-  _cp_bg() { $color && printf '\\[%s[48;5;%sm\\]' "$e" "$1"; }
-  $color && rst="\\[${e}[0m\\]"
+  $color && { rst="\\[${e}[0m\\]"; lb="$(_cp_fg 244)[${rst}"; rb="$(_cp_fg 244)]${rst}"; }
   # A text: \A (the clock) stays as is; anything else is referenced through __CHIEF_PS.
   _cp_txt() {
     if [[ "$1" == "\\A" ]]; then ref="\\A"; w=5
     else __CHIEF_PS+=("$1"); ref="\${__CHIEF_PS[$(( ${#__CHIEF_PS[@]} - 1 ))]}"; w=${#1}; fi
   }
-  local w
-  n=${#L[@]}
-  for ((i = 0; i < n; i++)); do
-    read -r f b txt <<< "${L[i]}"
+  for ((i = 0; i < ${#L[@]}; i++)); do
+    read -r c txt <<< "${L[i]}"
     _cp_txt "$txt"
-    if [[ $style == lean ]]; then
-      ((i > 0)) && { left+=" "; ((w_l += 1)); }
-      left+="$(_cp_fg "$f")${ref}${rst}"; ((w_l += w))
-    elif $color || [[ $style == classic ]] || ((i == 0)); then
-      if ((i > 0)) && [[ $style == classic ]]; then
-        left+="$(_cp_bg 236)$(_cp_fg 240)${thinl}"; ((w_l += ${#thinl}))
-      fi
-      left+="$(_cp_bg "$b")$(_cp_fg "$f") ${ref} "; ((w_l += w + 2))
-      if [[ $style == blocks ]] && $color; then
-        if ((i + 1 < n)); then
-          local nb; nb="${L[i+1]#* }"; nb="${nb%% *}"
-          left+="$(_cp_bg "$nb")$(_cp_fg "$b")${sepl}"
-        else
-          left+="${rst}$(_cp_fg "$b")${sepl}"
-        fi
-        ((w_l += ${#sepl}))
-      fi
-    else
-      left+="| ${ref} "; ((w_l += w + 3))
-    fi
+    left+="${lb}$(_cp_fg "$c")${ref}${rst}${rb}"; ((w_l += w + 2))
   done
-  if [[ $style == classic ]] && $color; then left+="${rst}$(_cp_fg 236)${sepl}"; ((w_l += ${#sepl})); fi
-  left+="$rst"
-
   n=${#R[@]}
   for ((i = 0; i < n; i++)); do
-    read -r f b txt <<< "${R[i]}"
+    read -r c txt <<< "${R[i]}"
     _cp_txt "$txt"
-    if [[ $style == lean ]]; then
-      ((i > 0)) && { rside+=" "; ((w_r += 1)); }
-      rside+="$(_cp_fg "$f")${ref}${rst}"; ((w_r += w))
-    elif $color; then
-      if [[ $style == blocks ]]; then
-        if ((i == 0)); then rside+="$(_cp_fg "$b")${sepr}"
-        else local pb; pb="${R[i-1]#* }"; pb="${pb%% *}"; rside+="$(_cp_bg "$pb")$(_cp_fg "$b")${sepr}"; fi
-        ((w_r += ${#sepr}))
-      else
-        if ((i == 0)); then rside+="$(_cp_fg 236)${sepr}"; ((w_r += ${#sepr}))
-        else rside+="$(_cp_bg 236)$(_cp_fg 240)${thinr}"; ((w_r += ${#thinr})); fi
-      fi
-      rside+="$(_cp_bg "$b")$(_cp_fg "$f") ${ref} "; ((w_r += w + 2))
-    else
-      rside+=" ${ref} |"; ((w_r += w + 3))
-    fi
+    rside+="${lb}$(_cp_fg "$c")${ref}${rst}${rb}"; ((w_r += w + 2))
   done
-  rside+="$rst"
-  unset -f _cp_fg _cp_bg _cp_txt
+  unset -f _cp_fg _cp_txt
 
   local charc="" cols="${COLUMNS:-80}"
   if $color; then
@@ -3679,10 +3478,14 @@ function __chief_prompt_styled() {
   local prompt_char="${charc}${char}${rst} "
   __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=0
   if $multi; then
+    local tc="" bc=""
+    [[ -n "$top" ]] && { tc="$(printf '\\[%s[38;5;244m\\]' "$e")${top}${rst}"; bc="$(printf '\\[%s[38;5;244m\\]' "$e")${bottom}${rst}"; }
+    $color || { tc="$top"; bc="$bottom"; }
+    ((w_l += ${#top}))
     if ((n > 0)) && ((w_l + w_r + 1 <= cols)); then
-      PS1="${left}$(printf '%*s' $((cols - w_l - w_r)) '')${rside}\n${prompt_char}"
+      PS1="${tc}${left}$(printf '%*s' $((cols - w_l - w_r)) '')${rside}\n${bc}${prompt_char}"
     else
-      PS1="${left}\n${prompt_char}"
+      PS1="${tc}${left}\n${bc}${prompt_char}"
     fi
   else
     # The right side is not part of PS1. Readline never reprints PS1 when it swaps in a
@@ -5584,7 +5387,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ $edit_rc -eq 0 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Terminal/session restart is required for some changes to take effect.${CHIEF_NO_COLOR}"
     [[ -n "$before" ]] && __chief_config_override_warn local "${CHIEF_CONFIG}" "$before"
-    [[ -n "$before" ]] && __chief_config_changed_vars "$before" "${CHIEF_CONFIG}" | grep -qx CHIEF_CFG_PROMPT_STYLE && __chief_prompt_style_note
   elif [[ $edit_rc -eq 2 && -n "$before" && -f "$before" ]]; then
     command cp -f "$before" "${CHIEF_CONFIG}"
     echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. It was not loaded." >&2
@@ -5648,8 +5450,8 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   COLORED_PROMPT            Enable colored prompts (true/false)
   GIT_PROMPT                Show git status in prompt (true/false)
   MULTILINE_PROMPT          Use multi-line prompt layout (true/false)
-  PROMPT_STYLE              Prompt style: legacy, blocks, classic or lean (Bash 4.4+)
-  PROMPT_RIGHT              Right side: status, venv, last command's time, clock (true/false)
+  PROMPT_STYLE              Prompt style: chief (default) or legacy (Chief's original)
+  PROMPT_RIGHT              Right side: status, venv, last command's time, clock (true/false, Bash 4.4+)
   PROMPT_CLOCK              The right side's clock: 24 (15:07) or 12 (3:07p)
   PROMPT_HOST               Show the host: always, never or auto (only over SSH or as root)
   PROMPT_USER               Show the user: always, never or auto (only over SSH or as root)
@@ -5671,7 +5473,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config set --yes update_branch main    # Track stable main branch (no prompt)
   chief.config set update_branch=staging       # Track custom staging branch (with prompt)
   chief.config set config_set_interactive=false # Disable prompts globally
-  chief.config set --shared prompt_style lean  # Every host using the shared repo (then commit/push)
+  chief.config set --shared prompt_right true  # Every host using the shared repo (then commit/push)
   chief.config set --personal prompt_host auto # Only you, on every host
   chief.config set config_update_backup=false  # Disable backups during config updates
 
@@ -5804,19 +5606,6 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_BLUE}No changes made.${CHIEF_NO_COLOR}"
     [[ -z "$layer" ]] && __chief_config_layer_note "${config_var}" "${typed_value}"
     return 0
-  fi
-
-  # A prompt style: check it first (Bash version, and the font blocks and classic need). With
-  # no font afterwards (declined, couldn't ask, install failed), don't change it: it would
-  # only show boxes.
-  if [[ "${config_var}" == CHIEF_CFG_PROMPT_STYLE ]]; then
-    local new_style="${config_value#\"}"; new_style="${new_style%\"}"
-    CHIEF_CFG_PROMPT_STYLE="$new_style" __chief_prompt_style_note $($skip_confirmation && echo --no-ask)
-    if (( $? == 2 )); then
-      echo -e "${CHIEF_COLOR_RED}Not changed:${CHIEF_NO_COLOR} the ${new_style} style needs a Powerline or Nerd font, so ${config_var} stays ${CHIEF_COLOR_CYAN}${previous_value}${CHIEF_NO_COLOR}. Install the font and set it again, or use lean (any font)."
-      [[ -n "$made" ]] && rm -rf -- "$made"
-      return 1
-    fi
   fi
 
   # Interactive confirmation prompt (unless --yes flag used or global setting disabled)
@@ -5972,23 +5761,6 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   return 0
 }
 
-# After the prompt style changes (chief.config set, chief.config): warn when this Bash can't
-# draw it, and check for the font blocks and classic need. Usage: __chief_prompt_style_note [--no-ask]
-function __chief_prompt_style_note() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
-    legacy) return 0 ;;
-    blocks|classic|lean) ;;
-    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); the legacy prompt is used."; return 0 ;;
-  esac
-  if ! __chief_prompt_styles_ok; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} the ${CHIEF_CFG_PROMPT_STYLE} style needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}), so the legacy prompt is used."
-    return 0
-  fi
-  __chief_true "${CHIEF_CFG_PROMPT}" || echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} Chief's prompt is off. Turn it on with: chief.config set prompt true (then open a new terminal)"
-  __chief_prompt_font_check "$@"
-}
-
-
 # CHIEF_CFG_ settings whose assignment lines differ between two versions of a config file,
 # one name per line. Usage: __chief_config_changed_vars <before-file> <after-file>
 function __chief_config_changed_vars() {
@@ -6112,6 +5884,13 @@ function __chief_config_restart_note() {
   esac
   [[ -n "$note" ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${note}"
   return 0
+}
+
+# Settings Chief no longer uses, one per line. chief.config update leaves out every setting
+# the template doesn't have; shared and personal settings files keep unknown CHIEF_CFG_ lines
+# as your own code, so these are named to be dropped there too. None at the moment.
+function __chief_get_config_retired() {
+  :
 }
 
 function __chief_get_config_renames() {
@@ -10170,8 +9949,8 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}COLORED_PROMPT${CHIEF_NO_COLOR}       Enable colored prompts (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}GIT_PROMPT${CHIEF_NO_COLOR}           Show git status in prompt (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}MULTILINE_PROMPT${CHIEF_NO_COLOR}     Use multi-line prompt layout (true/false)"
-  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: legacy, blocks, classic or lean (Bash 4.4+)"
-  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_RIGHT${CHIEF_NO_COLOR}         Right side: status, venv, last command's time, clock (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: chief (default) or legacy (Chief's original)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_RIGHT${CHIEF_NO_COLOR}         Right side: status, venv, last command's time, clock (true/false, Bash 4.4+)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_CLOCK${CHIEF_NO_COLOR}         The right side's clock: 24 (15:07) or 12 (3:07p)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_HOST${CHIEF_NO_COLOR}          Show the host: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_USER${CHIEF_NO_COLOR}          Show the user: always, never or auto (only over SSH or as root)"
@@ -10203,7 +9982,7 @@ function __chief_show_configuration_help() {
   echo
   
   echo -e "${CHIEF_COLOR_CYAN}Current Settings:${CHIEF_NO_COLOR}"
-  echo -e "  Prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT:-false}${CHIEF_NO_COLOR} | Git prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_GIT_PROMPT:-true}${CHIEF_NO_COLOR} | Multi-line: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_MULTILINE_PROMPT:-false}${CHIEF_NO_COLOR} | Style: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT_STYLE:-legacy}${CHIEF_NO_COLOR}"
+  echo -e "  Prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT:-false}${CHIEF_NO_COLOR} | Git prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_GIT_PROMPT:-true}${CHIEF_NO_COLOR} | Multi-line: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_MULTILINE_PROMPT:-false}${CHIEF_NO_COLOR} | Style: ${CHIEF_COLOR_CYAN}$(__chief_prompt_style)${CHIEF_NO_COLOR} | Right side: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT_RIGHT:-false}${CHIEF_NO_COLOR}"
   echo -e "  Short path: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_SHORT_PATH:-false}${CHIEF_NO_COLOR} | Hints: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_HINTS:-true}${CHIEF_NO_COLOR} | Banner: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_BANNER:-true}${CHIEF_NO_COLOR}"
   echo -e "  Plugins type: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_TYPE:-local}${CHIEF_NO_COLOR} | Update check: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_CHECK_UPDATES:-false}${CHIEF_NO_COLOR}"
   if [[ -n "$CHIEF_CFG_ALIAS" ]]; then

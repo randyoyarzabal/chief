@@ -2,7 +2,7 @@
 # the secrets file encrypted on disk, then edited (decrypted copy, encrypted again on save), a plugin's commands under its
 # own namespace, chief.whereis, chief.git_commit and chief.hints; a closing tip on the alias.
 # Everything is throwaway (/tmp/riley): made-up secrets, plugin and remote.
-# Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here). Re-render from the repo root:
+# Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-hero.tape
 
 Output docs/assets/chief-demo-hero.gif

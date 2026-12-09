@@ -142,6 +142,7 @@ Every improvement, change, or fix to Chief is logged in the changelog **in the s
 - Log changes users never run but maintainers rely on (release tooling, tests, CI) too, and say so (for example "(Maintainers.)").
 - A behavior change someone might trip over (a new default, a different exit code, a renamed setting) also gets an **Upgrade notes** entry saying what to do.
 - Docs-only changes go under **Changed**.
+- Don't log changes to work that hasn't been released yet. When a change revises, fixes or documents something added earlier in the same dev cycle, update that feature's entry (or drop it if the feature is gone) instead of adding a new one. Entries describe the difference from the last release.
 - Exception: a private user plugin is not in Chief's changelog (see rule 11 above).
 
 ## Do / don't

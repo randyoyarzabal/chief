@@ -317,52 +317,39 @@ out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_
 pass_fail "Prompt: host and user on auto are hidden on this computer" "$( [[ "$out" == *'PS1=[\w\$ ]'* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_CFG_PROMPT_USER=never; SSH_CONNECTION="1 2 3 4"')"
 pass_fail "Prompt: host on auto shows over SSH; user never stays hidden" "$( [[ "$out" == *'PS1=[box:\w\$ ]'* ]]; echo $?)" "$out"
-for st in blocks classic lean; do
+for st in chief ""; do
     out="$(pstyle "CHIEF_CFG_PROMPT_STYLE=$st")"
-    pass_fail "Prompt: $st draws the user@host and path, and the prompt character" \
-        "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"PS1=["*'${__CHIEF_PS[0]}'*"❯ ]"* ]]; echo $?)" "$out"
+    pass_fail "Prompt: chief (also the default) draws [user@host][path] and the prompt character" \
+        "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"PS1=["*'[${__CHIEF_PS[0]}'*']'*"❯ ]"* ]]; echo $?)" "$out"
 done
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; LANG=C; LC_ALL=; LC_CTYPE=')"
+pass_fail "Prompt: chief without UTF-8 uses only ASCII" "$( [[ "$out" == *'] $ ]'* && "$out" != *"❯"* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
 pass_fail "Prompt: the right side shows the failed status, the time taken and the clock, on two lines" \
     "$( [[ "$out" == *"PS=[✘ 3]"* && "$out" == *"PS=[5s]"* && "$out" == *'\A'*'\n'* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_GIT_PROMPT=true; GIT_PS1_SHOWCOLORHINTS=true; __git_ps1() { [[ -n "${GIT_PS1_SHOWCOLORHINTS-}" ]] && printf "\\[\\e[32m\\]main\\[\\e[0m\\]" || printf main; }')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_GIT_PROMPT=true; GIT_PS1_SHOWCOLORHINTS=true; __git_ps1() { [[ -n "${GIT_PS1_SHOWCOLORHINTS-}" ]] && printf "\\[\\e[32m\\]main\\[\\e[0m\\]" || printf main; }')"
 pass_fail "Prompt: the git segment is plain text even with git's color hints on" "$( [[ "$out" == *"PS=[main]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; HOME=/tmp/h; PWD=/tmp/h')"
 pass_fail "Prompt: home shows as ~/ (like / for the root)" "$( [[ "$out" == *"PS=[~/]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/hx/a')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; HOME=/tmp/h; PWD=/tmp/hx/a')"
 pass_fail "Prompt: a folder that only starts like home is not shown as ~" "$( [[ "$out" == *"PS=[/tmp/hx/a]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h/a')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; HOME=/tmp/h; PWD=/tmp/h/a')"
 pass_fail "Prompt: a folder under home starts with ~/" "$( [[ "$out" == *"PS=[~/a]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_PROMPT_RIGHT=true; CHIEF_CFG_PROMPT_CLOCK=12')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_PROMPT_RIGHT=true; CHIEF_CFG_PROMPT_CLOCK=12')"
 pass_fail "Prompt: a 12-hour clock shows the hour without a leading zero and a or p" \
     "$( [[ "$out" =~ PS=\[(1[0-2]|[1-9]):[0-5][0-9][ap]\] && "$out" != *'\A'* ]]; echo $?)" "$out"
-out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=lean')"
+out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=chief')"
 pass_fail "Prompt: a folder name goes in __CHIEF_PS as text, not into PS1 where it would run" \
     "$( ps1_line="$(grep '^PS1=' <<<"$out")"; [[ "$out" == *'PS=['*'$(touch PWNED)]'* && -n "$ps1_line" && "$ps1_line" != *'$(touch'* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=sparkly')"
-pass_fail "Prompt: an unknown style uses legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
-out="$(pstyle '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=lean')"
-pass_fail "Prompt: on Bash older than 4.4 a new style falls back to legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
-out="$(lib_eval '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=blocks; __chief_prompt_style_note')"
-pass_fail "Prompt: setting a new style on old Bash warns that legacy is used" "$( [[ "$out" == *"needs Bash 4.4 or newer"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; SSH_CONNECTION="1 2 3 4"; __chief_prompt_style_note')"
-pass_fail "Prompt: over SSH the font note says it comes from your own computer" "$( [[ "$out" == *"computer you connect from"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
-pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 0; }; __chief_prompt_style_note --no-ask; echo rc=$?')"
-pass_fail "Prompt: on WSL there is no font install or detection" "$( [[ "$out" == *"rc=0"* && "$out" != *"Install"* && "$out" != *"DejaVu"* && "$out" != *"none is installed"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 0; }; __chief_prompt_terminal_font() { :; }; __chief_prompt_font_check --startup')"
-pass_fail "Prompt: at start-up, a font installed and a terminal font Chief can't read says nothing" "$( [[ -z "$out" ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT_STYLE=blocks; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 0; }; __chief_prompt_terminal_font() { echo Menlo-Regular; }; __chief_prompt_font_check --startup')"
-pass_fail "Prompt: at start-up, a terminal font that isn't Nerd or Powerline still gets the note" "$( [[ "$out" == *"This terminal is using"*"Menlo-Regular"* ]]; echo $?)" "$out"
-cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"\n' > "$cfgp"
-out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
-    source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-    unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_is_wsl() { return 1; }; __chief_prompt_font_installed() { return 1; }
-    chief.config set -y prompt_style blocks; echo "rc=$?"' </dev/null 2>&1)"
-pass_fail "Prompt: config-set refuses blocks when the font is still missing, and leaves the config as it was" \
-    "$( [[ "$out" == *"Not changed"*"rc=1"* ]] && grep -qx 'CHIEF_CFG_PROMPT_STYLE="legacy"' "$cfgp"; echo $?)" "$out"
-rm -f "$cfgp"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=blocks')"
+pass_fail "Prompt: a removed or unknown style uses chief" "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"❯ ]"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT_STYLE=blocks; __chief_prompt_style_note; CHIEF_CFG_PROMPT_STYLE=legacy; __chief_prompt_style_note; echo end')"
+pass_fail "Prompt: a removed style warns once that chief is used; legacy says nothing" \
+    "$( [[ "$out" == *"isn't a prompt style (chief or legacy); using chief"* && "$(grep -c Warning <<<"$out")" == 1 ]]; echo $?)" "$out"
+out="$(pstyle '__chief_prompt_right_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_PROMPT_RIGHT=true; ( exit 2 )')"
+pass_fail "Prompt: on Bash older than 4.4 chief has no right side (the status leads the left)" "$( [[ "$out" == *"PS=[✘ 2]"* && "$out" != *'\A'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_GIT_PROMPT=true; __git_ps1() { PS1="$1 (main)$2"; }')"
+pass_fail "Prompt: legacy shows git through git-prompt.sh" "$( [[ "$out" == *'PS1=[\u@box:\w (main)\$ ]'* ]]; echo $?)" "$out"
 out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
 pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
     "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"
@@ -401,7 +388,7 @@ if chief.host_is box; then
   CHIEF_CFG_BANNER=false
 fi
 # About the style.
-CHIEF_CFG_PROMPT_STYLE=lean
+CHIEF_CFG_PROMPT_STYLE=legacy
 CHIEF_CFG_BANNER_STYLE="compact" # any of
 CHIEF_CFG_RSA_KEYS_PATH="$HOME/keys"
 EOF
@@ -409,9 +396,9 @@ out="$(lib_eval "__chief_shared_settings_refresh '$SRF'; echo rc=\$?; __chief_sh
 pass_fail "shared refresh: changes the file once, then nothing" "$( [[ "$out" == *"rc=0"*"rc2=1"* ]]; echo $?)" "$out"
 pass_fail "shared refresh: header kept, settings in the template's order, own code at the end" \
   "$( head -1 "$SRF" | grep -qx '# My header.' &&
-      awk '/^CHIEF_CFG_BANNER_STYLE=/{a=NR} /^CHIEF_CFG_PROMPT_STYLE=lean$/{b=NR} /^CHIEF_CFG_SSH_KEYS_PATH=/{c=NR} /^if chief.host_is box/{d=NR} END{exit !(a && a<b && b<c && c<d)}' "$SRF"; echo $?)" "$(cat "$SRF")"
+      awk '/^CHIEF_CFG_BANNER_STYLE=/{a=NR} /^CHIEF_CFG_PROMPT_STYLE=legacy$/{b=NR} /^CHIEF_CFG_SSH_KEYS_PATH=/{c=NR} /^if chief.host_is box/{d=NR} END{exit !(a && a<b && b<c && c<d)}' "$SRF"; echo $?)" "$(cat "$SRF")"
 pass_fail "shared refresh: unset settings commented with the default; options above; old names renamed" \
-  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SRF" | grep -qx '# Options: legacy | blocks | classic | lean' &&
+  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=legacy' "$SRF" | grep -qx '# Options: chief | legacy' &&
       ! grep -q 'RSA_KEYS_PATH\|About the style' "$SRF" && ! grep -q 'CHIEF_CFG_USER=' "$SRF"; echo $?)" "$(cat "$SRF")"
 rm -f "$SRF"
 out="$(lib_eval 'set -o noclobber; f=$(mktemp); printf "# H\nCHIEF_CFG_HINTS=false\n" >| "$f"; __chief_shared_settings_refresh "$f"; echo rc=$?; grep -c "cannot overwrite" <<<"$(__chief_shared_settings_refresh "$f" 2>&1)"; rm -f "$f"')"
@@ -462,7 +449,7 @@ pass_fail "turning completion off removes Chief's completions" "$( [[ "$out" == 
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_st)"
 pass_fail "config-set completes setting names" "$( [[ "$out" == "[prompt_style]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_style '')"
-pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[legacy blocks classic lean]" ]]; echo $?)" "$out"
+pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[chief legacy]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_host = '')"
 pass_fail "config-set completes name=value, without notes in parentheses" "$( [[ "$out" == "[always never auto]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_clock '')"
