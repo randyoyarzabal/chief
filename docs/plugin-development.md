@@ -366,7 +366,7 @@ function mytools.vm() { ... }
 chief.complete mytools.vm start stop status
 ```
 
-The `--options` in its help text (or in its `case` patterns) complete too when you type `-`, and so do the words you give that start with `-` (use that for short options, or ones a helper function handles). The same words are offered at every position after the command. It only takes effect when completion is on (`chief.config set completion true`, Bash 4+); that's Chief's setting, so your plugin needs no switch of its own. It still applies after `chief.reload`.
+The `--options` in its help text (or in its `case` patterns) complete too when you type `-`, and so do the words you give that start with `-` (use that for short options, or ones a helper function handles). The words are offered at every position after the command, except ones already typed on the line, so Tab never repeats a word. It only takes effect when completion is on (`chief.config set completion true`, Bash 4+); that's Chief's setting, so your plugin needs no switch of its own. It still applies after `chief.reload`.
 
 ### Interactive Features
 

@@ -9717,6 +9717,15 @@ function __chief_complete() {
         key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
         [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
         words="${!key:-}"
+        # A word already typed after the command isn't offered again (cg.term help<Tab> stays put).
+        if [[ -n "$words" && ${#args[@]} -gt 0 ]]; then
+          local kept="" seen
+          for w in $words; do
+            for seen in "${args[@]}"; do [[ "$w" == "$seen" ]] && continue 2; done
+            kept+=" $w"
+          done
+          words="${kept# }"
+        fi
         # The first word: the list the command's own help names (Categories:, Commands:), e.g. chief.help.
         [[ -z "$words" && ${#args[@]} -eq 0 && "$base" == chief.* ]] && words="$(__chief_complete_help_words "$base")" ;;
     esac
