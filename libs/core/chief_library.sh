@@ -9459,8 +9459,18 @@ function __chief_complete() {
   fi
 
   # Value after --next (release versions): the previous word is --next.
+  # Subcommands that take only options (no file, name or version): a plain Tab offers them
+  # too, since there's nothing else to complete. Ones that take a file keep path completion.
+  local opts_only=" chief.config:list chief.config:update chief.config:migrate chief.config:shared chief.config:profile chief.release:prepare chief.release:publish chief.release:pages "
   if [[ "${COMP_WORDS[COMP_CWORD-1]:-}" == --next ]]; then
     words="$(__chief_complete_versions)"
+  elif [[ "$base" == chief.release && "${COMP_WORDS[COMP_CWORD-1]:-}" == --track ]]; then
+    words="main dev"
+  elif [[ "$cur" != -* && -n "$optsrc" && -n "${args[0]:-}" && "$opts_only" == *" $base:${args[0]} "* ]]; then
+    # Not ones already on the line, nor --help (it's on -? anyway).
+    for w in $(__chief_complete_options "$optsrc"); do
+      [[ "$w" == --help || " ${COMP_WORDS[*]} " == *" $w "* ]] || words+=" $w"
+    done
   elif [[ "$cur" == -* ]]; then
     [[ -n "$optsrc" ]] && words="$(__chief_complete_options "$optsrc")"
     # chief.secrets edit/load parse their options in __chief_secrets_file_<command>.
@@ -9476,8 +9486,8 @@ function __chief_complete() {
       chief.config)
         if (( ${#args[@]} == 0 )); then
           words="set update migrate list shared profile"
-        elif [[ "${args[0]}" == list || ( "${args[0]}" == set && ( " ${COMP_WORDS[*]} " == *" --list "* || " ${COMP_WORDS[*]} " == *" -l "* ) ) ]]; then
-          # list takes no names, only options: offer them on a plain Tab too, unless already typed.
+        elif [[ "${args[0]}" == set && ( " ${COMP_WORDS[*]} " == *" --list "* || " ${COMP_WORDS[*]} " == *" -l "* ) ]]; then
+          # set --list hands its options to chief.config list: offer them on a plain Tab too.
           for w in $(__chief_complete_options __chief_config_list); do
             [[ " ${COMP_WORDS[*]} " == *" $w "* ]] || words+=" $w"
           done
