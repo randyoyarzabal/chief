@@ -9440,7 +9440,13 @@ function __chief_complete() {
   local optsrc="$base"
   if [[ "$base" == chief.config ]]; then
     case "${args[0]:-}" in
-      set) optsrc=__chief_config_set_cmd ;;
+      set)
+        # set --list hands its options to chief.config list.
+        if [[ " ${COMP_WORDS[*]} " == *" --list "* || " ${COMP_WORDS[*]} " == *" -l "* ]]; then
+          optsrc=__chief_config_list
+        else
+          optsrc=__chief_config_set_cmd
+        fi ;;
       update) optsrc=__chief_config_update_cmd ;;
       migrate) optsrc=__chief_config_migrate_cmd ;;
       shared) optsrc=__chief_shared_config_command ;;
@@ -9470,6 +9476,11 @@ function __chief_complete() {
       chief.config)
         if (( ${#args[@]} == 0 )); then
           words="set update migrate list shared profile"
+        elif [[ "${args[0]}" == list || ( "${args[0]}" == set && ( " ${COMP_WORDS[*]} " == *" --list "* || " ${COMP_WORDS[*]} " == *" -l "* ) ) ]]; then
+          # list takes no names, only options: offer them on a plain Tab too, unless already typed.
+          for w in $(__chief_complete_options __chief_config_list); do
+            [[ " ${COMP_WORDS[*]} " == *" $w "* ]] || words+=" $w"
+          done
         elif [[ "${args[0]}" == set ]]; then
           case ${#args[@]} in
           1)
