@@ -313,10 +313,10 @@ chief.secrets load</code></pre>
 <h3>Key Features</h3>
 <ul>
 <li><strong>Same Chief on every host.</strong> Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo.</li>
+<li><strong>Tab completion everywhere.</strong> Every Chief command completes its subcommands and <code>--options</code>, setting names and their values, plugin names, git branches and tags, SSH hosts and keys, and Kubernetes contexts and namespaces. Anywhere else, Tab completes file paths as usual. Your own plugin commands get the same with one line, <code>chief.complete mytools.vm start stop status</code>, and their options come from their help. Turn it on with <code>chief.config set completion true</code>.</li>
 <li><strong>Vault System.</strong> Encrypt sensitive environment variables.</li>
 <li><strong>Enterprise-Ready Tools.</strong> Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
 <li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn it on, in two styles that need no special font: chief and legacy.</li>
-<li><strong>Tab Completion.</strong> Options, setting names and their values, plugin names (opt-in: <code>chief.config set completion true</code>).</li>
 <li><strong>Instant Discovery.</strong> Find any function with <code>chief.whereis</code>.</li>
 <li><strong>Zero Disruption.</strong> Only affects Bash, and does not interfere with existing setups.</li>
 <li><strong>Plugin Architecture.</strong> Organize tools into reusable, shareable plugins.</li>

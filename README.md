@@ -116,13 +116,32 @@ chief.plugin mytools
 ## Key Features
 
 - **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
+- **Tab completion everywhere** - Every Chief command completes its subcommands and `--options`, setting names and their values, plugin names, git branches and tags, SSH hosts and keys, and Kubernetes contexts and namespaces. Anywhere else, Tab completes file paths as usual. Your own plugin commands get the same with one line ([below](#tab-completion))
 - **Vault System** - Encrypt sensitive environment variables
 - **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
 - **Git-Aware Prompts** - Branch and status in the prompt, in two styles that need no special font: chief and legacy ([see them](https://chief.randyo.dev/configuration.html#prompt-styles))
-- **Tab Completion** - Options, setting names and their values, plugin names (opt-in: `chief.config set completion true`)
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
 - **Plugin Architecture** - Organize tools into reusable, shareable plugins
+
+## Tab completion
+
+Turn it on once (Bash 4+):
+
+```bash
+chief.config set completion true
+```
+
+Then Tab completes what each command takes: `chief.config set <Tab>` lists the settings and `chief.config set prompt_style <Tab>` their values, `chief.plugin <Tab>` its subcommands, `chief.git_delete-branch <Tab>` your branches, `chief.k8s_use <Tab>` your contexts. Typing `-` first lists a command's options, read from its own help, so they never drift from it. Where Chief has nothing to offer, Tab completes file paths as usual. It works with your alias too (`cf.*`), and survives `chief.reload`.
+
+**In your own plugins**, one line after the function does the same:
+
+```bash
+function mytools.vm() { ... }
+chief.complete mytools.vm start stop status
+```
+
+Its `--options` complete from its help on `-`, and words already on the line aren't offered again. A plugin made with `chief.plugin <name>` has this already. See [Tab completion for your commands](https://chief.randyo.dev/plugin-development#tab-completion-for-your-commands).
 
 ## A plugin in its own repo
 
