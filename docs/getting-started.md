@@ -209,7 +209,7 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional, 
 ### Safe for Everyone
 
 - **Zsh and Oh My Zsh** - Chief loads only in Bash, so that setup stays as it is
-- **A prompt tool, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
+- **Any prompt manager, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
 - **Easy removal** - `chief.uninstall` removes Chief and leaves the rest of your shell setup
 - **Dry-run** - Destructive commands take `--dry-run` or `-n`, so you can preview them first
 - **Opt-in extras** - AWS, Kubernetes/OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
@@ -218,7 +218,7 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional, 
 
 > **Other shells:** Chief loads from Bash. Zsh, Oh My Zsh, Fish, and your login shell stay as they are. Chief starts when that session is Bash.
 
-> **Your prompt:** Chief leaves it alone. A prompt tool, or a prompt of your own, stays in place. Chief's own prompt is off until you opt in: `chief.config set PROMPT true`.
+> **Your prompt:** Chief leaves it alone: it works with any prompt manager, or a prompt of your own. Chief's own prompt is off until you opt in: `chief.config set PROMPT true`.
 
 ---
 

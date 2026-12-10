@@ -1684,6 +1684,24 @@ function __chief_starship_active() {
   [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* ]]
 }
 
+# True when an Oh My Bash theme draws the prompt (its init sets OSH and OSH_THEME).
+function __chief_omb_active() {
+  [[ -n "${OSH:-}" && -n "${OSH_THEME:-}" ]]
+}
+
+# Oh My Bash: each theme picks its own git marks, so name the theme and where to read them.
+function __chief_git_legend_omb() {
+  local theme="${OSH_THEME}" file
+  file="${OSH}/themes/${theme}/${theme}.theme.sh"
+  echo -e "${CHIEF_COLOR_CYAN}Git Prompt Legend${CHIEF_NO_COLOR}: Oh My Bash (theme ${theme}):"
+  echo ""
+  echo "Each Oh My Bash theme picks its own git marks, so Chief can't list them for you."
+  if [[ -r "$file" ]]; then
+    echo "Your theme sets them in: ${file/#$HOME/\~}"
+  fi
+  echo "The themes, with screenshots: https://github.com/ohmybash/oh-my-bash/wiki/Themes"
+}
+
 # True when Chief's own prompt draws this shell's prompt: it's on and PROMPT_COMMAND runs its
 # builder, directly or from a function of yours that calls it.
 function __chief_prompt_active() {
@@ -1738,6 +1756,15 @@ function __chief_starship_section() {
   done < "$cfg"
 }
 
+# True when a Starship format string shows text of its own, not only Starship's variables
+# ($all_status, ${count}...) inside [text](style) markup: then the marks may look different.
+function __chief_starship_format_custom() {
+  local v="$1" re='\]\([^)]*\)'
+  while [[ "$v" =~ $re ]]; do v="${v/"${BASH_REMATCH[0]}"/]}"; done
+  v="$(printf '%s' "$v" | sed -E 's/\$\{?[A-Za-z_]+\}?//g; s/[][()[:space:]]//g')"
+  [[ -n "$v" ]]
+}
+
 # One legend row: the symbol (skipped when empty), then what it means.
 function __chief_git_legend_row() {
   [[ -n "$1" ]] || return 0
@@ -1758,13 +1785,15 @@ function __chief_git_legend_starship() {
     [rebase]='REBASING' [merge]='MERGING' [revert]='REVERTING' [cherry_pick]='CHERRY-PICKING'
     [bisect]='BISECTING' [am]='AM' [am_or_rebase]='AM/REBASE'
   )
-  local key val off="" cfg from="Starship's defaults"
+  local key val off="" cfg from="Starship's defaults" custom=false
   cfg="$(__chief_starship_config)"
   while IFS=$'\t' read -r key val; do
     [[ "$key" == disabled && "$val" == true ]] && off=", turned off in your config"
+    [[ "$key" == format ]] && __chief_starship_format_custom "$val" && custom=true
     [[ -n "${sym[$key]+set}" ]] && sym[$key]="$(__chief_starship_symbol_clean "$val")"
   done < <(__chief_starship_section git_status)
   while IFS=$'\t' read -r key val; do
+    [[ "$key" == format ]] && __chief_starship_format_custom "$val" && custom=true
     [[ -n "${state[$key]+set}" ]] && state[$key]="$(__chief_starship_symbol_clean "$val")"
   done < <(__chief_starship_section git_state)
   [[ -r "$cfg" ]] && from="${cfg/#$HOME/\~}"
@@ -1791,6 +1820,12 @@ function __chief_git_legend_starship() {
   echo "      an operation in progress (with its step, when it has steps)"
   echo ""
   echo "A number after a symbol is a count: ${sym[modified]}2 is two modified files."
+  # The symbols are what the config sets (a preset written to it included); a custom format
+  # can show other text, and the colors come from your theme, so point to Starship's own docs.
+  if $custom; then
+    echo -e "${CHIEF_COLOR_YELLOW}Your config sets its own git format${CHIEF_NO_COLOR}, so the prompt may show these differently."
+  fi
+  echo "Starship's full list, with its formats and styles: https://starship.rs/config/#git-status"
 }
 
 # Chief's own git legend, for its prompt style (legacy or chief), in the colors that style draws.
@@ -1849,10 +1884,13 @@ function chief.git_legend() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--chief|--legacy]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Explain the git marks in your prompt. For Chief's prompt, the legend of your style
-(CHIEF_CFG_PROMPT_STYLE, chief or legacy) in the colors it draws them. For a prompt tool Chief
-recognizes, that tool's marks, read from its config. For any other prompt, Chief says it can't
-tell what the marks mean.
+Explain the git marks in your prompt, for whatever draws it. Chief works with any prompt
+manager; it recognizes these:
+  Chief's prompt  The legend of your style (CHIEF_CFG_PROMPT_STYLE, chief or legacy), in the
+                  colors it draws them.
+  Starship        Its git symbols, read from your Starship config, with a link to its docs.
+  Oh My Bash      Your theme, and where its marks are set (each theme has its own).
+Any other prompt: Chief says it can't tell what the marks mean.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --chief      Show the legend of Chief's chief prompt style
@@ -1879,6 +1917,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       [[ "$which" == legacy ]] || which=chief
     elif __chief_starship_active; then
       which=starship
+    elif __chief_omb_active; then
+      which=omb
     else
       __chief_print_warn "Chief doesn't recognize what draws your prompt, so it can't tell what its git marks mean: see that prompt's docs."
       echo "To use Chief's prompt: chief.config set prompt true. Its legends: chief.git_legend --chief or --legacy."
@@ -1887,10 +1927,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     fi
   fi
 
-  if [[ "$which" == starship ]]; then
-    __chief_git_legend_starship
-    return 0
-  fi
+  case "$which" in
+    starship) __chief_git_legend_starship; return 0 ;;
+    omb) __chief_git_legend_omb; return 0 ;;
+  esac
   __chief_git_legend_chief "$which"
   if ! __chief_true "${CHIEF_CFG_GIT_PROMPT:-false}"; then
     echo ""
