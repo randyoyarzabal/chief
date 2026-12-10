@@ -1804,34 +1804,53 @@ function __chief_git_legend_starship() {
   echo "A number after a symbol is a count: ${sym[modified]}2 is two modified files."
 }
 
-# Chief's own git legend, for its prompt style (legacy or chief).
+# Chief's own git legend, for its prompt style (legacy or chief), in the colors that style draws.
 # Usage: __chief_git_legend_chief <legacy|chief>
 function __chief_git_legend_chief() {
-  local style="$1" nc="${CHIEF_NO_COLOR}" sep="|"
-  local red="${CHIEF_COLOR_RED}" green="${CHIEF_COLOR_GREEN}" yellow="${CHIEF_COLOR_YELLOW}" blue="${CHIEF_COLOR_BLUE}"
+  local style="$1" nc="${CHIEF_NO_COLOR}" e=$'\033' sep="|" color=false
+  # The prompt is colored only with CHIEF_CFG_COLORED_PROMPT on and colors allowed (same test).
+  __chief_true "${CHIEF_CFG_COLORED_PROMPT:-true}" && [[ -n "$nc" ]] && color=true
+  # Per mark: = < > <> * + $ % (empty: the terminal's own text color). z resets.
+  local c_eq="" c_up="" c_w="" c_i="" c_s="" c_u="" z="" ex
+  $color && z="${e}[0m"
   echo -e "${CHIEF_COLOR_CYAN}Git Prompt Legend${nc}: Chief's ${style} prompt (CHIEF_CFG_PROMPT_STYLE=${style}):"
   echo ""
   if [[ "$style" == legacy ]]; then
-    echo "After the path, in ( ): the branch, a |, then the marks, e.g. riley@devbox:~/project (main|*+=)\$"
-    echo "With colors on, the branch is green (red when detached) and each mark has its color."
+    # git's own prompt colors (git-prompt.sh): branch green (red when detached), * and % red,
+    # + green, $ bold blue; the upstream marks (= < > <>) and states aren't colored.
+    local red="" green="" lblue=""
+    $color && red="${e}[31m" && green="${e}[32m" && lblue="${e}[1;34m"
+    c_w="$red"; c_i="$green"; c_s="$lblue"; c_u="$red"
+    ex="(${green}main${z}|${red}*${z}${green}+${z}=)"
+    echo -e "After the path, in ( ): the branch, a |, then the marks: ${ex}"
+    if $color; then
+      echo "The branch is green (red when detached); marks in the color the prompt shows."
+    else
+      echo "Colors are off (CHIEF_CFG_COLORED_PROMPT=false), so the prompt has none."
+    fi
   else
-    # The chief style colors the whole block, not each mark, and puts a space where legacy has |.
-    sep=""; red="$nc"; green="$nc"; yellow="$nc"; blue="$nc"
-    echo "In [ ] after the path: the branch, a space, then the marks, e.g. [main *+=]"
-    # The prompt's own shades (256 colors 76 and 214), when colors are on.
-    local g76="" o214=""
-    [[ -n "$nc" ]] && g76=$'\033[38;5;76m' && o214=$'\033[38;5;214m'
-    echo -e "The block is ${g76}green${nc} when clean, ${o214}orange${nc} with changes (*, + or %)."
+    # The chief style colors the whole block, not each mark, and puts a space where legacy has
+    # |: orange (256 color 214) when * + or % is there, else green (76); brackets dim (244).
+    sep=""
+    local g="" o="" dim=""
+    $color && g="${e}[38;5;76m" && o="${e}[38;5;214m" && dim="${e}[38;5;244m"
+    c_eq="$g"; c_up="$g"; c_s="$g"; c_w="$o"; c_i="$o"; c_u="$o"
+    echo -e "In [ ] after the path: the branch, then the marks: ${dim}[${z}${g}main =${z}${dim}]${z} or ${dim}[${z}${o}main *+=${z}${dim}]${z}"
+    if $color; then
+      echo -e "${g}Green${z} when clean, ${o}orange${z} with changes; each mark is in the color it gives."
+    else
+      echo "Colors are off (CHIEF_CFG_COLORED_PROMPT=false), so the prompt has none."
+    fi
   fi
   echo ""
-  echo -e "  ${green}=${nc}  Local and remote versions match"
-  echo -e "  ${yellow}<${nc}  Pull needed to get remote changes"
-  echo -e "  ${yellow}>${nc}  Push needed to send local changes"
-  echo -e "  ${yellow}<>${nc} Diverged: pull and push both needed"
-  echo -e "  ${red}*${nc}  Unstaged changes (modified files, merge conflicts)"
-  echo -e "  ${green}+${nc}  Staged changes (ready to commit)"
-  echo -e "  ${blue}\$${nc}  Stashed changes (temporarily saved)"
-  echo -e "  ${red}%${nc}  Untracked files (new, not in Git)"
+  echo -e "  ${c_eq}=${z}  Local and remote versions match"
+  echo -e "  ${c_up}<${z}  Pull needed to get remote changes"
+  echo -e "  ${c_up}>${z}  Push needed to send local changes"
+  echo -e "  ${c_up}<>${z} Diverged: pull and push both needed"
+  echo -e "  ${c_w}*${z}  Unstaged changes (modified files, merge conflicts)"
+  echo -e "  ${c_i}+${z}  Staged changes (ready to commit)"
+  echo -e "  ${c_s}\$${z}  Stashed changes (temporarily saved)"
+  echo -e "  ${c_u}%${z}  Untracked files (new, not in Git)"
   printf '  %-10s%s\n' "${sep}MERGING" "An operation in progress, after the marks; also ${sep}REBASE 1/3,"
   printf '  %-10s%s\n' "" "${sep}AM, ${sep}BISECTING, ${sep}CHERRY-PICKING, ${sep}REVERTING"
   printf '  %-10s%s\n' "${sep}SPARSE" "Sparse checkout"
