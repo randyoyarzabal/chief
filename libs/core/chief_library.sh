@@ -2899,6 +2899,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Show banner by default unless --no-banner is specified
   if [[ $1 != "--no-banner" ]]; then
     __chief.banner
+    echo
     __chief.hints_text --verbose --no-tracking
   else
     __chief.hints_text --verbose
