@@ -491,7 +491,7 @@ pass_fail "complete SSH hosts: Host names, not wildcards" \
 out="$(lib_eval 'th=$(mktemp -d); export HOME="$th"; unset CHIEF_CFG_SSH_KEYS_PATH; d=$(__chief_ssh_keys_path); mkdir -p "$d"; touch "$d/github.key" "$d/work.key"; echo "[$(__chief_complete_ssh_keys)]"; rm -rf "$th"')"
 pass_fail "complete SSH keys: *.key names and the name without .key" \
     "$( [[ "$out" == *github.key* && "$out" == *' github '* && "$out" == *work.key* && "$out" == *' work'* ]]; echo $?)" "$out"
-out="$(lib_eval 'td=$(mktemp -d); git -C "$td" init -q -b main; git -C "$td" commit -q --allow-empty -m one; git -C "$td" tag v1; git -C "$td" checkout -q -b feature/x; cd "$td"; echo "b=[$(__chief_complete_git branches)] t=[$(__chief_complete_git tags)]"; cd /; rm -rf "$td"')"
+out="$(lib_eval 'td=$(mktemp -d); git -C "$td" init -q -b main; git -C "$td" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m one; git -C "$td" tag v1; git -C "$td" checkout -q -b feature/x; cd "$td"; echo "b=[$(__chief_complete_git branches)] t=[$(__chief_complete_git tags)]"; cd /; rm -rf "$td"')"
 pass_fail "complete git: local branches and tags, quiet" \
     "$( [[ "$out" == *'b='*main* && "$out" == *feature/x* && "$out" == *'t='*v1* ]]; echo $?)" "$out"
 
