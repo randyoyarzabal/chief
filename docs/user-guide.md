@@ -670,7 +670,7 @@ Chief is designed specifically for **Bash** and won't interfere with other shell
 - Full compatibility with existing `.bash_profile` files
 - Git-aware prompts using `__git_ps1` (when enabled)
 - Tab completion for Chief's commands, off until you turn it on: `chief.config set completion true` (Bash 4+; see [Tab completion](configuration.md#tab-completion))
-- **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone until you opt in with `chief.config set PROMPT true`
+- **A prompt tool, or your own prompt** - Chief leaves the prompt alone until you opt in with `chief.config set PROMPT true`
 
 ### Shell Isolation
 

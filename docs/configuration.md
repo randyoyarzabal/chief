@@ -77,7 +77,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
 | `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config set default_editor_path "vim"` |
 | `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
-| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so Oh My Bash, Starship, or your own prompt stays in place. On, it replaces Starship's prompt, even when Starship starts after Chief (a plugin, `~/.bashrc`) |
+| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so a prompt tool or your own prompt stays in place. On, Chief's prompt is the one drawn, even when a prompt tool starts after Chief (a plugin, `~/.bashrc`): Chief's builder runs after the other prompt hooks |
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
@@ -247,7 +247,7 @@ chief.config set ssh_keys_path "$HOME/keys"
 
 ### Custom Prompt Features
 
-Chief leaves your prompt alone. Oh My Bash, Starship, or a prompt of your own stays in place until you opt in:
+Chief leaves your prompt alone. A prompt tool, or a prompt of your own, stays in place until you opt in:
 
 ```bash
 # Opt in to Chief's prompt
@@ -265,7 +265,7 @@ CHIEF_CFG_GIT_PROMPT=true
 
 | Style | Looks like |
 |-------|------------|
-| `chief` (default) | Colored text in `[ ]` brackets, in the spirit of Oh My Bash's Brainy theme, with an optional right side: `[riley@devbox][~/project][main *%] ❯` |
+| `chief` (default) | Colored text in `[ ]` brackets, with an optional right side: `[riley@devbox][~/project][main *%] ❯` |
 | `legacy` | Chief's original prompt, the lightest: `riley@devbox:~/project (main *%)$` |
 
 ```text
@@ -280,7 +280,7 @@ CHIEF_CFG_GIT_PROMPT=true
 - `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side to `chief` (Bash 4.4 or newer): ✓ or ✘ with the last exit code, the Python virtual environment, how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt. Without the right side, a failed status and the virtual environment lead the left side.
 - `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (both styles): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
 - An unknown style name (such as `blocks`, `classic` or `lean`, which were removed) warns once at start-up and uses `chief`.
-- Want themes, icons or Powerline blocks? Leave `CHIEF_CFG_PROMPT=false` and use a prompt app such as [Starship](https://starship.rs) or [Oh My Bash](https://ohmybash.nntoan.com). Chief's other features work the same.
+- Want themes, icons or Powerline blocks? Leave `CHIEF_CFG_PROMPT=false` and use any prompt tool you like. Chief's other features work the same.
 
 ```bash
 chief.config set prompt_style legacy

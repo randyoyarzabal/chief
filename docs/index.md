@@ -83,7 +83,7 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 </div>
 <div class="chief-panel chief-panel-prompt">
 <h2>Prompt</h2>
-<p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in two styles, neither needing a special font: chief (the default), colored text in brackets, and legacy, Chief's original. For themes and icons, keep it off and use Starship or Oh My Bash.</p>
+<p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in two styles, neither needing a special font: chief (the default), colored text in brackets, and legacy, Chief's original. For themes and icons, keep it off and use any prompt tool you like.</p>
 <pre><code>[riley@devbox][~/project][main *%] ❯</code></pre>
 <p>Put the command on its own line, and add the right side: the last command's status, how long it took and the clock.</p>
 <pre><code>chief.config set multiline_prompt true
@@ -95,7 +95,7 @@ chief.config set prompt_right true</code></pre>
 <p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=6" alt="Tab completion offers chief and legacy; the prompt switches from chief to legacy and back"></p>
 <p>Both styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
 <p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=2" alt="The chief and legacy prompt styles in a git checkout, each on two lines"></p>
-<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them, for whatever draws your prompt: Chief's <code>chief</code> or <code>legacy</code> style, or Starship (its symbols, read from your Starship config).</p>
+<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them for the style you use, <code>chief</code> or <code>legacy</code>, in the colors it draws them.</p>
 <p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=13" alt="chief.git_legend explaining git prompt colors and symbols"></p>
 <div class="chief-note">
 <p class="chief-note-label">A 12-hour clock (3:07p), and the host and user only over SSH or as root.</p>
@@ -263,7 +263,7 @@ cd chief
 <h3>Safe for Everyone</h3>
 <ul>
 <li><strong>Zsh and Oh My Zsh.</strong> Chief loads only in Bash, so that setup stays as it is.</li>
-<li><strong>Oh My Bash, Starship, or your own prompt.</strong> Chief leaves the prompt alone. Opt in to Chief's with <code>chief.config set prompt true</code>, or keep the one you have.</li>
+<li><strong>A prompt tool, or your own prompt.</strong> Chief leaves the prompt alone. Opt in to Chief's with <code>chief.config set prompt true</code>, or keep the one you have.</li>
 <li><strong>Easy removal.</strong> <code>chief.uninstall</code> removes Chief and leaves the rest of your shell setup.</li>
 <li><strong>Dry-run.</strong> Destructive commands take <code>--dry-run</code> or <code>-n</code>, so you can preview them first.</li>
 <li><strong>Updates.</strong> <code>chief.update</code> and <code>chief.plugin update</code> offer to pull. They do not update silently. A new terminal can do the same check. It is off until you turn it on.</li>

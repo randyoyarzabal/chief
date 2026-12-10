@@ -2631,7 +2631,7 @@ function __chief_banner_muted() {
 # The platform after the banner's version: the Apple logo on macOS, a penguin on Linux (with
 # the distribution's name when it's known). With Nerd Font symbols (Ghostty has them built in,
 # or CHIEF_CFG_BANNER_ICONS=nerd) it uses the Nerd Font glyphs, drawn at full text height like
-# a Starship prompt's. Otherwise symbols any Mac font and emoji font draw. "[MacOS]" /
+# a Nerd Font prompt's. Otherwise symbols any Mac font and emoji font draw. "[MacOS]" /
 # "[Ubuntu 22.04]" text wherever an icon may not draw (see below), on other systems, or with
 # CHIEF_CFG_BANNER_ICONS=false.
 function __chief_banner_platform() {
@@ -3329,71 +3329,62 @@ function __chief_prompt_right_ok() {
   (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) ))
 }
 
-# Runs before every prompt (PROMPT_COMMAND) and sets PS1.
-# One PROMPT_COMMAND string without Starship's hooks (starship_precmd, _pre, _post), and without
-# the empty commands and separators they leave behind.
-function __chief_prompt_strip_starship_cmd() {
-  local pc="$1" nl=$'\n' prev=""
-  pc="${pc//starship_precmd_post/}"
-  pc="${pc//starship_precmd_pre/}"
-  pc="${pc//starship_precmd/}"
+# One PROMPT_COMMAND string without one command (a whole word), and without the empty commands
+# and separators that leaves behind. Usage: __chief_prompt_strip_cmd <string> <command>
+function __chief_prompt_strip_cmd() {
+  local pc="$1" cmd="$2" nl=$'\n' prev="" re
+  re="(^|[[:space:];])${cmd}([[:space:];]|$)"
+  while [[ "$pc" =~ $re ]]; do
+    pc="${pc/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}${BASH_REMATCH[2]}"}"
+  done
   while [[ "$pc" != "$prev" ]]; do
     prev="$pc"
     pc="${pc//"${nl}${nl}"/$nl}"
     pc="${pc//"; ;"/;}"; pc="${pc//";;"/;}"
-    pc="${pc//";${nl}"/$nl}"; pc="${pc//"${nl};"/$nl}"
+    pc="${pc//";${nl}"/$nl}"; pc="${pc//"${nl};"/$nl}"; pc="${pc//"; ${nl}"/$nl}"
     pc="${pc#[[:space:];]}"; pc="${pc%[[:space:];]}"
   done
   printf '%s' "$pc"
 }
 
-# With CHIEF_CFG_PROMPT=true Chief draws the prompt. Starship's init (from a plugin,
-# chief.on_startup or ~/.bashrc) wraps all of PROMPT_COMMAND and sets PS1 after Chief, so
-# take the prompt back: drop Starship's hooks from PROMPT_COMMAND and PS0, put back the DEBUG
-# trap it replaced, and unset STARSHIP_SHELL. Its functions become no-ops, so a PROMPT_COMMAND
-# already running calls nothing. Run after start-up and before each prompt Chief builds.
-function __chief_prompt_take_from_starship() {
+# With CHIEF_CFG_PROMPT=true Chief draws the prompt, so its builder must run last in
+# PROMPT_COMMAND: a prompt tool started after Chief (a plugin, chief.on_startup, ~/.bashrc)
+# adds its own hook after Chief's, or wraps all of PROMPT_COMMAND, and would set PS1 over
+# Chief's. Move the builder back to the end; every other hook stays, in its order. Nothing
+# changes when the builder is already last, or isn't in PROMPT_COMMAND by name (your own
+# function that calls it is left as you wrote it). Runs after start-up and before each prompt.
+function __chief_prompt_keep_last() {
   __chief_true "${CHIEF_CFG_PROMPT:-false}" || return 0
-  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* || -n "${STARSHIP_SHELL:-}" ]] || return 0
-  local i
+  local b=__chief_build_git_prompt re="(^|[[:space:];])__chief_build_git_prompt([[:space:];]|$)"
+  [[ "${PROMPT_COMMAND[*]:-}" =~ $re ]] || return 0
   if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
-    local kept=() e
+    local last="${PROMPT_COMMAND[${#PROMPT_COMMAND[@]}-1]}" kept=() e
+    last="${last%"${last##*[![:space:];]}"}"
+    [[ "$last" == "$b" || "$last" == *[[:space:]\;]"$b" ]] && return 0
     for e in "${PROMPT_COMMAND[@]}"; do
-      e="$(__chief_prompt_strip_starship_cmd "$e")"
+      e="$(__chief_prompt_strip_cmd "$e" "$b")"
       [[ -n "$e" ]] && kept+=("$e")
     done
-    PROMPT_COMMAND=("${kept[@]}")
+    PROMPT_COMMAND=("${kept[@]}" "$b")
   else
-    PROMPT_COMMAND="$(__chief_prompt_strip_starship_cmd "${PROMPT_COMMAND:-}")"
+    local pc="${PROMPT_COMMAND:-}"
+    pc="${pc%"${pc##*[![:space:];]}"}"
+    [[ "$pc" == "$b" || "$pc" == *[[:space:]\;]"$b" ]] && return 0
+    pc="$(__chief_prompt_strip_cmd "$pc" "$b")"
+    PROMPT_COMMAND="${pc:+${pc}; }${b}"
   fi
-  # PS0: Starship puts its command timer in front of whatever was there.
-  if [[ "${PS0:-}" == *starship_preexec_ps0* ]]; then
-    local t='${STARSHIP_START_TIME:$((STARSHIP_START_TIME="$(starship_preexec_ps0)",STARSHIP_PREEXEC_READY=0,0)):0}'
-    PS0="${PS0/"$t"/}"
-    [[ "$PS0" == *starship_preexec_ps0* ]] && PS0="${PS0/\$\{STARSHIP_START_TIME:*\)\):0\}/}"
-  fi
-  # DEBUG trap: Starship's, layered over the one it saved in STARSHIP_DEBUG_TRAP, if any.
-  if [[ "$(trap -p DEBUG)" == *starship_preexec* ]]; then
-    if [[ "$(declare -p STARSHIP_DEBUG_TRAP 2>/dev/null)" == "declare -a"* ]] && (( ${#STARSHIP_DEBUG_TRAP[@]} >= 4 )); then
-      trap -- "${STARSHIP_DEBUG_TRAP[2]}" DEBUG
-    else
-      trap - DEBUG
-    fi
-  fi
-  for i in starship_precmd starship_precmd_pre starship_precmd_post starship_preexec starship_preexec_all; do
-    declare -F "$i" >/dev/null 2>&1 && eval "function $i() { :; }"
-  done
-  unset STARSHIP_SHELL STARSHIP_SESSION_KEY
-  __chief_print "Chief's prompt is on (CHIEF_CFG_PROMPT=true): it replaced Starship's in this shell."
+  __chief_print "Chief's prompt is on (CHIEF_CFG_PROMPT=true): it now runs after the other prompt hooks."
   return 0
 }
 
+# Runs before every prompt (PROMPT_COMMAND) and sets PS1.
 function __chief_build_git_prompt() {
   # First: keep the exit status of your last command, and give it back at the end, so other
   # PROMPT_COMMAND hooks (before or after this one) and $? in the prompt still see it.
   local __chief_prompt_rc=$?
-  # Starship started after Chief (a plugin, ~/.bashrc): take the prompt back.
-  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* ]] && __chief_prompt_take_from_starship
+  # A prompt tool started after Chief (a plugin, ~/.bashrc) put its hook after this one: run
+  # last again from the next prompt on.
+  __chief_prompt_keep_last
   # How long the last command ran: PS0 (Bash 4.4+) records when it started.
   __CHIEF_PROMPT_SECS=""
   if [[ -n "${__CHIEF_CMD_T0:-}" ]]; then

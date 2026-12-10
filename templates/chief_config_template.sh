@@ -205,8 +205,8 @@ CHIEF_CFG_MULTILINE_PROMPT=false
 #           Has the right side below.
 #   legacy  Chief's original prompt, the lightest:   user@host:~/path (main|*)$
 # For themed or icon prompts, turn Chief's prompt off (CHIEF_CFG_PROMPT=false) and use a
-# prompt app such as Starship or oh-my-bash. With it on, Chief's prompt replaces Starship's,
-# even when Starship starts later (a plugin, ~/.bashrc).
+# prompt tool you like. With it on, Chief's prompt is the one drawn, even when a prompt tool
+# starts later (a plugin, ~/.bashrc): Chief's builder runs after the other prompt hooks.
 CHIEF_CFG_PROMPT_STYLE="chief"
 
 # Right side of the prompt (chief style, Bash 4.4 or newer): the last command's status, the Python
