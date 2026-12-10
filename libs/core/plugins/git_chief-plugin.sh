@@ -1677,9 +1677,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_YELLOW}Tip:${CHIEF_NO_COLOR} Add '$1' to .gitignore to prevent re-tracking"
 }
 
-# True when Starship draws this shell's prompt (its init sets STARSHIP_SHELL and starship_precmd).
+# True when Starship draws this shell's prompt: its hook is in PROMPT_COMMAND. Not its functions
+# or STARSHIP_SHELL: those outlive Chief's prompt taking over, and STARSHIP_SHELL is exported, so
+# a shell started from a Starship one has it too.
 function __chief_starship_active() {
-  [[ -n "${STARSHIP_SHELL:-}" ]] || declare -F starship_precmd >/dev/null 2>&1
+  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* ]]
 }
 
 # True when Chief's own prompt draws this shell's prompt: it's on and PROMPT_COMMAND runs its
