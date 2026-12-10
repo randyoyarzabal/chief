@@ -1298,6 +1298,7 @@ function __chief_setting_values() {
   local names f where
   case "$1" in
     CHIEF_CFG_BANNER_STYLE) echo "full | compact" ;;
+    CHIEF_CFG_BANNER_ICONS) echo "true | nerd | false" ;;
     CHIEF_CFG_BANNER_INDICATORS) echo "any of: alias plugins tracking secrets (in order); \"\" for none" ;;
     CHIEF_CFG_UPDATE_BRANCH) echo "auto | main | dev | <branch>" ;;
     CHIEF_CFG_PLUGIN_TEMPLATE) echo "<path to a plugin template file>" ;;
@@ -2615,6 +2616,30 @@ function __chief_banner_muted() {
   return 0
 }
 
+# The platform after the banner's version: the Apple logo on macOS, a penguin on Linux (with
+# the distribution's name when it's known). With Nerd Font symbols (Ghostty has them built in,
+# or CHIEF_CFG_BANNER_ICONS=nerd) it uses the Nerd Font glyphs, drawn at full text height like
+# a Starship prompt's. Otherwise symbols any Mac font and emoji font draw. "[MacOS]" /
+# "[Ubuntu 22.04]" text without a UTF-8 locale, on a dumb terminal, on other systems, or with
+# CHIEF_CFG_BANNER_ICONS=false.
+function __chief_banner_platform() {
+  local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" icons="${CHIEF_CFG_BANNER_ICONS:-true}" nerd=false
+  local apple=$'\uf8ff' tux=$'\U1F427'
+  if [[ "$icons" != "false" && "${TERM:-}" != "dumb" \
+        && ( "$loc" == *[Uu][Tt][Ff]-8* || "$loc" == *[Uu][Tt][Ff]8* ) ]]; then
+    [[ "$icons" == "nerd" || "${TERM_PROGRAM:-}" == "ghostty" || "${TERM:-}" == "xterm-ghostty" ]] && nerd=true
+    $nerd && apple=$'\uf179' && tux=$'\uf17c'
+    case "${uname_out:-$(uname -s)}" in
+      Darwin*) printf '%s' "$apple"; return 0 ;;
+      Linux*)
+        if [[ "${PLATFORM}" == "Linux" ]]; then printf '%s' "$tux"
+        else printf '%s %s' "$tux" "${PLATFORM}"; fi
+        return 0 ;;
+    esac
+  fi
+  printf '[%s]' "${PLATFORM}"
+}
+
 # The "secrets" indicator: loaded / loaded (N) / loaded, silent / not loaded. At start-up it
 # says "found" instead: the banner prints before ~/.bash_profile gets a chance to load them.
 # Hidden when the secrets plugin is off, or there's no secrets file and nothing is loaded.
@@ -2693,7 +2718,7 @@ function __chief.banner {
       (( j >= cfirst )) && cslot="${slots[$((j - cfirst))]:-}"
       echo -e "${CHIEF_COLOR_YELLOW}${small[$j]}${CHIEF_NO_COLOR}${cslot}${CHIEF_NO_COLOR}"
     done
-    echo -e "$(__chief_banner_muted)${CHIEF_VERSION} [${PLATFORM}]${CHIEF_NO_COLOR}"
+    echo -e "$(__chief_banner_muted)${CHIEF_VERSION} $(__chief_banner_platform)${CHIEF_NO_COLOR}"
     __chief_stale_hint
     return 0
   fi
@@ -2714,7 +2739,7 @@ function __chief.banner {
     (( i >= first )) && slot="${slots[$((i - first))]:-}"
     echo -e "${CHIEF_COLOR_YELLOW}${pad}${CHIEF_NO_COLOR}${slot}${CHIEF_NO_COLOR}"
   done
-  echo -e "${CHIEF_COLOR_YELLOW}\___/_/ /_/_/\___/_/ ${CHIEF_NO_COLOR}$(__chief_banner_muted)${CHIEF_VERSION} [${PLATFORM}]${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_YELLOW}\___/_/ /_/_/\___/_/ ${CHIEF_NO_COLOR}$(__chief_banner_muted)${CHIEF_VERSION} $(__chief_banner_platform)${CHIEF_NO_COLOR}"
   __chief_stale_hint
 }
 
@@ -5493,6 +5518,7 @@ ${CHIEF_COLOR_GREEN}Input Formats:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   BANNER                    Show/hide startup banner (true/false)
   BANNER_INDICATORS         Banner status items, in order (e.g. \"alias plugins tracking secrets\"; \"\" for none)
+  BANNER_ICONS              Apple/penguin icon for the platform in the banner: true, nerd (Nerd Font glyphs) or false ([MacOS] text)
   BANNER_STYLE              Banner logo: full or compact (smaller, for narrow screens)
   BASH_WARN                 Warn at start-up if Bash is older than 4.0 (true/false)
   HINTS                     Show/hide startup hints (true/false)
@@ -10065,6 +10091,7 @@ function __chief_show_configuration_help() {
   echo -e "${CHIEF_COLOR_CYAN}Display & Interface:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}BANNER${CHIEF_NO_COLOR}                 Show/hide startup banner (true/false)"
   echo -e "    ${CHIEF_COLOR_GREEN}BANNER_INDICATORS${CHIEF_NO_COLOR}    Banner status items, in order: alias plugins tracking secrets (\"\" for none)"
+  echo -e "    ${CHIEF_COLOR_GREEN}BANNER_ICONS${CHIEF_NO_COLOR}         Apple/penguin icon for the platform: true, nerd (Nerd Font glyphs) or false ([MacOS] text)"
   echo -e "    ${CHIEF_COLOR_GREEN}BANNER_STYLE${CHIEF_NO_COLOR}         Banner logo: full or compact (smaller, for narrow screens)"
   echo -e "  ${CHIEF_COLOR_GREEN}BASH_WARN${CHIEF_NO_COLOR}              Warn at start-up if Bash is older than 4.0 (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}HINTS${CHIEF_NO_COLOR}                  Show/hide startup hints (true/false)"

@@ -69,6 +69,7 @@ chief.config set config_set_interactive false
 |---------------|---------|-------------|
 | `CHIEF_CFG_BANNER` | `true` | Show startup banner |
 | `CHIEF_CFG_BANNER_INDICATORS` | `"alias plugins tracking secrets"` | Status items to the right of the banner logo, in order (space- or comma-separated; `""` for none). See [Banner indicators](#banner-indicators) |
+| `CHIEF_CFG_BANNER_ICONS` | `true` | The platform after the banner's version as an icon: the Apple logo on macOS, a penguin on Linux. `true` uses Nerd Font glyphs (full text height) in Ghostty and plain symbols elsewhere; `nerd` uses the Nerd Font glyphs in any terminal with a Nerd Font; `false` shows text (`[MacOS]`), as Chief does without a UTF-8 locale |
 | `CHIEF_CFG_BANNER_STYLE` | `"full"` | Banner logo: `full` (classic) or `compact` (a 3-line, 13-column logo that leaves more room on narrow screens) |
 | `CHIEF_CFG_HINTS` | `true` | Display helpful tips on startup |
 | `CHIEF_CFG_VERBOSE` | `false` | Show output while plugins and SSH keys load at start-up |
@@ -218,13 +219,15 @@ The banner keeps its size. Indicators fill the logo's lines (4 in the full style
   _____/ /_  (_)__  / __/ plugins: 22 on, 4 off · git, manual update
  / ___/ __ \/ / _ \/ /_   tracking: dev (auto)
 / /__/ / / / /  __/ __/   secrets: loaded
-\___/_/ /_/_/\___/_/ v3.2.1-dev [MacOS]
+\___/_/ /_/_/\___/_/ v3.2.1-dev 
 
 ┌─┐┬ ┬┬┌─┐┌─┐  plugins: 22 on, 4 off · git, manual update
 │  ├─┤│├┤ ├┤   tracking: dev (auto)
 └─┘┴ ┴┴└─┘└    secrets: loaded
-v3.2.1-dev [MacOS]
+v3.2.1-dev 
 ```
+
+After the version comes the platform: the Apple logo on macOS, a penguin on Linux (`🐧 Ubuntu 22.04` when the distribution is known). In Ghostty, which has Nerd Font symbols built in, they're the Nerd Font glyphs, as big as the text; elsewhere they're symbols that need no Nerd Font (`CHIEF_CFG_BANNER_ICONS=nerd` uses the Nerd Font glyphs in any terminal that has one). Without a UTF-8 locale, or with `CHIEF_CFG_BANNER_ICONS=false`, it's text: `[MacOS]`, `[Ubuntu 22.04]`.
 
 Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
 

@@ -28,6 +28,12 @@ CHIEF_CFG_BANNER_INDICATORS="alias plugins tracking secrets"
 # that leaves more room for the indicators on narrow screens).
 CHIEF_CFG_BANNER_STYLE="full"
 
+# The platform after the banner's version: the Apple logo on macOS, a penguin on Linux.
+# true: Nerd Font glyphs (full text height) in Ghostty, plain symbols elsewhere. "nerd": the
+# Nerd Font glyphs in any terminal with a Nerd Font. false: text ([MacOS], [Ubuntu 22.04]),
+# as Chief does by itself without a UTF-8 locale.
+CHIEF_CFG_BANNER_ICONS=true
+
 # Older configs: CHIEF_CFG_BANNER_SHOW_PLUGINS=false / CHIEF_CFG_BANNER_SHOW_TRACKING=false
 # still hide those indicators until chief.config update, which leaves those lines out.
 # Hide an indicator by taking its name out of CHIEF_CFG_BANNER_INDICATORS.
