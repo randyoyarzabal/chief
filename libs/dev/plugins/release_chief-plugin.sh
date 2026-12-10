@@ -1920,7 +1920,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
                   tests run only in CI, which must pass before the merge.
   --wait-ci       Always wait for CI on the pull request. Without it the wait is skipped when
                   it can't tell you anything new: dev's CI already passed on the commit before
-                  "Release vX.Y.Z", that commit only bumps the version (VERSION, the version in
+                  \"Release vX.Y.Z\", that commit only bumps the version (VERSION, the version in
                   the README and docs, release notes), main has nothing dev lacks, and main doesn't require checks.
   --track BRANCH  Also switch your own Chief updates to main or dev (CHIEF_CFG_UPDATE_BRANCH).
                   Without it your config is not touched.
