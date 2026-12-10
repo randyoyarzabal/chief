@@ -1,13 +1,11 @@
-# Chief (Development Version)
+# Chief
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
 
-> ⚠️ **Warning**: This is the development branch. Features may be unstable. For stable releases, use the [main branch](https://github.com/randyoyarzabal/chief/tree/main).
 
 
-
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.4.0-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.3.1/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.4.0/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.4.1-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.4.0/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
@@ -152,7 +150,7 @@ chief.plugin link ~/code/weather
 chief.plugin link ~/code/team_chief-plugin.sh
 ```
 
-A symlink in the plugins directory is not loaded (since v3.4.0-dev). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error.
+A symlink in the plugins directory is not loaded (since v3.4.0). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error.
 
 ## Available Plugins
 

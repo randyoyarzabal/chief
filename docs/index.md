@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.4.0/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
