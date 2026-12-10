@@ -1682,10 +1682,17 @@ function __chief_starship_active() {
   [[ -n "${STARSHIP_SHELL:-}" ]] || declare -F starship_precmd >/dev/null 2>&1
 }
 
-# True when Chief's own prompt draws this shell's prompt: it's on and its builder is in PROMPT_COMMAND.
+# True when Chief's own prompt draws this shell's prompt: it's on and PROMPT_COMMAND runs its
+# builder, directly or from a function of yours that calls it.
 function __chief_prompt_active() {
   __chief_true "${CHIEF_CFG_PROMPT:-true}" || return 1
-  [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == *__chief_build_git_prompt* ]]
+  local pc="${PROMPT_COMMAND[*]:-}" word
+  [[ "$pc" == *__chief_build_git_prompt* ]] && return 0
+  for word in ${pc//[;&|()]/ }; do
+    declare -F "$word" >/dev/null 2>&1 || continue
+    [[ "$(declare -f "$word")" == *__chief_build_git_prompt* ]] && return 0
+  done
+  return 1
 }
 
 # The name of another prompt tool drawing the prompt, when one can be told from its variables.
@@ -1809,7 +1816,10 @@ function __chief_git_legend_chief() {
     # The chief style colors the whole block, not each mark, and puts a space where legacy has |.
     sep=""; red="$nc"; green="$nc"; yellow="$nc"; blue="$nc"
     echo "In [ ] after the path: the branch, a space, then the marks, e.g. [main *+=]"
-    echo -e "The block is ${CHIEF_COLOR_GREEN}green${nc} when clean, ${CHIEF_COLOR_YELLOW}orange${nc} with changes (*, + or %)."
+    # The prompt's own shades (256 colors 76 and 214), when colors are on.
+    local g76="" o214=""
+    [[ -n "$nc" ]] && g76=$'\033[38;5;76m' && o214=$'\033[38;5;214m'
+    echo -e "The block is ${g76}green${nc} when clean, ${o214}orange${nc} with changes (*, + or %)."
   fi
   echo ""
   echo -e "  ${green}=${nc}  Local and remote versions match"
