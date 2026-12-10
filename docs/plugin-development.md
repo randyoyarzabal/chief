@@ -11,6 +11,19 @@ Complete guide to creating custom plugins, best practices, and advanced plugin f
 
 The short rules are [Conventions](conventions.html): the name and command prefix, the package skeleton, and where secrets live (outside the plugin).
 
+## In short
+
+The same list prints at the prompt with `chief.help plugin-dev`.
+
+- **Start one:** `chief.plugin <name>` creates it from the template; `chief.reload` after a change.
+- **Names:** commands are `<name>.<verb>`, helpers are `__<name>_*` (not commands), and `<name>.help` lists the commands.
+- **Quiet and safe:** nothing prints while the file loads, no `set -e` or `shopt` at the top, and no secrets or personal paths (secrets go in `chief.secrets`).
+- **Help:** a `local USAGE` in each command, printed on `-?` and `--help` with `__chief_help_print`. Errors: a red `Error:` on stderr, then `return 1`.
+- **Tab completion:** `chief.complete <command> <word>...` on its own line right after the function. Chief's setting turns it on (`chief.config set completion true`), so the plugin needs no switch of its own. See [Tab completion for your commands](#tab-completion-for-your-commands).
+- **Helpers for a plugin file:** `chief.on_startup <command>` runs it once after all plugins load; `chief.host_is <pattern>` for per-host blocks.
+- **Share it:** `chief.plugin pack <name>` (needs a `README.md`).
+- **Works without Chief:** sourced from `~/.bashrc`, a plugin still loads and runs. Chief is the best experience, not a requirement. See [Using a plugin without Chief](#using-a-plugin-without-chief).
+
 ## Table of contents
 {: .no_toc .text-delta }
 
@@ -35,7 +48,7 @@ Chief comes with several comprehensive plugins ready to use:
 |--------|-------------------|---------|
 | **SSL** | `chief.ssl_*` | SSL/TLS certificate management and operations |
 | **ETC** | `chief.etc_*` | System administration and miscellaneous utilities |
-| **OpenShift** | `chief.oc_*` | Container platform operations (requires `oc` CLI) |
+| **Kubernetes/OpenShift** | `chief.k8s_*` | Cluster operations with `kubectl` (or `oc`); a few commands are OpenShift only |
 | **Git** | `chief.git_*` | Enhanced git operations, branch management |
 | **SSH** | `chief.ssh_*` | SSH key management, connection helpers |
 | **AWS** | `chief.aws_*` | AWS credential management, S3 operations |
@@ -111,32 +124,33 @@ chief.etc_folder-diff ~/v1.0 ~/v2.0    # Directory comparison
 chief.etc_broadcast "System maintenance starting" # Broadcast message
 ```
 
-### OpenShift Container Platform Plugin
+### Kubernetes/OpenShift (k8s) Plugin
 
-The OpenShift plugin provides advanced cluster management with Vault integration:
+The k8s plugin works on any Kubernetes cluster with `kubectl` (or `oc`); Vault login is OpenShift only:
 
 ```bash
-# Cluster Authentication (Vault Integration)
-chief.oc_login hub                     # User credentials from Vault
-chief.oc_login hub -kc                 # Kubeconfig from Vault  
-chief.oc_login hub -ka                 # Kubeadmin password from Vault
-chief.oc_login hub -i                  # Skip TLS verification
+# Cluster Authentication (Vault Integration, OpenShift only)
+chief.k8s_login hub                     # User credentials from Vault
+chief.k8s_login hub -kc                 # Kubeconfig from Vault  
+chief.k8s_login hub -ka                 # Kubeadmin password from Vault
+chief.k8s_login hub -i                  # Skip TLS verification
 
 # Certificate Signing Request Management
-chief.oc_approve-csrs                  # Interactive CSR approval
-chief.oc_approve-csrs -l               # List pending CSRs
-chief.oc_approve-csrs -a               # Approve all pending CSRs
-chief.oc_approve-csrs -f "node-"       # Filter CSRs by pattern
-chief.oc_approve-csrs -n               # Dry-run mode
+chief.k8s_approve-csrs                  # Interactive CSR approval
+chief.k8s_approve-csrs -l               # List pending CSRs
+chief.k8s_approve-csrs -a               # Approve all pending CSRs
+chief.k8s_approve-csrs -f "node-"       # Filter CSRs by pattern
+chief.k8s_approve-csrs -n               # Dry-run mode
 
 # Resource Troubleshooting
-chief.oc_show-stuck-resources my-namespace           # Show stuck resources
-chief.oc_show-stuck-resources production --dry-run   # Preview fixes
-chief.oc_show-stuck-resources dev-environment --fix  # Fix stuck resources
+chief.k8s_show-stuck-resources my-namespace --before-delete  # What would block a delete (read-only)
+chief.k8s_show-stuck-resources my-namespace           # Show stuck resources
+chief.k8s_show-stuck-resources production --dry-run   # Preview fixes
+chief.k8s_show-stuck-resources dev-environment --fix  # Fix stuck resources
 
 # Namespace Management
-chief.oc_delete-stuck-ns stuck-namespace --dry-run   # Preview namespace deletion
-chief.oc_delete-stuck-ns broken-ns                   # Force delete stuck namespace
+chief.k8s_delete-stuck-ns stuck-namespace --dry-run   # Preview namespace deletion
+chief.k8s_delete-stuck-ns broken-ns                   # Force delete stuck namespace
 ```
 
 ### Traditional Plugin Examples
@@ -191,7 +205,7 @@ chief.plugin init weather
 
 ```bash
 chief.plugin link ~/code/weather
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/team_chief-plugin.sh
 ```
 
 A path that is missing, or that is not a package and not a `<name>_chief-plugin.sh` file, is skipped with one warning per shell. Chief still loads.
@@ -202,35 +216,40 @@ A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns onc
 
 ### Plugin Template
 
-When you create a new plugin, Chief provides this template:
+`chief.plugin <name>` starts the plugin from `templates/chief_plugin_template.sh`: a sourced-only guard, the stand-ins below, a sample alias, a sample command with color-coded help and Tab completion, and `<name>.help`. Nothing prints while it loads.
+
+### Using a plugin without Chief
+
+A plugin is a Bash file that is sourced. It does not need Chief to run. Source it from `~/.bashrc` and its commands work:
 
 ```bash
-#!/usr/bin/env bash
-# Your custom plugin
-
-# Prevent direct execution
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  echo "Error: $(basename "${BASH_SOURCE[0]}") must be sourced, not executed."
-  exit 1
-fi
-
-echo "Chief plugin: myproject loaded."
-
-# Your functions
-function myproject.deploy() {
-    echo "Deploying project..."
-    # Your deployment logic
-}
-
-function myproject.backup() {
-    echo "Backing up project..."
-    # Your backup logic
-}
-
-# Your aliases
-alias myproject.status='git status && docker ps'
-alias myproject.logs='tail -f /var/log/myproject.log'
+source ~/code/weather/weather_chief-plugin.sh
 ```
+
+Chief is the best experience. It loads every plugin in every shell, turns each on and off (`chief.plugin enable|disable <name>`), reloads them (`chief.reload`), completes their commands with Tab, and packs and installs them for sharing (`chief.plugin pack`, `chief.plugin install`). Install Chief:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+```
+
+Then add the plugin with `chief.plugin install <name>-chief-plugin.tgz`, or `chief.plugin link <folder>` for a checkout.
+
+To keep a plugin working on its own:
+
+- Without Chief, `CHIEF_COLOR_*` are unset, so help prints in plain text. Nothing to do.
+- Every Chief helper the file calls must exist without Chief. The template defines stand-ins for `__chief_help_print` (prints the help as written) and `chief.complete` (does nothing: Tab completion comes with Chief), only when Chief has not defined them:
+
+```bash
+if ! declare -F __chief_help_print >/dev/null 2>&1; then
+  function __chief_help_print() { printf '%b\n' "$*"; }
+fi
+if ! declare -F chief.complete >/dev/null 2>&1; then
+  function chief.complete() { return 0; }
+fi
+```
+
+- Calls to anything else from Chief (`chief.on_startup`, `chief.host_is`, `chief.config`, `__chief_*`) go behind `declare -F <name> >/dev/null 2>&1 &&`, with a plain fallback. For `chief.on_startup <cmd>`, the fallback is to run `<cmd>` directly.
+- Say in the plugin's `README.md` how to use it both ways. `chief.plugin init` writes that section for you.
 
 ---
 
@@ -344,11 +363,11 @@ function myproject.setup() {
 `chief.complete <command> <word>...` makes Tab offer those words after your command. Call it in the plugin file, after the function:
 
 ```bash
-function lab.vm() { ... }
-chief.complete lab.vm start stop status
+function mytools.vm() { ... }
+chief.complete mytools.vm start stop status
 ```
 
-For a `chief.*` command, the `--options` in its help text (or in its `case` patterns) complete too. It only takes effect when the user has turned completion on (`CHIEF_CFG_COMPLETION=true`, Bash 4+), and it still applies after `chief.reload`.
+The `--options` in its help text (or in its `case` patterns) complete too when you type `-`, and so do the words you give that start with `-` (use that for short options, or ones a helper function handles). The words are offered at every position after the command, except ones already typed on the line, so Tab never repeats a word. It only takes effect when completion is on (`chief.config set completion true`, Bash 4+); that's Chief's setting, so your plugin needs no switch of its own. It still applies after `chief.reload`.
 
 ### Interactive Features
 
@@ -842,8 +861,10 @@ Release:
 ```bash
 chief.release status                          # where things stand (read-only)
 chief.release pages                           # preview docs/ at http://127.0.0.1:4000 and open it
+chief.release notes                           # the dev changelog in less (--glow to render it)
 chief.release publish --next v3.2.1 --dry-run # every step, changes nothing
 chief.release publish --next v3.2.1           # do it
+chief.release retarget v3.3.0                 # before preparing: this cycle releases v3.3.0 instead
 ```
 
 `chief.release pages -?` points here for the home page clips. The recording steps are [Demo animations](#demo-animations) below.
@@ -852,17 +873,17 @@ chief.release publish --next v3.2.1           # do it
 
 The test suite runs in CI on the pull request, and the release won't merge unless it passes, so it isn't run on your machine too. Add `--run-tests` to run it locally as well. With `--no-ci` (no CI to wait for) it runs locally instead. `chief.release prepare` always runs it locally.
 
+Waiting for CI on the pull request is skipped when it can't tell you anything new: the "Release vX.Y.Z" commit only bumps the version (`VERSION`, the version in the README and docs, the release notes), the dev commit before it already passed the test workflow, main has no commits dev lacks, and main's branch rules (classic or ruleset) don't require status checks. The step then reads `↷ Wait for CI (not needed: dev's CI passed on <sha>…)`. If any of those doesn't hold, it waits as before. `--wait-ci` always waits.
+
 To review the release commit before going public, run `chief.release prepare` first, then `chief.release publish` when ready.
 
 If `main` requires an approving review and you maintain the repo alone, the merge step stops and says so. Re-run with `--admin` to merge with your admin rights: `chief.release publish --next v3.2.1 --admin`.
 
-**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, `chief.release status` prints the exact commands, filled in with your versions. They rename the release notes (keeping what you wrote), update `VERSION` and the Dev Branch badge, then commit and push dev:
+**Changing the version a cycle releases.** `--next` sets the next dev version (for example `v3.2.1-dev`). If you later decide that cycle should be `v3.3.0`, run `chief.release retarget v3.3.0` before preparing the release (`chief.release status` names it). It renames the release notes (keeping what you wrote), updates `VERSION` and the Dev Branch badge, then commits only those files and pushes dev, asking first:
 
 ```bash
-cd ~/.chief
-git mv release-notes/v3.2.1-dev.md release-notes/v3.3.0-dev.md
-perl -pi -e 's/v3\.2\.1--dev/v3.3.0--dev/g; s/v3\.2\.1-dev/v3.3.0-dev/g' VERSION README.md docs/index.md release-notes/v3.3.0-dev.md
-git commit -am "Retarget dev to v3.3.0-dev" && git push origin dev
+chief.release retarget v3.3.0 --dry-run   # what it would change
+chief.release retarget v3.3.0             # do it
 ```
 
 ### Demo animations
@@ -873,7 +894,7 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 |------|------|-----|
 | Install | `chief-demo-install.tape` | `chief-demo-install.gif` |
 | Banner | `chief-demo-banner.tape`, then `chief-demo-indicators.tape` | `chief-demo-banner.gif`, then `chief-demo-indicators.gif` |
-| Prompt | `chief-demo-gallery.tape` (a still: its last frame is `chief-prompt-styles.png`), `chief-demo-styles.tape`, then `chief-demo-legend.tape` | `chief-prompt-styles.png`, `chief-demo-styles.gif`, then `chief-demo-legend.gif` |
+| Prompt | `chief-demo-prompt.tape`, `chief-demo-styles.tape`, `chief-demo-gallery.tape` (a still: its last frame is `chief-prompt-styles.png`), then `chief-demo-legend.tape` | `chief-demo-prompt.gif`, `chief-demo-styles.gif`, `chief-prompt-styles.png`, then `chief-demo-legend.gif` |
 | Settings | `chief-demo-list.tape` | `chief-demo-list.gif` |
 | README | `chief-demo-hero.tape` | `chief-demo-hero.gif` |
 | Updates | `chief-demo-update.tape` | `chief-demo-update.gif` |
@@ -884,7 +905,7 @@ The home page clips are [VHS](https://github.com/charmbracelet/vhs) tapes. The t
 | Profile and config | `chief-demo-profile.tape` | `chief-demo-profile.gif` |
 | Plugin repo | `chief-demo-repo.tape` | `chief-demo-repo.gif` |
 
-`chief-demo-shell.sh` is the Chief prompt for every clip except Install: the blocks style on two lines, as a made-up login (`CHIEF_DEMO_STYLE` picks another style). The Install clip ends by starting Chief and setting the blocks style; it clones `main`, so render it only when `main` has the prompt styles. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.config profile` and `chief.config shared` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config set`. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config list`. `chief-demo-gallery.sh` prints each style's prompt once for the still. `chief-demo-hero-setup.sh` (README) adds made-up secrets, a made-up `ship` plugin and a local remote to the Secrets sandbox, so the clip can edit and push the secrets and run `chief.git_commit`. `chief-demo-banner-setup.sh` uses a throwaway config copy so the clip can run `chief.config set banner_style compact`.  Those scripts are sourced inside `Hide`. Every tape needs a Nerd Font installed (`Set FontFamily "MesloLGLDZ Nerd Font Mono"`) and `Env LANG "en_US.UTF-8"`, or the arrows and ✓/✘ fall back to ASCII.
+`chief-demo-shell.sh` is the Chief prompt for every clip except Install: the chief style on two lines, as a made-up login (`CHIEF_DEMO_STYLE` picks another style). The Install clip ends by starting Chief and setting the chief style; it clones `main`, so render it only when `main` has the chief style. `chief-demo-update-setup.sh` builds the throwaway checkout for the Updates clip. `chief-demo-secrets-setup.sh` builds a throwaway plugins repo with `.chief_shared-secrets`. `chief-demo-shared-setup.sh` points `chief.config profile` and `chief.config shared` at a throwaway plugins directory and prints each file with `cat`. `chief-demo-styles-setup.sh` (README, Prompt, Settings) sets a made-up login, the right side, the PS0 timer, Tab completion, and a throwaway config copy for `chief.config set`. `chief-demo-prompt-setup.sh` (Prompt features) makes a throwaway git checkout, shown as `~/project`, under `/tmp/riley-home`, so the clip can make the git marks, an exit code and the time taken appear. `chief-demo-list-setup.sh` adds a throwaway shared settings file for `chief.config list`. `chief-demo-gallery.sh` prints each style's prompt once for the still. `chief-demo-hero-setup.sh` (README) adds made-up secrets, a made-up `ship` plugin and a local remote to the Secrets sandbox, so the clip can edit and push the secrets and run `chief.git_commit`. `chief-demo-banner-setup.sh` uses a throwaway config copy so the clip can run `chief.config set banner_style compact`.  Those scripts are sourced inside `Hide`. Every tape sets `Set FontFamily "MesloLGLDZ Nerd Font Mono"` and `Env LANG "en_US.UTF-8"`; without UTF-8, ✓/✘ and ❯ fall back to ASCII.
 
 The Help tape is Rows 42 after help wraps to 80 columns. The Banner tape is Rows 28 (full logo, the `chief.config set` output, then the compact logo). The Secrets tape is Rows 14: status for `.chief_shared-secrets`, then a load of that file. The Profile and config tape is Rows 54: `chief.config profile`, then `chief.config shared`. Each prints the file and leaves it unchanged.
 

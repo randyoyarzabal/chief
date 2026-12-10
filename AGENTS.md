@@ -2,6 +2,8 @@
 
 **For AI assistants.** This is the convention for Chief plugins, for a repo's shared settings file, and for Chief's changelog. Read it before creating, editing, or moving a plugin, before editing `.chief_shared-config.sh`, and before any change to Chief itself. Search: user plugin, contrib plugin, core plugin, dev plugin, shared settings, changelog, `AGENTS.md`.
 
+**Backlog:** planned Chief work is in `BACKLOG.md` at the repo root. Read it when asked what's next.
+
 Attach this file as context when the workspace is not the Chief repo (`github.com/randyoyarzabal/chief`). A private plugins repo does not get its own copy.
 
 The plugin docs are the guide (`docs/plugin-development.md`) and the conventions (`docs/conventions.md`): the name and command prefix, the package skeleton, and secrets live outside the plugin. This file wins on which tier a plugin belongs to, what its commands are called, how help credits an external tool, and what has to be true before a user plugin can ship as contrib.
@@ -32,7 +34,7 @@ Chief has four tiers. Do not invent another.
 
 - One person, one team, or one machine's hardware and paths: **user**. The file stays in that plugins repo. It is not committed to Chief.
 - Useful to many Chief users, and needs a tool, an account, or an opt-in: **contrib**. Ships with Chief, off until `chief.plugin enable contrib.<name>`.
-- Every Chief user, no extra account, part of the default shell: **core**. Only when a maintainer asks for core. A few core plugins (`aws`, `openshift`, `vault`) ship off via `CHIEF_CFG_PLUGINS_DISABLED_CORE`. New core plugins are not the default choice.
+- Every Chief user, no extra account, part of the default shell: **core**. Only when a maintainer asks for core. A few core plugins (`aws`, `k8s`, `vault`) ship off via `CHIEF_CFG_PLUGINS_DISABLED_CORE`. New core plugins are not the default choice.
 - Releasing Chief itself: **dev**. Do not add product features there.
 
 A private plugin does not become contrib because it is useful on one desk. It becomes contrib when it has no personal paths, the commands below, and a reason for Chief to ship it turned off.
@@ -46,7 +48,7 @@ Use the contrib prefix now: `<name>.<verb>`, the same prefix as `ddc.` in `libs/
 Rules:
 
 1. The file sources cleanly when its tool is missing. The command prints one error and returns 1. Sourcing the file must not return an error. `tests/plugin-tests.sh` fails a shipped plugin whose source fails.
-2. No output while the file is being sourced. The template's "plugin loaded" line is for a brand-new personal plugin. Remove it before the plugin is shared or shipped. Every new shell would print it.
+2. No output while the file is being sourced. Every new shell would print it.
 3. No secrets, usernames, hostnames, or absolute personal paths in the file. Per-machine state goes in `~/.config/<name>/`. A setting every user might set goes in `CHIEF_CFG_<NAME>_*` and `chief.config set`, with no default that points at one person's checkout. Chief does not ship `cg`. That package lives in a plugins repo and reads the helper-file path from `~/.config/cg/helper-path` on that host.
 4. `<name>.setup` does onboarding in one command and is safe to run twice. It installs what it can and says the one next step when it cannot (for example `xcode-select --install`, then run `<name>.setup` again).
 5. Help uses the color-coded block below. `<name>.help` lists the commands. `<name>.<command> -?` and `--help` print that command's usage.
@@ -57,8 +59,9 @@ Rules:
 10. Use `CHIEF_COLOR_*` and `CHIEF_NO_COLOR` when they are set. Plain text when they are not.
 11. The plugin's own help is its documentation while it is a user plugin. Do not add it to Chief's README, website, or changelog until it is actually in this repo.
 12. If the plugin runs another program, follow [Backend tools](#backend-tools). The file still sources when that program is missing.
+13. A user plugin works without Chief. Sourced from `~/.bashrc` with no Chief loaded, it sources quietly and its commands and help run. Chief helpers it calls either have the template's stand-ins (`__chief_help_print`, `chief.complete`) or sit behind `declare -F <name>` with a plain fallback. Its `README.md` says Chief is the best experience, how to install Chief and add the plugin, and how to source it without Chief. `tests/plugin-tests.sh` checks the template this way. Core and contrib plugins ship inside Chief and may use any Chief helper.
 
-`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. Edit the skeleton to match the rules above when the plugin should be able to move later. The template help is plain text. Replace it with the color-coded block below before the plugin is shared.
+`chief.plugin init <name>` creates the package from `templates/chief_plugin_template.sh`: `<name>/<name>_chief-plugin.sh`, `README.md`, and empty `files/`, `scripts/`, and `templates/`. That is the starting point. `chief.plugin <name>` edits the plugin file and offers to create the same package when it is missing. A flat `<name>_chief-plugin.sh` in the plugins directory still loads. The template already follows the rules above: color-coded help, `<name>.help`, a `chief.complete` line, and no output while it loads. `chief.help plugin-dev` and the "In short" list in `docs/plugin-development.md` are the short version of these rules for plugin authors; keep both in step with this section.
 
 ## Share a user plugin
 
@@ -72,7 +75,7 @@ The same rules as a plugin that might become contrib apply to a shared tarball: 
 
 ## Color-coded help
 
-Every command stores its help in `local USAGE` and prints it with `echo -e "${USAGE}"`. `-?` and `--help` print it and return 0. This is the same block as `chief.etc_chmod-f` and `chief.plugin repo`.
+Every command stores its help in `local USAGE` and prints it with `__chief_help_print "${USAGE}"`, which joins prose lines into paragraphs and wraps them to the terminal's width. Indent anything that is formatting (option and example columns), or start it with `- `, `1.` or `Usage:`; those lines print as written. Write prose without worrying about line length. `-?` and `--help` print it and return 0. This is the same block as `chief.etc_chmod-f` and `chief.plugin repo`.
 
 Section labels, in this order. Skip a section that has nothing to say.
 
@@ -87,7 +90,7 @@ Section labels, in this order. Skip a section that has nothing to say.
 
 `Options:` includes `-?, --help`. Errors use `${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR}` on stderr. When the color variables are unset, the labels still print.
 
-Put `USAGE` in the command function so `$FUNCNAME` is the command name. The first line is the cyan `Usage:` label, then the command. Then yellow `Description:`, blue `Arguments:` and `Options:` when they exist, a green list when you need one (`Commands:`, `Features:`, `Files:`, `Requires:`), and yellow `Examples:`. Print with `echo -e "${USAGE}"`. Do not invent a second help layout.
+Put `USAGE` in the command function so `$FUNCNAME` is the command name. The first line is the cyan `Usage:` label, then the command. Then yellow `Description:`, blue `Arguments:` and `Options:` when they exist, a green list when you need one (`Commands:`, `Features:`, `Files:`, `Requires:`), and yellow `Examples:`. Print with `__chief_help_print "${USAGE}"`. Do not invent a second help layout.
 
 ## Backend tools
 
@@ -139,6 +142,7 @@ Every improvement, change, or fix to Chief is logged in the changelog **in the s
 - Log changes users never run but maintainers rely on (release tooling, tests, CI) too, and say so (for example "(Maintainers.)").
 - A behavior change someone might trip over (a new default, a different exit code, a renamed setting) also gets an **Upgrade notes** entry saying what to do.
 - Docs-only changes go under **Changed**.
+- Don't log changes to work that hasn't been released yet. When a change revises, fixes or documents something added earlier in the same dev cycle, update that feature's entry (or drop it if the feature is gone) instead of adding a new one. Entries describe the difference from the last release.
 - Exception: a private user plugin is not in Chief's changelog (see rule 11 above).
 
 ## Do / don't

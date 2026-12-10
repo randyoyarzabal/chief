@@ -28,6 +28,12 @@ CHIEF_CFG_BANNER_INDICATORS="alias plugins tracking secrets"
 # that leaves more room for the indicators on narrow screens).
 CHIEF_CFG_BANNER_STYLE="full"
 
+# The platform after the banner's version: the Apple logo on macOS, a penguin on Linux.
+# true: Nerd Font glyphs (full text height) in Ghostty, plain symbols elsewhere. "nerd": the
+# Nerd Font glyphs in any terminal with a Nerd Font. false: text ([MacOS], [Ubuntu 22.04]),
+# as Chief does by itself without a UTF-8 locale.
+CHIEF_CFG_BANNER_ICONS=true
+
 # Older configs: CHIEF_CFG_BANNER_SHOW_PLUGINS=false / CHIEF_CFG_BANNER_SHOW_TRACKING=false
 # still hide those indicators until chief.config update, which leaves those lines out.
 # Hide an indicator by taking its name out of CHIEF_CFG_BANNER_INDICATORS.
@@ -39,6 +45,11 @@ CHIEF_CFG_BASH_WARN=true
 
 # If set to true, will display output when plugins and SSH keys are loaded at start-up.
 CHIEF_CFG_VERBOSE=false
+
+# If set to true, a new terminal shows the slow parts of start-up (secrets, SSH keys) as
+# step lines, the same ones chief.reload prints ("✓ ssh (1 added · 1 in the agent)"),
+# instead of a spinner. Off: start-up stays as short as it is.
+CHIEF_CFG_STARTUP_STEPS=false
 
 # If set to true, will display hints at start-up.
 CHIEF_CFG_HINTS=true
@@ -79,7 +90,7 @@ CHIEF_CFG_PLUGINS_PATH="${HOME}/chief_plugins"
 # no extra plugins. This host only: a shared config cannot set it.
 # chief.plugin link adds a folder or a file; chief.plugin unlink removes one.
 # Example:
-#   CHIEF_CFG_PLUGINS_EXTRA_PATHS="${HOME}/code/chief-bb ${HOME}/code/lab/lab_chief-plugin.sh"
+#   CHIEF_CFG_PLUGINS_EXTRA_PATHS="${HOME}/code/mytools ${HOME}/code/team_chief-plugin.sh"
 CHIEF_CFG_PLUGINS_EXTRA_PATHS=""
 
 # GIT REPOSITORY CONFIGURATION if CHIEF_CFG_PLUGINS_TYPE="remote"
@@ -139,7 +150,7 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 # A package at ~/code/weather (weather/weather_chief-plugin.sh):
 # $> chief.plugin link ~/code/weather
 # A bare file, the same flat file this directory still loads:
-# $> chief.plugin link ~/code/lab/lab_chief-plugin.sh
+# $> chief.plugin link ~/code/team_chief-plugin.sh
 #
 # Command: chief.plugin <plugin name> <path-to-existing-script>
 # still creates a symlink. Prefer chief.plugin link for a plugin outside this directory.
@@ -149,10 +160,10 @@ CHIEF_CFG_PLUGINS_CHECK_UPDATES="false"
 CHIEF_CFG_PLUGIN_TEMPLATE="${CHIEF_PATH}/templates/chief_plugin_template.sh"
 
 # Comma- or space-separated list of plugins to skip loading. Managed via: chief.plugin enable|disable [core.]<name>
-# Core: built-in plugin names. aws, openshift and vault are off by default because they need
+# Core: built-in plugin names. aws, k8s and vault are off by default because they need
 # tools or accounts most users don't have; turn one on with: chief.plugin enable core.aws
-# User: your own plugin names (e.g. bc,lab or bc lab).
-CHIEF_CFG_PLUGINS_DISABLED_CORE="aws openshift vault"
+# User: your own plugin names (e.g. mytools,team or mytools team).
+CHIEF_CFG_PLUGINS_DISABLED_CORE="aws k8s vault"
 CHIEF_CFG_PLUGINS_DISABLED_USER=""
 
 # Contrib plugins are shipped with Chief (libs/contrib/plugins) for specific teams or workflows.
@@ -189,14 +200,16 @@ CHIEF_CFG_SHORT_PATH=false
 # line shows the actual prompt symbol.
 CHIEF_CFG_MULTILINE_PROMPT=false
 
-# Prompt style: legacy (Chief's original prompt), blocks (colored blocks with arrows),
-# classic (dark blocks with thin dividers) or lean (colored text, no blocks).
-#   blocks and classic draw arrows from a Powerline or Nerd font; without one they show as
-#   boxes, so use lean. blocks, classic and lean need Bash 4.4 or newer; on older Bash Chief
-#   warns at start-up and uses legacy. CHIEF_CFG_MULTILINE_PROMPT picks one line or two.
-CHIEF_CFG_PROMPT_STYLE="legacy"
+# Prompt style. Neither needs a special font.
+#   chief   (default) colored text in [ ] brackets:  [user@host][~/path][main *] ❯
+#           Has the right side below.
+#   legacy  Chief's original prompt, the lightest:   user@host:~/path (main|*)$
+# For themed or icon prompts, turn Chief's prompt off (CHIEF_CFG_PROMPT=false) and use a
+# prompt app such as Starship or oh-my-bash. With it on, Chief's prompt replaces Starship's,
+# even when Starship starts later (a plugin, ~/.bashrc).
+CHIEF_CFG_PROMPT_STYLE="chief"
 
-# Right side of the prompt (blocks, classic and lean): the last command's status, the Python
+# Right side of the prompt (chief style, Bash 4.4 or newer): the last command's status, the Python
 # virtual environment, how long the last command took (over 2 seconds) and the time. On two
 # lines it sits at the end of the first line; on one line, at the right edge of the terminal.
 CHIEF_CFG_PROMPT_RIGHT=false
@@ -204,7 +217,7 @@ CHIEF_CFG_PROMPT_RIGHT=false
 # The clock on the right side: "24" (15:07) or "12" (3:07p, a or p for am/pm).
 CHIEF_CFG_PROMPT_CLOCK="24"
 
-# Show the host and the user in the prompt (every style): always, never, or auto (only over
+# Show the host and the user in the prompt: always, never, or auto (only over
 # SSH or as root). auto keeps your own machine's prompt short and still says where you are
 # when you log in elsewhere. CHIEF_HOST (below) still changes the host name shown.
 CHIEF_CFG_PROMPT_HOST="always"
@@ -266,6 +279,12 @@ CHIEF_CFG_SSH_LOAD_KEYS=false
 
 # Where the keys are. Optional: Chief uses ~/.ssh unless you set a different directory here.
 #CHIEF_CFG_SSH_KEYS_PATH="$HOME/.ssh"
+
+# Warn (once per machine) when ssh would offer so many keys that a server may disconnect
+# before the right one ("Too many authentication failures"). Quiet when "Host *" sets
+# IdentitiesOnly yes. Turn it off once your hosts pin their keys:
+#   chief.config set ssh_key_limit_warn false
+CHIEF_CFG_SSH_KEY_LIMIT_WARN=true
 
 # Load your encrypted secrets at start-up, instead of a chief.secrets load line in
 # ~/.bash_profile. Loads every secrets file that exists (shared, personal, this host), quietly.

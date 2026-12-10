@@ -928,22 +928,22 @@ function __chief_release_merge_of() { # <commit> <branch>
   [[ -n "$found" ]] && echo "$found"
 }
 
-# How to change the version this dev cycle releases (e.g. v3.2.1 -> v3.3.0), as copy-paste
-# commands. A hint instead of a command: it's rare, and these four lines are the whole job.
-# The "--dev" pattern is the Dev Branch badge on shields.io (which writes "-" as "--"), "-dev"
-# covers badgen.net and the text; Stable and
-# Download badges show the last release and don't match. Exercised by tests/release-tests.sh.
+# In chief.release status: how to change the version this dev cycle releases.
 function __chief_release_retarget_hint() {
-  local rel="$1" example re
+  local rel="$1" example
   example="$(__chief_release_candidates "$rel" | sed -n 2p)"
   example="${example%%|*}"
-  re="${rel//./\\.}"
   echo
-  echo "  Change the version this cycle releases (e.g. ${rel} → ${example}):"
-  echo "    cd ${CHIEF_PATH}"
-  echo "    git mv release-notes/${rel}-dev.md release-notes/${example}-dev.md"
-  echo "    perl -pi -e 's/${re}--dev/${example}--dev/g; s/${re}-dev/${example}-dev/g' VERSION README.md docs/index.md release-notes/${example}-dev.md"
-  echo "    git commit -am \"Retarget dev to ${example}-dev\" && git push $(__chief_release_remote) dev"
+  echo -e "  Change the version this cycle releases (e.g. ${rel} → ${example}):"
+  echo -e "    ${CHIEF_COLOR_GREEN}chief.release retarget ${example}${CHIEF_NO_COLOR}"
+}
+
+# The files that name this cycle's -dev version: the release notes (renamed), VERSION, and the
+# Dev Branch badge in README.md and docs/index.md. The "--dev" pattern is that badge on
+# shields.io (which writes "-" as "--"), "-dev" covers badgen.net and the text; the Stable and
+# Download badges show the last release and don't match. Relative to CHIEF_PATH.
+function __chief_release_retarget_paths() { # <current release> <new release>
+  printf '%s\n' VERSION README.md docs/index.md "release-notes/$1-dev.md" "release-notes/$2-dev.md"
 }
 
 # THE RELEASE ENGINE
@@ -1201,8 +1201,14 @@ function __chief_release_engine() {
     __chief_steps_skip "skipped (--no-ci)"
   elif __chief_release_todo; then
     local interval="${CHIEF_RELEASE_CI_INTERVAL:-10}" timeout="${CHIEF_RELEASE_CI_TIMEOUT:-1800}"
-    local waited=0 out rc total passed pending failed f nochecks tick
-    while :; do
+    local waited=0 out rc total passed pending failed f nochecks tick ci_why="" ci_wait=true
+    # Already tested on dev (see __chief_release_ci_already_passed): don't wait again, unless
+    # --wait-ci. A dry run only says what it would do.
+    if ! ${waitci:-false} && ci_why="$(__chief_release_ci_already_passed "$repo")"; then
+      __chief_steps_skip "$ci_why"
+      ci_wait=false
+    fi
+    while $ci_wait; do
       out="$(gh pr checks "$pr_num" --repo "$repo" 2>&1)"; rc=$?
       total="$(echo "$out" | awk -F'\t' 'NF>1' | wc -l | tr -d ' ')"
       passed="$(echo "$out" | awk -F'\t' '$2=="pass"' | wc -l | tr -d ' ')"
@@ -1440,6 +1446,39 @@ function __chief_release_engine() {
   fi
 }
 
+# Is waiting for CI on the release pull request redundant? Yes (prints why, returns 0) only when:
+# dev's head is the "Release vX.Y.Z" commit and it changes only what a version bump changes
+# (__chief_release_bump_paths: VERSION, the version in README.md and two docs pages, release notes); the commit before it passed the test workflow on dev; main has no
+# commits that dev lacks (so the pull request merges what dev's CI tested); and main's branch
+# rules don't require status checks (GitHub would refuse the merge until they pass). Otherwise
+# returns 1 and the release waits as usual. Usage: __chief_release_ci_already_passed <owner/repo>
+function __chief_release_ci_already_passed() {
+  local repo="$1" parent files f run req
+  [[ "$(__chief_release_git log -1 --format=%s HEAD 2>/dev/null)" == "Release v"* ]] || return 1
+  parent="$(__chief_release_git rev-parse HEAD~1 2>/dev/null)" || return 1
+  files="$(__chief_release_git diff --name-only HEAD~1 HEAD 2>/dev/null)" || return 1
+  [[ -n "$files" ]] || return 1
+  while IFS= read -r f; do
+    case "$f" in VERSION|README.md|docs/index.md|docs/getting-started.md|release-notes/*) ;; *) return 1 ;; esac
+  done <<<"$files"
+  __chief_release_git fetch -q origin main 2>/dev/null
+  __chief_release_git merge-base --is-ancestor origin/main "$parent" 2>/dev/null || return 1
+  run="$(gh run list --repo "$repo" --branch dev --commit "$parent" --workflow test.yml \
+    --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null)" || return 1
+  [[ "$run" == "completed success" ]] || return 1
+  # Required status checks on main: any answer but "none" (or a 404: not protected) keeps the wait.
+  req="$(gh api "repos/${repo}/branches/main/protection/required_status_checks" --jq '.contexts | length' 2>&1)"
+  if [[ "$req" =~ ^[0-9]+$ ]]; then
+    (( req == 0 )) || return 1
+  elif [[ "$req" != *"Not Found"* && "$req" != *"not protected"* && "$req" != *"not enabled"* ]]; then
+    return 1
+  fi
+  # Rulesets (GitHub's newer branch rules) can require checks too.
+  req="$(gh api "repos/${repo}/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")] | length' 2>/dev/null)" || return 1
+  [[ "$req" == 0 ]] || return 1
+  echo "not needed: dev's CI passed on ${parent:0:7}, and the release commit only bumps the version"
+}
+
 # Shared option parsing for the release commands.
 function __chief_release_parse_opts() {
   while [[ $# -gt 0 ]]; do
@@ -1453,6 +1492,7 @@ function __chief_release_parse_opts() {
       --admin)    admin=true; shift ;;
       --no-ci)    noci=true; shift ;;
       --run-tests) runtests=true; shift ;;
+      --wait-ci)  waitci=true; shift ;;
       *)          __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
@@ -1543,11 +1583,11 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
   local open_browser=true arg
   for arg in "$@"; do
     case "$arg" in
-      -\?|--help) echo -e "$USAGE"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --no-open) open_browser=false ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
-        echo -e "$USAGE"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -1592,8 +1632,191 @@ EOF
   )
 }
 
+function __chief_release_cmd_notes() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release notes [vX.Y.Z] [--glow]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+  Shows a changelog from release-notes/ in this checkout: by default the current one
+  (release-notes/${CHIEF_VERSION:-vX.Y.Z-dev}.md), including entries not pushed yet. It opens in less,
+  or rendered by glow with --glow (glow, by Charm: https://github.com/charmbracelet/glow;
+  install it with brew install glow). Changes nothing.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  vX.Y.Z         Another version's notes (vX.Y.Z or vX.Y.Z-dev; the v is optional)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --glow         Render the Markdown with glow (its pager) instead of less
+  -?, --help     Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.release notes                # the dev changelog, in less
+  chief.release notes --glow         # the same, rendered by glow
+  chief.release notes v3.3.1         # a released version's notes
+
+${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
+  and dev_tools is on (chief.config set dev_tools true)."
+  local glow=false ver="${CHIEF_VERSION:-}" arg file
+  for arg in "$@"; do
+    case "$arg" in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      --glow) glow=true ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
+        __chief_help_print "${USAGE}"
+        return 1
+        ;;
+      *) ver="v${arg#v}" ;;
+    esac
+  done
+  file="${CHIEF_PATH}/release-notes/${ver}.md"
+  if [[ ! -f "$file" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no release notes for ${ver:-this version}: ${file} was not found." >&2
+    return 1
+  fi
+  if $glow; then
+    if ! command -v glow >/dev/null 2>&1; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} glow is not installed. Install it with: brew install glow (or leave out --glow to use less)" >&2
+      return 1
+    fi
+    # Its pager on a terminal; plain rendered output when piped.
+    if [[ -t 1 ]]; then glow -p "$file"; else glow "$file"; fi
+  else
+    less "$file"
+  fi
+}
+
+function __chief_release_cmd_retarget() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release retarget vX.Y.Z [--dry-run] [--yes]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+  Changes the version this dev cycle releases (for example v3.3.2 to v3.4.0), before the
+  release is prepared: renames release-notes/<current>-dev.md to vX.Y.Z-dev.md (its entries
+  kept), sets VERSION to vX.Y.Z-dev, and updates the Dev Branch badge in README.md and
+  docs/index.md and any other mention of the old -dev version in those files. Then commits
+  only those files and pushes dev, asking first.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  vX.Y.Z         The version this cycle will release. Newer than the last release, and not
+                 already tagged.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --dry-run      Show what it would change; change nothing
+  --yes, -y      Don't ask before committing and pushing
+  -?, --help     Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.release retarget v3.4.0 --dry-run
+  chief.release retarget v3.4.0
+
+${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
+  and dev_tools is on (chief.config set dev_tools true)."
+  local target="" dry=false yes=false arg
+  for arg in "$@"; do
+    case "$arg" in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      --dry-run) dry=true ;;
+      --yes|-y) yes=true ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $arg" >&2
+        __chief_help_print "${USAGE}"
+        return 1
+        ;;
+      *)
+        if [[ -n "$target" ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} one version only (got $target and $arg)" >&2
+          return 1
+        fi
+        target="v${arg#v}"
+        ;;
+    esac
+  done
+  if [[ -z "$target" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} which version should this cycle release? For example: chief.release retarget v3.4.0" >&2
+    return 1
+  fi
+  if [[ ! "$target" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${target} is not a version like v3.4.0 (no -dev; that is added)." >&2
+    return 1
+  fi
+  __chief_release_ready || return 1
+
+  local cur rel remote last
+  cur="$(__chief_release_version)"
+  if [[ "$cur" != *-dev ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} VERSION is ${cur:-unreadable}, not a -dev version: the release is already being prepared. Finish it with chief.release publish, or undo the bump first." >&2
+    return 1
+  fi
+  rel="${cur%-dev}"
+  remote="$(__chief_release_remote)"
+  if [[ "$target" == "$rel" ]]; then
+    echo -e "${CHIEF_COLOR_BLUE}This cycle already releases ${rel}.${CHIEF_NO_COLOR} Nothing to change."
+    return 0
+  fi
+  last="$(__chief_release_version_at "${remote}/main")"
+  if [[ -n "$last" ]] && ! __chief_release_ver_gt "$target" "$last"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${target} is not newer than the last release (${last} on main)." >&2
+    return 1
+  fi
+  if __chief_release_git rev-parse -q --verify "refs/tags/${target}" >/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${target} is already tagged." >&2
+    return 1
+  fi
+  local old_notes="release-notes/${rel}-dev.md" new_notes="release-notes/${target}-dev.md"
+  if [[ ! -f "${CHIEF_PATH}/${old_notes}" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${old_notes} was not found." >&2
+    return 1
+  fi
+  if [[ -e "${CHIEF_PATH}/${new_notes}" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${new_notes} already exists." >&2
+    return 1
+  fi
+  local paths=() dirty
+  mapfile -t paths < <(__chief_release_retarget_paths "$rel" "$target")
+  dirty="$(__chief_release_git status --porcelain -- "${paths[@]}")"
+  if [[ -n "$dirty" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} commit or stash these first; the retarget commit holds only its own changes:" >&2
+    printf '  %s\n' "$dirty" >&2
+    return 1
+  fi
+
+  # Every line in those files that names the old -dev version.
+  local files=(VERSION README.md docs/index.md "$old_notes") f n mentions=0
+  echo -e "Retarget dev: ${CHIEF_COLOR_YELLOW}${rel}-dev${CHIEF_NO_COLOR} → ${CHIEF_COLOR_GREEN}${target}-dev${CHIEF_NO_COLOR}"
+  echo "  rename ${old_notes} → ${new_notes}"
+  for f in "${files[@]}"; do
+    [[ -f "${CHIEF_PATH}/$f" ]] || continue
+    n="$(grep -cF -e "${rel}-dev" -e "${rel}--dev" "${CHIEF_PATH}/$f")"
+    ((n > 0)) && { echo "  ${f}: ${n} line(s) naming ${rel}-dev"; mentions=$((mentions + n)); }
+  done
+  if $dry; then
+    echo -e "${CHIEF_COLOR_BLUE}Dry run: nothing was changed.${CHIEF_NO_COLOR}"
+    return 0
+  fi
+  if ! $yes && ! __chief_confirm "Retarget, commit and push dev to ${remote}?"; then
+    echo -e "${CHIEF_COLOR_BLUE}Nothing was changed.${CHIEF_NO_COLOR}"
+    return 1
+  fi
+
+  local re="${rel//./\\.}"
+  __chief_release_git mv "$old_notes" "$new_notes" || return 1
+  files=(VERSION README.md docs/index.md "$new_notes")
+  for f in "${files[@]}"; do
+    [[ -f "${CHIEF_PATH}/$f" ]] || continue
+    perl -pi -e "s/${re}--dev/${target}--dev/g; s/${re}-dev/${target}-dev/g" "${CHIEF_PATH}/$f" || return 1
+  done
+  if [[ "$(__chief_release_version)" != "${target}-dev" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} VERSION was not updated; check ${CHIEF_PATH} (git status)." >&2
+    return 1
+  fi
+  if ! __chief_release_commit_push "Retarget dev to ${target}-dev" "$remote" "${paths[@]}"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} the commit or push failed; check ${CHIEF_PATH} (git status, git log)." >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Dev now builds ${target}-dev${CHIEF_NO_COLOR} (committed and pushed to ${remote}/dev). Run chief.reload to load the new version."
+}
+
 function chief.release() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <status|prepare|publish|pages> [options]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <status|prepare|publish|retarget|pages|notes> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Release tooling for Chief maintainers. Each command has its own help:
@@ -1603,17 +1826,19 @@ ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   status                  Where the release stands and what to run next
   prepare --next vX.Y.Z   Optional: stage the release on dev (tests, bump, commit, push)
   publish --next vX.Y.Z   The whole release, resuming wherever it stands
+  retarget vX.Y.Z         Change the version this dev cycle releases (v3.3.2 → v3.4.0)
   pages                   Preview docs/ the way GitHub Pages will build it
+  notes [vX.Y.Z] [--glow] Show the changelog (the current dev one by default) in less or glow
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
   local verb="${1:-}"
   case "$verb" in
-    status|prepare|publish|pages) shift; "__chief_release_cmd_${verb}" "$@" ;;
-    ""|-\?|--help) echo -e "$USAGE" ;;
+    status|prepare|publish|retarget|pages|notes) shift; "__chief_release_cmd_${verb}" "$@" ;;
+    ""|-\?|--help) __chief_help_print "${USAGE}" ;;
     *)
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown chief.release command: $verb" >&2
-      echo -e "$USAGE"
+      __chief_help_print "${USAGE}"
       return 1
       ;;
   esac
@@ -1628,7 +1853,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
   __chief_release_ready || return 1
   local mode=status dry=false
   local rc
@@ -1657,9 +1882,9 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
-  __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false waitci=false
+  __chief_release_parse_opts "$@" || { __chief_help_print "${USAGE}"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1
@@ -1673,7 +1898,7 @@ ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PAT
 }
 
 function __chief_release_cmd_publish() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release publish --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--track main|dev] [--dry-run] [--yes]
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.release publish --next vX.Y.Z [--admin] [--no-ci] [--run-tests] [--wait-ci] [--track main|dev] [--dry-run] [--yes]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
   Releases the version on dev and starts the next development cycle, in one run:
@@ -1693,6 +1918,10 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
                   With --no-ci the test suite runs on this machine first.
   --run-tests     Also run the test suite on this machine before pushing. Without it the
                   tests run only in CI, which must pass before the merge.
+  --wait-ci       Always wait for CI on the pull request. Without it the wait is skipped when
+                  it can't tell you anything new: dev's CI already passed on the commit before
+                  \"Release vX.Y.Z\", that commit only bumps the version (VERSION, the version in
+                  the README and docs, release notes), main has nothing dev lacks, and main doesn't require checks.
   --track BRANCH  Also switch your own Chief updates to main or dev (CHIEF_CFG_UPDATE_BRANCH).
                   Without it your config is not touched.
   --dry-run       Show every step and what it would do; change nothing
@@ -1705,9 +1934,9 @@ ${CHIEF_COLOR_BLUE}Examples:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_BLUE}Maintainers only:${CHIEF_NO_COLOR} available when ${CHIEF_PATH} is on the dev branch
   and dev_tools is on (chief.config set dev_tools true)."
-  if [[ "$1" == "-?" || "$1" == "--help" ]]; then echo -e "$USAGE"; return 0; fi
-  local next="" track="" dry=false yes=false admin=false noci=false runtests=false
-  __chief_release_parse_opts "$@" || { echo -e "$USAGE"; return 1; }
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then __chief_help_print "${USAGE}"; return 0; fi
+  local next="" track="" dry=false yes=false admin=false noci=false runtests=false waitci=false
+  __chief_release_parse_opts "$@" || { __chief_help_print "${USAGE}"; return 1; }
   __chief_release_ready || return 1
   local CHIEF_STEPS_ASSUME_YES=""
   $yes && CHIEF_STEPS_ASSUME_YES=1

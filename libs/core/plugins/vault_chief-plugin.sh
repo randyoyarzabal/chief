@@ -83,7 +83,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME -n secrets/hello-world message # no newline (e.g. url=\$(...))
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   __chief_vault_ensure_auth || return 1
@@ -103,7 +103,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     shift
   done
   if [[ -z "$path" ]]; then
-    echo -e "${USAGE}" >&2
+    __chief_help_print "${USAGE}" >&2
     return 1
   fi
   if [[ -n "$key" ]]; then
@@ -142,11 +142,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME secret/data/myapp user=admin -format=json   # non-secret value on the command line
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ -z "$1" || -z "$2" ]]; then
-    echo -e "${USAGE}" >&2
+    __chief_help_print "${USAGE}" >&2
     return 1
   fi
   __chief_vault_ensure_auth || return 1
@@ -189,11 +189,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME secret/ -format=json   # folder list as JSON
 "
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ -z "$1" ]]; then
-    echo -e "${USAGE}" >&2
+    __chief_help_print "${USAGE}" >&2
     return 1
   fi
   __chief_vault_ensure_auth || return 1

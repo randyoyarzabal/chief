@@ -73,7 +73,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
   
@@ -132,7 +132,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ -z $1 ]] || [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
   
@@ -187,7 +187,7 @@ ${CHIEF_COLOR_BLUE}Next Steps:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 

@@ -7,7 +7,7 @@ permalink: /
 
 # Chief
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.4.0/green)](https://github.com/randyoyarzabal/chief/releases/latest) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 **Bash Plugin Manager & Terminal Enhancement Tool**
 
@@ -72,10 +72,10 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 <pre><code>chief.banner</code></pre>
 <p>Switch to the shorter logo with <code>chief.config set</code>.</p>
 <pre><code>chief.config set banner_style compact</code></pre>
-<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=9" alt="Chief banner in the full style, chief.config set banner_style compact, then the compact banner"></p>
+<p><img src="{{ '/assets/chief-demo-banner.gif' | relative_url }}?v=10" alt="Chief banner in the full style, chief.config set banner_style compact, then the compact banner"></p>
 <p>Pick the status items: alias, plugins, tracking (the branch Chief updates from) and secrets, which says whether your secrets file is loaded in this shell.</p>
 <pre><code>chief.config set banner_indicators "alias plugins secrets"</code></pre>
-<p><img src="{{ '/assets/chief-demo-indicators.gif' | relative_url }}?v=3" alt="The compact banner gains a secrets indicator: not loaded, then loaded after chief.secrets load"></p>
+<p><img src="{{ '/assets/chief-demo-indicators.gif' | relative_url }}?v=4" alt="The compact banner gains a secrets indicator: not loaded, then loaded after chief.secrets load"></p>
 <div class="chief-note">
 <p class="chief-note-label">Hide the banner when a terminal starts.</p>
 <pre><code>chief.config set banner false</code></pre>
@@ -83,17 +83,20 @@ It loads only in Bash, so zsh and the rest of your shell setup stay as they are.
 </div>
 <div class="chief-panel chief-panel-prompt">
 <h2>Prompt</h2>
-<p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in four styles: legacy (the default), blocks, classic and lean. The new styles need Bash 4.4+, and blocks and classic need a Nerd Font, which Chief offers to install.</p>
-<p>Pick a style, put the command on its own line, and add the right side: the last command's status, how long it took and the clock. With Tab completion on, <code>chief.config set</code> completes the setting and its values.</p>
-<pre><code>chief.config set prompt_style blocks
-chief.config set multiline_prompt true
-chief.config set prompt_right true
-chief.config set completion true</code></pre>
-<p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=5" alt="Tab completion offers blocks, classic, lean and legacy; the prompt switches from blocks to classic, then lean"></p>
-<p>All four styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
-<p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=1" alt="The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right"></p>
-<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them.</p>
-<p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=10" alt="chief.git_legend explaining git prompt colors and symbols"></p>
+<p>Chief's prompt shows who and where you are and, in a git checkout, the branch and its status (from git's own <code>git-prompt.sh</code>). It comes in two styles, neither needing a special font: chief (the default), colored text in brackets, and legacy, Chief's original. For themes and icons, keep it off and use Starship or Oh My Bash.</p>
+<pre><code>[riley@devbox][~/project][main *%] ❯</code></pre>
+<p>Put the command on its own line, and add the right side: the last command's status, how long it took and the clock.</p>
+<pre><code>chief.config set multiline_prompt true
+chief.config set prompt_right true</code></pre>
+<p>The git marks change as you work: <code>%</code> for a new file, <code>+</code> once it's staged. A failed command turns the arrow red and shows its exit code on the right, and one that takes more than 2 seconds shows how long it took.</p>
+<p><img src="{{ '/assets/chief-demo-prompt.gif' | relative_url }}?v=1" alt="In a git checkout, the branch shows % after a new file and + after git add; ls of a missing file shows ✘ 1 on the right; sleep 3 shows 3s"></p>
+<p>With Tab completion on, <code>chief.config set</code> completes the setting and its values, and the prompt changes right away.</p>
+<pre><code>chief.config set completion true</code></pre>
+<p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=6" alt="Tab completion offers chief and legacy; the prompt switches from chief to legacy and back"></p>
+<p>Both styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
+<p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=2" alt="The chief and legacy prompt styles in a git checkout, each on two lines"></p>
+<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them, for whatever draws your prompt: Chief's <code>chief</code> or <code>legacy</code> style, or Starship (its symbols, read from your Starship config).</p>
+<p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=13" alt="chief.git_legend explaining git prompt colors and symbols"></p>
 <div class="chief-note">
 <p class="chief-note-label">A 12-hour clock (3:07p), and the host and user only over SSH or as root.</p>
 <pre><code>chief.config set prompt_clock 12
@@ -113,7 +116,7 @@ chief.config set prompt false</code></pre>
 <p>Turn on the start-up checks once. Each new terminal then looks for Chief and shared plugin updates after the banner, says when it finds one, and asks before it pulls. A checkout that is already current stays quiet.</p>
 <pre><code>chief.config set check_updates true
 chief.config set plugins_check_updates true</code></pre>
-<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=10" alt="Turning on the start-up checks, then a new terminal finding plugin and Chief updates and asking before each pull"></p>
+<p><img src="{{ '/assets/chief-demo-update.gif' | relative_url }}?v=11" alt="Turning on the start-up checks, then a new terminal finding plugin and Chief updates and asking before each pull"></p>
 <div class="chief-note">
 <p class="chief-note-label">Optional: check and update by hand, any time.</p>
 <pre><code>chief.update
@@ -124,7 +127,7 @@ chief.plugin update</code></pre>
 <h2>Plugins</h2>
 <p><code>chief.plugin status</code> lists what is on and what is off. It does not enable or disable anything.</p>
 <pre><code>chief.plugin status</code></pre>
-<p><img src="{{ '/assets/chief-demo-plugins.gif' | relative_url }}?v=8" alt="chief.plugin status listing enabled and disabled plugins"></p>
+<p><img src="{{ '/assets/chief-demo-plugins.gif' | relative_url }}?v=9" alt="chief.plugin status listing enabled and disabled plugins"></p>
 <div class="chief-note">
 <p class="chief-note-label">Turn the AWS plugin on, or off again. Contrib plugins use contrib.&lt;name&gt;.</p>
 <pre><code>chief.plugin enable core.aws
@@ -137,13 +140,13 @@ chief.plugin disable core.aws</code></pre>
 <pre><code>chief.help --search secret
 chief.plugin [Tab][Tab]
 chief.config -?</code></pre>
-<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=12" alt="chief.help --search, Tab completion of chief.plugin subcommands, and the help for chief.config"></p>
+<p><img src="{{ '/assets/chief-demo-help.gif' | relative_url }}?v=13" alt="chief.help --search, Tab completion of chief.plugin subcommands, and the help for chief.config"></p>
 </div>
 <div class="chief-panel chief-panel-commands">
 <h2>Commands</h2>
 <p><code>chief.help commands</code> lists the built-in commands, each with a one-line description.</p>
 <pre><code>chief.help commands</code></pre>
-<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=10" alt="chief.help commands listing built-in Chief commands"></p>
+<p><img src="{{ '/assets/chief-demo-commands.gif' | relative_url }}?v=11" alt="chief.help commands listing built-in Chief commands"></p>
 </div>
 <div class="chief-panel chief-panel-secrets">
 <h2>Secrets</h2>
@@ -153,7 +156,7 @@ chief.secrets load</code></pre>
 <p>The first load asks for the password. Save it once in the macOS Keychain or Linux keyring, and later loads do not ask. <code>chief.secrets status</code> shows where the password comes from and what this shell loaded.</p>
 <pre><code>chief.secrets save
 chief.secrets status</code></pre>
-<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=15" alt="Loading secrets asks for the password, saving it, checking status, then loading again with no prompt"></p>
+<p><img src="{{ '/assets/chief-demo-secrets.gif' | relative_url }}?v=16" alt="Loading secrets asks for the password, saving it, checking status, then loading again with no prompt"></p>
 <div class="chief-note">
 <p class="chief-note-label">Edit a different secrets file, or load secrets when a terminal starts.</p>
 <pre><code>chief.secrets edit --personal
@@ -171,7 +174,7 @@ chief.config set secrets_load true</code></pre>
 <p>Config/profile helpers such as <code>chief.host_is</code> make a block run only on some hosts or logins, so one shared file can still differ per machine. A save offers to commit and push.</p>
 <pre><code>chief.config profile
 chief.config shared</code></pre>
-<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=17" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
+<p><img src="{{ '/assets/chief-demo-profile.gif' | relative_url }}?v=18" alt="A shared profile with chief.host_is blocks, two chief.host_is checks, then the shared config"></p>
 <p class="chief-note-label">Runs only on my-laptop, or on a host whose name matches build-*. A name with no @ is a host. * is a wildcard.</p>
 <pre><code>if chief.host_is my-laptop 'build-*'; then
   alias k=kubectl
@@ -203,13 +206,13 @@ chief.config shared --personal</code></pre>
 <h2>Settings</h2>
 <p>Every setting with the value in effect, the layer it came from (host, shared, personal or default), and what a later layer overrides.</p>
 <pre><code>chief.config list</code></pre>
-<p><img src="{{ '/assets/chief-demo-list.gif' | relative_url }}?v=4" alt="chief.config list showing prompt settings from the host and shared layers, with the host values the shared ones override"></p>
+<p><img src="{{ '/assets/chief-demo-list.gif' | relative_url }}?v=5" alt="chief.config list showing prompt settings from the host and shared layers, with the host values the shared ones override"></p>
 </div>
 <div class="chief-panel chief-panel-repo">
 <h2>Plugin repo</h2>
 <p><code>chief.plugin repo</code> points this host at a plugins repository. A dedicated repo keeps the shared files at the root.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git</code></pre>
-<p><img src="{{ '/assets/chief-demo-repo.gif' | relative_url }}?v=9" alt="chief.plugin repo adopting a local repository with shared settings and a shared profile"></p>
+<p><img src="{{ '/assets/chief-demo-repo.gif' | relative_url }}?v=10" alt="chief.plugin repo adopting a local repository with shared settings and a shared profile"></p>
 <div class="chief-note">
 <p class="chief-note-label">Pass --path only when Chief's files are a subfolder of a repo that also holds other things.</p>
 <pre><code>chief.plugin repo git@github.com:yourusername/my-plugins.git --path bash/plugins</code></pre>
@@ -231,8 +234,8 @@ chief.help
 # See available user and core plugin tools
 chief.help plugins
 
-# Find any function, alias or environment variable
-chief.whereis git_status
+# Find any function, alias or variable
+chief.whereis chief.git_commit
 
 # Create a custom function
 chief.plugin mytools</code></pre>
@@ -264,7 +267,7 @@ cd chief
 <li><strong>Easy removal.</strong> <code>chief.uninstall</code> removes Chief and leaves the rest of your shell setup.</li>
 <li><strong>Dry-run.</strong> Destructive commands take <code>--dry-run</code> or <code>-n</code>, so you can preview them first.</li>
 <li><strong>Updates.</strong> <code>chief.update</code> and <code>chief.plugin update</code> offer to pull. They do not update silently. A new terminal can do the same check. It is off until you turn it on.</li>
-<li><strong>Opt-in extras.</strong> AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on.</li>
+<li><strong>Opt-in extras.</strong> AWS, Kubernetes/OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on.</li>
 </ul>
 </div>
 <div class="chief-panel chief-panel-shared">
@@ -313,10 +316,10 @@ chief.secrets load</code></pre>
 <h3>Key Features</h3>
 <ul>
 <li><strong>Same Chief on every host.</strong> Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo.</li>
+<li><strong>Tab completion everywhere.</strong> Every Chief command completes its subcommands and <code>--options</code>, setting names and their values, plugin names, git branches and tags, SSH hosts and keys, and Kubernetes contexts and namespaces. Anywhere else, Tab completes file paths as usual. Your own plugin commands get the same with one line, <code>chief.complete mytools.vm start stop status</code>, and their options come from their help. Turn it on with <code>chief.config set completion true</code>.</li>
 <li><strong>Vault System.</strong> Encrypt sensitive environment variables.</li>
-<li><strong>Enterprise-Ready Tools.</strong> Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
-<li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn the prompt on, in four styles: legacy, blocks, classic and lean.</li>
-<li><strong>Tab Completion.</strong> Options, setting names and their values, plugin names (opt-in: <code>chief.config set completion true</code>).</li>
+<li><strong>Enterprise-Ready Tools.</strong> Built-in Kubernetes/OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
+<li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn it on, in two styles that need no special font: chief and legacy.</li>
 <li><strong>Instant Discovery.</strong> Find any function with <code>chief.whereis</code>.</li>
 <li><strong>Zero Disruption.</strong> Only affects Bash, and does not interfere with existing setups.</li>
 <li><strong>Plugin Architecture.</strong> Organize tools into reusable, shareable plugins.</li>
@@ -345,18 +348,23 @@ chief.secrets load</code></pre>
 <li><code>chief.vault_write-secret</code> — write a secret to HashiCorp Vault KV</li>
 <li><code>chief.vault_list-secrets</code> — list keys or paths in HashiCorp Vault KV</li>
 </ul>
-<p><strong>OpenShift/Kubernetes Plugin</strong> (10 functions, off by default)</p>
+<p><strong>Kubernetes/OpenShift Plugin</strong> (17 functions, off by default)</p>
+<p>Uses <code>kubectl</code> on any Kubernetes cluster, or <code>oc</code> when <code>kubectl</code> is not installed. Commands marked OpenShift only need <code>oc</code>. The old <code>chief.oc_*</code> names still work.</p>
 <ul>
-<li><code>chief.oc_get-all-objects</code> — resource discovery with filtering</li>
-<li><code>chief.oc_clean-olm</code> — OLM cleanup with selective targeting</li>
-<li><code>chief.oc_clean-replicasets</code> — clean up old replica sets with safety checks</li>
-<li><code>chief.oc_show-stuck-resources</code> — troubleshoot stuck resources with auto-fix</li>
-<li><code>chief.oc_delete-stuck-ns</code> — force delete terminating namespaces</li>
-<li><code>chief.oc_approve-csrs</code> — batch CSR approval with interactive mode</li>
-<li><code>chief.oc_login</code> — login with context management</li>
-<li><code>chief.oc_vault-kubeadmin</code> — display kubeadmin credentials from Vault</li>
-<li><code>chief.oc_whoami</code> — show current user, API server, and console information</li>
-<li><code>chief.oc_status</code> — status report across the clusters found in Vault</li>
+<li><code>chief.k8s_ctx</code>, <code>chief.k8s_use</code>, <code>chief.k8s_current</code> — list, switch, and show kubeconfig contexts</li>
+<li><code>chief.k8s_ns</code>, <code>chief.k8s_pods</code>, <code>chief.k8s_k</code> — namespace on the context, pods, kubectl</li>
+<li><code>chief.k8s_whoami</code> — current user, API server, context (console on OpenShift)</li>
+<li><code>chief.k8s_status --current</code> — health of the current cluster: nodes, failing pods, recent warnings</li>
+<li><code>chief.k8s_debug-pod</code> — throwaway pod with network tools; <code>--node</code> debugs a node</li>
+<li><code>chief.k8s_get-all-objects</code> — every object in a namespace</li>
+<li><code>chief.k8s_show-stuck-resources</code> — what keeps a namespace from deleting (<code>--before-delete</code>), cleanup with <code>--fix</code></li>
+<li><code>chief.k8s_delete-stuck-ns</code> — force delete terminating namespaces</li>
+<li><code>chief.k8s_clean-replicasets</code> — clean up zero-replica ReplicaSets with safety checks</li>
+<li><code>chief.k8s_approve-csrs</code> — batch CSR approval with interactive mode</li>
+<li><code>chief.k8s_login</code> — OpenShift only: <code>oc login</code> with credentials from Vault</li>
+<li><code>chief.k8s_vault-kubeadmin</code> — OpenShift only: kubeadmin credentials from Vault</li>
+<li><code>chief.k8s_clean-olm</code> — OpenShift only: OLM cleanup with selective targeting</li>
+<li><code>chief.k8s_status</code> — OpenShift only: status report across the clusters found in Vault</li>
 </ul>
 <p><strong>SSL/TLS Plugin</strong> (5 functions)</p>
 <ul>
@@ -407,7 +415,7 @@ chief.secrets load</code></pre>
 <li><code>chief.aws_set-role</code> — switch between AWS IAM roles</li>
 <li><code>chief.aws_export-creds</code> — export AWS credentials to the environment</li>
 </ul>
-<p>The AWS, OpenShift, and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with <code>chief.plugin enable core.aws</code> (or <code>core.openshift</code>, <code>core.vault</code>). Optional contrib plugins (such as <code>ddc</code> and <code>kvm</code>) ship with Chief and stay off until <code>chief.plugin enable contrib.&lt;name&gt;</code>.</p>
+<p>The AWS, Kubernetes/OpenShift (k8s), and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with <code>chief.plugin enable core.aws</code> (or <code>core.k8s</code>, <code>core.vault</code>). Optional contrib plugins (such as <code>ddc</code> and <code>kvm</code>) ship with Chief and stay off until <code>chief.plugin enable contrib.&lt;name&gt;</code>.</p>
 <h3>Safety First: Dry-Run Examples</h3>
 <p>Preview potentially destructive operations safely:</p>
 <pre><code># SAFE: Preview what a USB creation would do (before potentially erasing a drive)
@@ -419,15 +427,15 @@ chief.git_reset-hard -n
 # SAFE: Preview file permission changes
 chief.etc_chmod-f -n 644 ~/scripts/
 
-# SAFE: Preview OpenShift resource cleanup
-chief.oc_clean-olm -n</code></pre>
+# SAFE: See what would keep a namespace from deleting (read-only)
+chief.k8s_show-stuck-resources my-namespace --before-delete</code></pre>
 <h3>Complete Documentation</h3>
 <ul>
 <li><a href="getting-started.html">Getting Started</a> — installation, setup, and first steps</li>
 <li><a href="user-guide.html">User Guide</a> — commands and daily workflows</li>
 <li><a href="configuration.html">Configuration</a> — settings and shared repos</li>
 <li><a href="reference.html">Reference</a> — command reference and troubleshooting</li>
-<li><a href="plugin-development.html">Plugin Development</a> — create and share a plugin</li>
+<li><a href="plugin-development.html">Plugin Development</a> — create and share a plugin (in short at the prompt: <code>chief.help plugin-dev</code>)</li>
 <li><a href="conventions.html">Conventions</a> — name, command prefix, and package layout</li>
 </ul>
 <h3>Coming</h3>

@@ -4,7 +4,7 @@
 # Chief Test Suite - Config defaults and upgrade behavior
 #
 #   - Core plugins: one rule ("loaded unless in CHIEF_CFG_PLUGINS_DISABLED_CORE");
-#     the template ships aws/openshift/vault disabled, older configs keep them on.
+#     the template ships aws/k8s/vault disabled, older configs keep them on.
 #   - SSH keys: CHIEF_CFG_SSH_LOAD_KEYS switches auto-load; the keys path defaults to ~/.ssh;
 #     older configs that only set CHIEF_CFG_SSH_KEYS_PATH keep auto-loading.
 #   - Update branch: "auto" (default) follows the checkout's branch; a name pins it.
@@ -317,52 +317,45 @@ out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_
 pass_fail "Prompt: host and user on auto are hidden on this computer" "$( [[ "$out" == *'PS1=[\w\$ ]'* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_HOST=auto; CHIEF_CFG_PROMPT_USER=never; SSH_CONNECTION="1 2 3 4"')"
 pass_fail "Prompt: host on auto shows over SSH; user never stays hidden" "$( [[ "$out" == *'PS1=[box:\w\$ ]'* ]]; echo $?)" "$out"
-for st in blocks classic lean; do
+for st in chief ""; do
     out="$(pstyle "CHIEF_CFG_PROMPT_STYLE=$st")"
-    pass_fail "Prompt: $st draws the user@host and path, and the prompt character" \
-        "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"PS1=["*'${__CHIEF_PS[0]}'*"❯ ]"* ]]; echo $?)" "$out"
+    pass_fail "Prompt: chief (also the default) draws [user@host][path] and the prompt character" \
+        "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"PS1=["*'[${__CHIEF_PS[0]}'*']'*"❯ ]"* ]]; echo $?)" "$out"
 done
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; LANG=C; LC_ALL=; LC_CTYPE=')"
+pass_fail "Prompt: chief without UTF-8 uses only ASCII" "$( [[ "$out" == *'] $ ]'* && "$out" != *"❯"* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_MULTILINE_PROMPT=true; CHIEF_CFG_PROMPT_RIGHT=true; __CHIEF_CMD_T0=$((SECONDS - 5)); ( exit 3 )')"
 pass_fail "Prompt: the right side shows the failed status, the time taken and the clock, on two lines" \
     "$( [[ "$out" == *"PS=[✘ 3]"* && "$out" == *"PS=[5s]"* && "$out" == *'\A'*'\n'* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_GIT_PROMPT=true; GIT_PS1_SHOWCOLORHINTS=true; __git_ps1() { [[ -n "${GIT_PS1_SHOWCOLORHINTS-}" ]] && printf "\\[\\e[32m\\]main\\[\\e[0m\\]" || printf main; }')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_GIT_PROMPT=true; GIT_PS1_SHOWCOLORHINTS=true; __git_ps1() { [[ -n "${GIT_PS1_SHOWCOLORHINTS-}" ]] && printf "\\[\\e[32m\\]main\\[\\e[0m\\]" || printf main; }')"
 pass_fail "Prompt: the git segment is plain text even with git's color hints on" "$( [[ "$out" == *"PS=[main]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; HOME=/tmp/h; PWD=/tmp/h')"
 pass_fail "Prompt: home shows as ~/ (like / for the root)" "$( [[ "$out" == *"PS=[~/]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/hx/a')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; HOME=/tmp/h; PWD=/tmp/hx/a')"
 pass_fail "Prompt: a folder that only starts like home is not shown as ~" "$( [[ "$out" == *"PS=[/tmp/hx/a]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; HOME=/tmp/h; PWD=/tmp/h/a')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; HOME=/tmp/h; PWD=/tmp/h/a')"
 pass_fail "Prompt: a folder under home starts with ~/" "$( [[ "$out" == *"PS=[~/a]"* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=lean; CHIEF_CFG_PROMPT_RIGHT=true; CHIEF_CFG_PROMPT_CLOCK=12')"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_PROMPT_RIGHT=true; CHIEF_CFG_PROMPT_CLOCK=12')"
 pass_fail "Prompt: a 12-hour clock shows the hour without a leading zero and a or p" \
     "$( [[ "$out" =~ PS=\[(1[0-2]|[1-9]):[0-5][0-9][ap]\] && "$out" != *'\A'* ]]; echo $?)" "$out"
-out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=lean')"
+out="$(pstyle 'd="$(mktemp -d)"; mkdir -p "$d/\$(touch PWNED)"; cd "$d/\$(touch PWNED)"; CHIEF_CFG_PROMPT_STYLE=chief')"
 pass_fail "Prompt: a folder name goes in __CHIEF_PS as text, not into PS1 where it would run" \
     "$( ps1_line="$(grep '^PS1=' <<<"$out")"; [[ "$out" == *'PS=['*'$(touch PWNED)]'* && -n "$ps1_line" && "$ps1_line" != *'$(touch'* ]]; echo $?)" "$out"
-out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=sparkly')"
-pass_fail "Prompt: an unknown style uses legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
-out="$(pstyle '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=lean')"
-pass_fail "Prompt: on Bash older than 4.4 a new style falls back to legacy" "$( [[ "$out" == *'PS1=[\u@box:\w\$ ]'* ]]; echo $?)" "$out"
-out="$(lib_eval '__chief_prompt_styles_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=blocks; __chief_prompt_style_note')"
-pass_fail "Prompt: setting a new style on old Bash warns that legacy is used" "$( [[ "$out" == *"needs Bash 4.4 or newer"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=blocks; SSH_CONNECTION="1 2 3 4"; __chief_prompt_style_note')"
-pass_fail "Prompt: over SSH the font note says it comes from your own computer" "$( [[ "$out" == *"computer you connect from"* ]]; echo $?)" "$out"
-out="$(lib_eval 'CHIEF_CFG_PROMPT=true; CHIEF_CFG_PROMPT_STYLE=classic; unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }; __chief_prompt_style_note --no-ask')"
-pass_fail "Prompt: no font installed: says how to install one, without asking (--no-ask)" "$( [[ "$out" == *"none is installed"* && "$out" != *"Install it now"* ]]; echo $?)" "$out"
-cfgp="$(mktemp)"; printf 'CHIEF_CFG_PROMPT=true\nCHIEF_CFG_PROMPT_STYLE="legacy"\n' > "$cfgp"
-out="$(NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$cfgp" "$BASH" -c '
-    source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
-    unset SSH_CONNECTION SSH_CLIENT SSH_TTY; __chief_prompt_font_installed() { return 1; }
-    chief.config set -y prompt_style blocks; echo "rc=$?"' </dev/null 2>&1)"
-pass_fail "Prompt: config-set refuses blocks when the font is still missing, and leaves the config as it was" \
-    "$( [[ "$out" == *"Not changed"*"rc=1"* ]] && grep -qx 'CHIEF_CFG_PROMPT_STYLE="legacy"' "$cfgp"; echo $?)" "$out"
-rm -f "$cfgp"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=blocks')"
+pass_fail "Prompt: a removed or unknown style uses chief" "$( [[ "$out" == *"PS=[me@box]"* && "$out" == *"❯ ]"* ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_PROMPT_STYLE=blocks; __chief_prompt_style_note; CHIEF_CFG_PROMPT_STYLE=legacy; __chief_prompt_style_note; echo end')"
+pass_fail "Prompt: a removed style warns once that chief is used; legacy says nothing" \
+    "$( [[ "$out" == *"isn't a prompt style (chief or legacy); using chief"* && "$(grep -c Warning <<<"$out")" == 1 ]]; echo $?)" "$out"
+out="$(pstyle '__chief_prompt_right_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_PROMPT_RIGHT=true; ( exit 2 )')"
+pass_fail "Prompt: on Bash older than 4.4 chief has no right side (the status leads the left)" "$( [[ "$out" == *"PS=[✘ 2]"* && "$out" != *'\A'* ]]; echo $?)" "$out"
+out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_GIT_PROMPT=true; __git_ps1() { PS1="$1 (main)$2"; }')"
+pass_fail "Prompt: legacy shows git through git-prompt.sh" "$( [[ "$out" == *'PS1=[\u@box:\w (main)\$ ]'* ]]; echo $?)" "$out"
 out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
 pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
     "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_VERSION=v9.8.0-dev; ${BASH_ALIASES[chief.ver]}')"
-pass_fail "chief.ver ends with the dev release-notes link" \
-    "$( [[ "$(tail -1 <<<"$out")" == "Release notes: "*"/blob/dev/release-notes/v9.8.0-dev.md" ]]; echo $?)" "$out"
+pass_fail "chief.ver ends with the dev release-notes link, then where to report a bug" \
+    "$( [[ "$(tail -2 <<<"$out" | head -1)" == "Release notes: "*"/blob/dev/release-notes/v9.8.0-dev.md" && "$(tail -1 <<<"$out")" == "Report a bug: "*"/issues"* ]]; echo $?)" "$out"
 out="$(lib_eval '__chief_notes_url v3.3.1')"
 pass_fail "__chief_notes_url for a release is the GitHub release" "$( [[ "$out" == *"/releases/tag/v3.3.1" ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_VERSION=v9.8.0-dev; ${BASH_ALIASES[chief.banner]}')"
@@ -395,7 +388,7 @@ if chief.host_is box; then
   CHIEF_CFG_BANNER=false
 fi
 # About the style.
-CHIEF_CFG_PROMPT_STYLE=lean
+CHIEF_CFG_PROMPT_STYLE=legacy
 CHIEF_CFG_BANNER_STYLE="compact" # any of
 CHIEF_CFG_RSA_KEYS_PATH="$HOME/keys"
 EOF
@@ -403,11 +396,39 @@ out="$(lib_eval "__chief_shared_settings_refresh '$SRF'; echo rc=\$?; __chief_sh
 pass_fail "shared refresh: changes the file once, then nothing" "$( [[ "$out" == *"rc=0"*"rc2=1"* ]]; echo $?)" "$out"
 pass_fail "shared refresh: header kept, settings in the template's order, own code at the end" \
   "$( head -1 "$SRF" | grep -qx '# My header.' &&
-      awk '/^CHIEF_CFG_BANNER_STYLE=/{a=NR} /^CHIEF_CFG_PROMPT_STYLE=lean$/{b=NR} /^CHIEF_CFG_SSH_KEYS_PATH=/{c=NR} /^if chief.host_is box/{d=NR} END{exit !(a && a<b && b<c && c<d)}' "$SRF"; echo $?)" "$(cat "$SRF")"
+      awk '/^CHIEF_CFG_BANNER_STYLE=/{a=NR} /^CHIEF_CFG_PROMPT_STYLE=legacy$/{b=NR} /^CHIEF_CFG_SSH_KEYS_PATH=/{c=NR} /^if chief.host_is box/{d=NR} END{exit !(a && a<b && b<c && c<d)}' "$SRF"; echo $?)" "$(cat "$SRF")"
 pass_fail "shared refresh: unset settings commented with the default; options above; old names renamed" \
-  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=lean' "$SRF" | grep -qx '# Options: legacy | blocks | classic | lean' &&
+  "$( grep -qx '#CHIEF_CFG_HINTS=true' "$SRF" && grep -B1 -x 'CHIEF_CFG_PROMPT_STYLE=legacy' "$SRF" | grep -qx '# Options: chief | legacy' &&
       ! grep -q 'RSA_KEYS_PATH\|About the style' "$SRF" && ! grep -q 'CHIEF_CFG_USER=' "$SRF"; echo $?)" "$(cat "$SRF")"
 rm -f "$SRF"
+out="$(lib_eval 'set -o noclobber; f=$(mktemp); printf "# H\nCHIEF_CFG_HINTS=false\n" >| "$f"; __chief_shared_settings_refresh "$f"; echo rc=$?; grep -c "cannot overwrite" <<<"$(__chief_shared_settings_refresh "$f" 2>&1)"; rm -f "$f"')"
+pass_fail "shared refresh: noclobber does not refuse the temp file" "$( [[ "$out" == *"rc=0"* && "$out" != *cannot\ overwrite* ]]; echo $?)" "$out"
+
+# A syntax error must not be sourced, and a bad edit must not replace a good file.
+out="$(lib_eval '
+  d=$(mktemp -d); mkdir -p "$d/users/me"
+  printf "if true; then\n  # comment only\nfi\n" > "$d/.chief_shared-profile.sh"
+  printf "export FROM_PERSONAL=1\n" > "$d/users/me/profile.sh"
+  printf "if true; then\nfi\n" > "$d/.chief_shared-config.sh"
+  printf "CHIEF_CFG_HINTS=false\n" > "$d/users/me/config.sh"
+  CHIEF_CFG_PLUGINS_TYPE=local CHIEF_CFG_PLUGINS_PATH="$d" CHIEF_CFG_USER=me CHIEF_CFG_HINTS=true
+  unset __CHIEF_PROFILE_RAN FROM_PERSONAL
+  __chief_run_shared_profile
+  echo "profile_layers=${CHIEF_PROFILE_LAYERS-} personal=${FROM_PERSONAL-}"
+  __chief_apply_layered_config
+  echo "config_layers=${CHIEF_CONFIG_LAYERS-} hints=${CHIEF_CFG_HINTS-}"
+  good=$(mktemp); bad=$(mktemp); prev=$(mktemp)
+  printf "export OK=1\n" >| "$good"; printf "export OK=1\n" >| "$prev"; printf "if true; then\nfi\n" >| "$bad"
+  __chief_shell_syntax "$good"; echo "good_rc=$?"
+  __chief_shell_syntax "$bad"; echo "bad_rc=$?"
+  command cp -f "$prev" "$bad"
+  echo "restored=$(grep -c "^export OK=1$" "$bad")"
+  rm -rf "$d" "$good" "$bad" "$prev"
+')"
+pass_fail "syntax: a broken shared profile and config are skipped; the other layer still runs" \
+  "$( [[ "$out" == *"syntax error"* && "$out" == *"profile_layers=personal"* && "$out" == *"personal=1"* \
+      && "$out" == *"config_layers=local personal"* && "$out" == *"hints=false"* \
+      && "$out" == *"good_rc=0"* && "$out" == *"bad_rc=1"* && "$out" == *"restored=1"* ]]; echo $?)" "$out"
 
 # Tab completion (CHIEF_CFG_COMPLETION): off by default; when on, chief.* commands complete.
 comp() { # <settings> <words...> -> COMPREPLY after __chief_complete
@@ -419,6 +440,8 @@ out="$(lib_eval '__chief_complete_register; complete -p | grep -c " -F __chief_c
 pass_fail "completion is off by default (nothing registered)" "$( [[ "$out" == 0 ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.config')"
 pass_fail "completion on registers chief.* commands" "$( [[ "$out" == *"-F __chief_complete chief.config"* ]]; echo $?)" "$out"
+out="$(lib_eval '__chief_is_wsl() { return 0; }; CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p -I; COMP_WORDS=(chief.h); COMP_CWORD=0; __chief_complete_initial; echo "[${COMPREPLY[*]}]"')"
+pass_fail "WSL: the command name completes from functions, not PATH" "$( [[ "$out" == *"-F __chief_complete_initial"* && "$out" == *"[chief.help"* ]]; echo $?)" "$out"
 out="$(lib_eval 'complete -F mine chief.help; CHIEF_CFG_COMPLETION=true; __chief_complete_register; complete -p chief.help')"
 pass_fail "completion keeps a command's existing completion" "$( [[ "$out" == *"-F mine chief.help"* ]]; echo $?)" "$out"
 out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; CHIEF_CFG_COMPLETION=false; __chief_complete_register; complete -p | grep -c " -F __chief_complete " || true')"
@@ -426,7 +449,7 @@ pass_fail "turning completion off removes Chief's completions" "$( [[ "$out" == 
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_st)"
 pass_fail "config-set completes setting names" "$( [[ "$out" == "[prompt_style]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_style '')"
-pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[legacy blocks classic lean]" ]]; echo $?)" "$out"
+pass_fail "config-set completes a setting's values" "$( [[ "$out" == "[chief legacy]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_host = '')"
 pass_fail "config-set completes name=value, without notes in parentheses" "$( [[ "$out" == "[always never auto]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config set prompt_clock '')"
@@ -445,10 +468,120 @@ out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config s)"
 pass_fail "config completes its commands" "$( [[ "$out" == "[set shared]" ]]; echo $?)" "$out"
 out="$(comp 'CHIEF_CFG_COMPLETION=true' chief.config shared --)"
 pass_fail "config shared options come from the shared command" "$( [[ "$out" == *--personal* && "$out" == *--code* ]]; echo $?)" "$out"
-out="$(comp 'CHIEF_CFG_COMPLETION=true; chief.complete lab.vm start stop status' lab.vm st)"
+out="$(comp 'CHIEF_CFG_COMPLETION=true; chief.complete mytools.vm start stop status' mytools.vm st)"
 pass_fail "chief.complete adds words for a plugin command" "$( [[ "$out" == "[start stop status]" ]]; echo $?)" "$out"
-out="$(lib_eval 'chief.complete lab.vm start; complete -p lab.vm 2>/dev/null || echo none')"
+out="$(comp 'CHIEF_CFG_COMPLETION=true; chief.complete mytools.term help' mytools.term help '')"
+pass_fail "chief.complete doesn't offer a word already typed (no help help help)" "$( [[ "$out" == "[]" ]]; echo $?)" "$out"
+out="$(comp 'CHIEF_CFG_COMPLETION=true; chief.complete mytools.vm start stop status' mytools.vm start '')"
+pass_fail "chief.complete still offers the words not typed yet" "$( [[ "$out" == "[stop status]" ]]; echo $?)" "$out"
+out="$(lib_eval 'chief.complete mytools.vm start; complete -p mytools.vm 2>/dev/null || echo none')"
 pass_fail "chief.complete registers nothing while completion is off" "$( [[ "$out" == none ]]; echo $?)" "$out"
 
+# Free-form values: versions, SSH hosts/keys, git branches and tags (no network on Tab).
+out="$(lib_eval 'echo "[$(__chief_complete_versions v3.3.1)]"')"
+pass_fail "complete versions: next patch, minor and major after a release" \
+    "$( [[ "$out" == "[v3.3.2 v3.4.0 v4.0.0]" ]]; echo $?)" "$out"
+out="$(lib_eval 'CHIEF_CFG_COMPLETION=true; __chief_complete_register; COMP_WORDS=(chief.release publish --next ""); COMP_CWORD=3; __chief_complete; echo "[${COMPREPLY[*]}]"')"
+pass_fail "complete: chief.release publish --next offers the next versions" \
+    "$( [[ "$out" == *v3.* && "$out" == *v4.0.0* ]]; echo $?)" "$out"
+# Isolate HOME so these fixtures never write the developer's real ~/.ssh.
+out="$(lib_eval 'th=$(mktemp -d); export HOME="$th"; mkdir -p "$HOME/.ssh"; printf "Host github.com lab-* *.example\n  HostName x\nHost rackpi wolfman\n" >"$HOME/.ssh/config"; echo "[$(__chief_complete_ssh_hosts)]"; rm -rf "$th"')"
+pass_fail "complete SSH hosts: Host names, not wildcards" \
+    "$( [[ "$out" == *github.com* && "$out" == *rackpi* && "$out" == *wolfman* && "$out" != *lab-* && "$out" != *'*.example'* ]]; echo $?)" "$out"
+out="$(lib_eval 'th=$(mktemp -d); export HOME="$th"; unset CHIEF_CFG_SSH_KEYS_PATH; d=$(__chief_ssh_keys_path); mkdir -p "$d"; touch "$d/github.key" "$d/work.key"; echo "[$(__chief_complete_ssh_keys)]"; rm -rf "$th"')"
+pass_fail "complete SSH keys: *.key names and the name without .key" \
+    "$( [[ "$out" == *github.key* && "$out" == *' github '* && "$out" == *work.key* && "$out" == *' work'* ]]; echo $?)" "$out"
+out="$(lib_eval 'td=$(mktemp -d); git -C "$td" init -q -b main; git -C "$td" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m one; git -C "$td" tag v1; git -C "$td" checkout -q -b feature/x; cd "$td"; echo "b=[$(__chief_complete_git branches)] t=[$(__chief_complete_git tags)]"; cd /; rm -rf "$td"')"
+pass_fail "complete git: local branches and tags, quiet" \
+    "$( [[ "$out" == *'b='*main* && "$out" == *feature/x* && "$out" == *'t='*v1* ]]; echo $?)" "$out"
+
+# Start-up speed: the plugin-list helpers run in Bash (no tr/xargs), with the same results.
+out="$(lib_eval '__chief_plugin_in_list Vault "aws, openshift,VAULT" && echo in1
+__chief_plugin_in_list git "$(printf "ssh\ngit")" && echo in2
+__chief_plugin_in_list ss "ssh ssl" || echo out1
+__chief_plugin_in_list "" "a b" || echo out2
+echo "[$(__chief_plugin_normalize_disabled_list "  bb   workmac,,cg ")]"
+echo "[$(__chief_format_plugin_list "|a|b c|")]"')"
+pass_fail "plugin lists: case-insensitive, comma/space/newline separated, normalized and formatted" \
+    "$( [[ "$out" == *in1*in2*out1*out2*"[bb workmac cg]"*"[a, b, c]"* ]]; echo $?)" "$out"
+out="$(lib_eval 'cd "$CHIEF_PATH"; echo "[$(__chief_this_file chief.sh)] [$(__chief_this_file "$CHIEF_PATH/libs/../chief.sh")] [$(__chief_this_file /etc/hosts)]"')"
+pass_fail "__chief_this_file gives the absolute path for relative, .. and absolute paths" \
+    "$( [[ "$out" == "[$PROJECT_ROOT/chief.sh] [$PROJECT_ROOT/chief.sh] [/etc/hosts]" ]]; echo $?)" "$out"
+
+# The alias (CHIEF_CFG_ALIAS) set in the shared settings: every chief.* command gets the alias
+# form, the library's own commands included, and chief.status says whether it's on.
+mkdir -p "$DUPDIR/aliasrepo"
+alias_load() { # <alias line for the shared settings> <code> -> output of a full chief.sh load
+    printf '%s\n' "$1" > "$DUPDIR/aliasrepo/.chief_shared-config.sh"
+    printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_CHECK_UPDATES=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_PLUGINS_CHECK_UPDATES=false\n' "$DUPDIR/aliasrepo" > "$DUPDIR/alias.sh"
+    NO_COLOR=1 HOME="$DUPDIR" CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$DUPDIR/alias.sh" "$BASH" --norc --noprofile -c '
+        source "$CHIEF_PATH/chief.sh" >/dev/null 2>&1; eval "$1"' _ "$2" </dev/null 2>&1
+}
+out="$(alias_load 'CHIEF_CFG_ALIAS=cf' 'n=0; for f in $(compgen -A function chief.); do declare -F "cf.${f#chief.}" >/dev/null || { echo "missing cf.${f#chief.}"; n=1; }; done; declare -F cf.help cf.config >/dev/null && echo lib-ok; alias cf.ver >/dev/null 2>&1 && echo alias-ok; echo "n=$n"')"
+pass_fail "alias in the shared settings: every chief.* function and alias has a cf.* form" \
+    "$( [[ "$out" == *lib-ok*alias-ok*"n=0"* ]]; echo $?)" "$out"
+out="$(alias_load 'CHIEF_CFG_ALIAS=cf' 'chief.status')"
+pass_fail "chief.status reports the alias as on" "$( [[ "$out" == *"Alias: on: cf.* = chief.*"* ]]; echo $?)" "$out"
+out="$(alias_load '#CHIEF_CFG_ALIAS=' 'chief.status; declare -F cf.help || echo no-cf')"
+pass_fail "chief.status reports the alias as off, and no cf.* commands exist" \
+    "$( [[ "$out" == *"Alias: off"* && "$out" == *no-cf* ]]; echo $?)" "$out"
+
+# chief.config migrate: an older setup (renamed settings, vault file names, old commands in
+# ~/.bash_profile, a symlinked plugin) is carried forward, the shared repo change is committed.
+MIG="$(mktemp -d "${TMPDIR:-/tmp}/chief-migrate-test.XXXXXX")"
+mkdir -p "$MIG/repo" "$MIG/pkgs/mig"
+printf '#!/usr/bin/env bash\nfunction mig.hi() { echo hi; }\n' > "$MIG/pkgs/mig/mig_chief-plugin.sh"
+printf 'CHIEF_CFG_AUTOCHECK_UPDATES=false\nCHIEF_CFG_BANNER_SHOW_TRACKING=false\nif chief.host_is nowhere; then\n  CHIEF_CFG_PLUGINS_GIT_AUTOUPDATE=true\nfi\n' > "$MIG/repo/.chief_shared-config.sh"
+echo 'secret' > "$MIG/repo/.chief_shared-vault"
+ln -s "$MIG/pkgs/mig" "$MIG/repo/mig"
+git -C "$MIG/repo" init -q && git -C "$MIG/repo" add -A \
+    && git -C "$MIG/repo" -c user.name=t -c user.email=t@t commit -q -m init
+printf 'CHIEF_CFG_BANNER=false\nCHIEF_CFG_HINTS=false\nCHIEF_CFG_SSH_LOAD_KEYS=false\nCHIEF_CFG_PLUGINS_TYPE=local\nCHIEF_CFG_PLUGINS_PATH=%s\nCHIEF_CFG_RSA_KEYS_PATH="/keys"\n' "$MIG/repo" > "$MIG/config.sh"
+printf 'source ~/.chief/chief.sh\nchief.secrets_file-load --quiet\nexport CHIEF_SECRETS_FILE=~/.chief_user-vault\necho chief.config-settings\n' > "$MIG/.bash_profile"
+echo 'mine' > "$MIG/.chief_user-vault"
+mig_run() { # <code> -> output, after a full chief.sh load with no terminal
+    # Source into this shell (a pipeline would load Chief only in a subshell). Start-up
+    # lines that mention migrate are kept; the rest of start-up is dropped.
+    NO_COLOR=1 HOME="$MIG" CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG="$MIG/config.sh" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t \
+        GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$BASH" --norc --noprofile -c '
+        start=$(mktemp)
+        source "$CHIEF_PATH/chief.sh" >"$start" 2>&1
+        grep "chief.config migrate" "$start" || true
+        rm -f "$start"
+        __chief_confirm() { return 1; }; eval "$1"' _ "$1" </dev/null 2>&1
+}
+out="$(mig_run 'chief.config migrate --dry-run')"
+pass_fail "migrate: start-up without a terminal prints one reminder" \
+    "$( [[ "$(grep -c 'Run chief.config migrate in a terminal' <<<"$out")" == 1 ]]; echo $?)" "$out"
+pass_fail "migrate --dry-run lists every kind of change and changes nothing" \
+    "$( [[ "$out" == *"CHIEF_CFG_RSA_KEYS_PATH → CHIEF_CFG_SSH_KEYS_PATH"* && "$out" == *"CHIEF_CFG_AUTOCHECK_UPDATES → CHIEF_CFG_CHECK_UPDATES"* \
+        && "$out" == *'CHIEF_CFG_BANNER_INDICATORS="alias plugins secrets"'* && "$out" == *".chief_user-vault → .chief_user-secrets"* \
+        && "$out" == *"→ chief.secrets load --quiet"* && "$out" == *"chief.plugin link"* && "$out" == *"Dry run"* \
+        && -f "$MIG/.chief_user-vault" && ! -f "$MIG/.config/chief/migrations" ]]; echo $?)" "$out"
+out="$(mig_run 'chief.config migrate --yes >/dev/null 2>&1; chief.config migrate')"
+shared="$(cat "$MIG/repo/.chief_shared-config.sh")"
+profile="$(cat "$MIG/.bash_profile")"
+pass_fail "migrate renames settings in the host config and the shared settings (indented too)" \
+    "$( grep -q '^CHIEF_CFG_SSH_KEYS_PATH="/keys"' "$MIG/config.sh" && [[ "$shared" == *"CHIEF_CFG_CHECK_UPDATES=false"* \
+        && "$shared" == *"  CHIEF_CFG_PLUGINS_CHECK_UPDATES=true"* && "$shared" != *AUTOCHECK* ]]; echo $?)" "$shared"
+pass_fail "migrate turns BANNER_SHOW_TRACKING=false into BANNER_INDICATORS" \
+    "$( [[ "$shared" == *'CHIEF_CFG_BANNER_INDICATORS="alias plugins secrets"'* && "$shared" != *SHOW_TRACKING* ]]; echo $?)" "$shared"
+pass_fail "migrate renames the vault files (git mv in the shared repo)" \
+    "$( [[ -f "$MIG/.chief_user-secrets" && ! -e "$MIG/.chief_user-vault" && -f "$MIG/repo/.chief_shared-secrets" ]] \
+        && git -C "$MIG/repo" ls-files --error-unmatch .chief_shared-secrets >/dev/null 2>&1; echo $?)" "$(ls -a "$MIG" "$MIG/repo")"
+pass_fail "migrate rewrites old commands in ~/.bash_profile, word for word only, with a backup" \
+    "$( [[ "$profile" == *"chief.secrets load --quiet"* && "$profile" == *"~/.chief_user-secrets"* && "$profile" == *"chief.config-settings"* ]] \
+        && ls "$MIG/.config/chief/backups/" | grep -q '^bash_profile\.'; echo $?)" "$profile"
+pass_fail "migrate links a symlinked plugin and removes the symlink" \
+    "$( [[ ! -L "$MIG/repo/mig" ]] && grep -q '^CHIEF_CFG_PLUGINS_EXTRA_PATHS=' "$MIG/config.sh" \
+        && grep -q 'pkgs/mig"' "$MIG/config.sh"; echo $?)" "$(cat "$MIG/config.sh")"
+pass_fail "migrate commits the shared repo change (and doesn't push without a yes)" \
+    "$( [[ "$(git -C "$MIG/repo" log --oneline | wc -l | tr -d ' ')" == 2 && -z "$(git -C "$MIG/repo" status --porcelain)" ]]; echo $?)" \
+    "$(git -C "$MIG/repo" status --short)"
+pass_fail "migrate records the level and a second run has nothing to do" \
+    "$( [[ "$out" == *"Nothing to migrate"* && "$(cat "$MIG/.config/chief/migrations" 2>/dev/null)" == level=* ]]; echo $?)" "$out"
+out="$(mig_run 'echo loaded')"
+pass_fail "migrate: start-up is silent once migrated" "$( [[ "$out" != *"chief.config migrate"* ]]; echo $?)" "$out"
+rm -rf "$MIG"
 echo "Passed: $PASS  Failed: $FAIL"
 [[ $FAIL -eq 0 ]]

@@ -98,11 +98,11 @@ chief.plugin -?
 # Enable or disable plugins (core = built-in, user = your plugins)
 chief.plugin disable core.ssl     # Disable core SSL plugin
 chief.plugin enable core.ssl      # Re-enable it
-chief.plugin disable bc          # Disable user plugin "bc"
+chief.plugin disable team        # Disable user plugin "team"
 chief.plugin status              # Show enabled/disabled state
 
 # Find where a function is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 
 # Reload all plugins after changes
 chief.reload
@@ -136,7 +136,7 @@ chief.config update
 
 ```bash
 # Find any function, alias, or variable
-chief.whereis git_status
+chief.whereis chief.git_commit
 
 # Edit your bash profile with auto-reload
 chief.bash_profile
@@ -210,7 +210,7 @@ chief.plugin mytools
 chief.plugin -?
 
 # Find where a function is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 ```
 
 ### Configuration Editor
@@ -228,8 +228,9 @@ chief.config set MULTILINE_PROMPT true
 
 ```bash
 # Git-aware prompts (when enabled)
-# Shows: user@host:~/project (main*) $
-# Styles: chief.config set prompt_style legacy|blocks|classic|lean (Bash 4.4+)
+# Shows: [user@host][~/project][main *] ❯
+# Styles: chief.config set prompt_style chief|legacy
+# Two lines: chief.config set multiline_prompt true
 # Right side (status, time taken, clock): chief.config set prompt_right true
 
 # SSH key auto-loading (opt-in: chief.config set ssh_load_keys true)
@@ -239,7 +240,7 @@ chief.config set MULTILINE_PROMPT true
 # Consistent color scheme across tools
 ```
 
-![The four prompt styles: legacy, blocks, classic and lean](assets/chief-prompt-styles.png)
+![The chief and legacy prompt styles](assets/chief-prompt-styles.png)
 
 ### Built-in Tools
 
@@ -302,12 +303,17 @@ chief.etc_shared-term-connect # Join a shared tmux session
 chief.etc_spinner             # Progress spinner for long operations
 chief.etc_ask-yes-or-no       # Interactive yes/no prompts
 
-# OpenShift utilities (openshift_chief-plugin.sh; off by default)
-chief.oc_login                # Login to OpenShift with Vault integration
-chief.oc_status               # Status report across clusters found in Vault
-chief.oc_approve-csrs         # Approve Certificate Signing Requests
-chief.oc_show-stuck-resources # Show and fix stuck resources
-chief.oc_delete-stuck-ns      # Force delete stuck namespaces
+# Kubernetes / OpenShift utilities (k8s_chief-plugin.sh; off by default; was openshift)
+# kubectl on any cluster (oc if kubectl is missing); chief.oc_* names still work
+chief.k8s_use                 # Switch kubeconfig context (and namespace)
+chief.k8s_whoami              # User, API server, context (console on OpenShift)
+chief.k8s_status --current    # Health of the current cluster
+chief.k8s_debug-pod           # Shell in a throwaway network-tools pod (--node for a node)
+chief.k8s_approve-csrs        # Approve Certificate Signing Requests
+chief.k8s_show-stuck-resources # Show stuck resources; --before-delete is a read-only check; --fix cleans up
+chief.k8s_delete-stuck-ns     # Force delete stuck namespaces
+chief.k8s_login               # OpenShift only: login with Vault integration
+chief.k8s_status              # OpenShift only: status report across clusters found in Vault
 ```
 
 ---
@@ -417,37 +423,47 @@ chief.etc_at-run "now + 10 minutes" "echo 'Reminder!'"
 chief.etc_at-run "2:30pm" "backup_script.sh"
 ```
 
-### OpenShift Container Platform Management
+### Kubernetes and OpenShift Management
 
-Advanced OpenShift cluster management with Vault integration for secure authentication.
+The k8s plugin works on any Kubernetes cluster with `kubectl` (or `oc` when `kubectl` is not installed). Logging in through Vault is OpenShift only.
 
-#### Cluster Authentication
+#### Cluster Authentication (OpenShift only)
 
 ```bash
 # Login with Vault-stored credentials
-chief.oc_login hub                # User credentials from Vault
-chief.oc_login hub -kc            # Kubeconfig from Vault
-chief.oc_login hub -ka            # Kubeadmin password from Vault
-chief.oc_login hub -i             # Skip TLS verification
+chief.k8s_login hub                # User credentials from Vault
+chief.k8s_login hub -kc            # Kubeconfig from Vault
+chief.k8s_login hub -ka            # Kubeadmin password from Vault
+chief.k8s_login hub -i             # Skip TLS verification
+```
+
+#### Network Debugging
+
+```bash
+chief.k8s_debug-pod                       # Shell in a netshoot pod; deleted on exit
+chief.k8s_debug-pod -n my-app             # Same, in my-app (test its network policies)
+chief.k8s_debug-pod --node worker-1       # On worker-1's network; node files at /host
+chief.k8s_debug-pod --image cgr.dev/chainguard/curl:latest-dev
 ```
 
 #### Certificate and Resource Management
 
 ```bash
 # Approve pending Certificate Signing Requests
-chief.oc_approve-csrs             # Interactive approval
-chief.oc_approve-csrs -l          # List pending CSRs
-chief.oc_approve-csrs -a          # Approve all pending
-chief.oc_approve-csrs -f "node-"  # Filter by pattern
+chief.k8s_approve-csrs             # Interactive approval
+chief.k8s_approve-csrs -l          # List pending CSRs
+chief.k8s_approve-csrs -a          # Approve all pending
+chief.k8s_approve-csrs -f "node-"  # Filter by pattern
 
 # Diagnose stuck resources
-chief.oc_show-stuck-resources my-namespace
-chief.oc_show-stuck-resources production --dry-run
-chief.oc_show-stuck-resources dev-environment --fix
+chief.k8s_show-stuck-resources my-namespace
+chief.k8s_show-stuck-resources my-namespace --before-delete   # What would block a delete (read-only)
+chief.k8s_show-stuck-resources production --dry-run
+chief.k8s_show-stuck-resources dev-environment --fix
 
 # Force delete stuck namespaces
-chief.oc_delete-stuck-ns stuck-namespace --dry-run
-chief.oc_delete-stuck-ns broken-ns
+chief.k8s_delete-stuck-ns stuck-namespace --dry-run
+chief.k8s_delete-stuck-ns broken-ns
 ```
 
 #### Vault Integration Configuration
@@ -493,7 +509,7 @@ chief.[tab][tab]
 chief.update -?
 
 # Find where any function/alias is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 
 # Edit and auto-reload your bashrc
 chief.bashrc
@@ -540,11 +556,11 @@ chief.plugin list             # List all available plugins
 # Enable/disable plugins (config is updated; use chief.reload to apply)
 chief.plugin disable core.ssl # Disable built-in SSL plugin
 chief.plugin enable core.ssl  # Re-enable built-in SSL plugin
-chief.plugin disable bc       # Disable user plugin "bc"
+chief.plugin disable team     # Disable user plugin "team"
 chief.plugin status           # Show which plugins are enabled vs disabled
 
 # Plugin discovery
-chief.whereis function_name   # Find where function is defined
+chief.whereis chief.git_commit # Find where a function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management
@@ -558,7 +574,7 @@ chief.plugin root             # Navigate to plugins directory
 
 ```bash
 chief.plugin link ~/code/weather
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/team_chief-plugin.sh
 ```
 
 A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error. `chief.plugin <name> <path-to-script>` no longer creates a symlink.
@@ -765,12 +781,14 @@ chief.config
 ### Debug Mode
 
 ```bash
-# Enable debug output for troubleshooting
-export CHIEF_DEBUG=1
-source ~/.bash_profile
+# Print each loading step (plugins loaded and turned off, settings layers) in new terminals
+chief.config set verbose true
 
-# This will show detailed loading information
+# Or trace every line of start-up
+bash -lixc exit 2> /tmp/chief-trace.txt
 ```
+
+Slow start-up, especially on a Raspberry Pi or a small VM: see [Chief loading slowly](reference.html#q-chief-loading-slowly).
 
 ---
 

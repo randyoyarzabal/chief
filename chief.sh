@@ -63,7 +63,18 @@ if [[ ! -f ${CHIEF_CONFIG} ]]; then
     echo "Chief: no config file at ${CHIEF_CONFIG}; using the defaults."
   fi
 fi
-[[ -f ${CHIEF_CONFIG} ]] && source "${CHIEF_CONFIG}"
+# A syntax error must not be sourced: bash would print it and skip the whole file, and the
+# next start-up would do the same. Say so, and keep going with the defaults.
+if [[ -f ${CHIEF_CONFIG} ]]; then
+  if __chief_cfg_err="$(bash -n "${CHIEF_CONFIG}" 2>&1)"; then
+    source "${CHIEF_CONFIG}"
+  else
+    echo "Error: ${CHIEF_CONFIG} has a shell syntax error, so it was not loaded:" >&2
+    printf '%s\n' "$__chief_cfg_err" >&2
+    echo "Fix it with chief.config, then open a new terminal." >&2
+  fi
+  unset __chief_cfg_err
+fi
 source ${CHIEF_LIBRARY}
 
 ########################################################################
@@ -89,7 +100,9 @@ fi
 # Warn (once, before plugins load) if running on Bash < 4, e.g. the macOS system bash.
 __chief_check_bash_version
 
-# Load core libraries (including plugins) for full interactive mode
+# Load core libraries (including plugins) for full interactive mode. __CHIEF_STARTUP: the config
+# and library were just sourced above, and the user-plugin list is built once (until the banner).
+__CHIEF_STARTUP=1
 __chief_load_library
 
 # With a shared repo, CHIEF_CFG_USER is required: warn (interactive shells) if it's missing.
@@ -109,10 +122,14 @@ if __chief_true "${CHIEF_CFG_BANNER}"; then
   unset __chief_starting
   __chief.hints_text --no-tracking
 fi
+unset __CHIEF_STARTUP __CHIEF_INVENTORY_CACHE __CHIEF_INVENTORY_DIR
 
 # SSH keys and both update checks run after the banner, so the spinners read as Chief.
-# Quiet when that checkout is already current.
-if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+# Quiet when that checkout is already current. With CHIEF_CFG_STARTUP_STEPS, secrets and SSH
+# show as step lines instead (the same ones chief.reload prints).
+if __chief_true "${CHIEF_CFG_STARTUP_STEPS:-false}" && [[ $- == *i* ]] && declare -F __chief_startup_steps >/dev/null; then
+  __chief_startup_steps || true
+elif __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
   # Start the agent (Linux) in this shell first: the spinner runs the loader in a subshell.
   __chief_ssh_ensure_agent >/dev/null
   __chief_spin "Loading SSH keys..." "__chief_load_ssh_keys" tmp_out
@@ -125,6 +142,8 @@ fi
 if __chief_true "${CHIEF_CFG_CHECK_UPDATES:-false}"; then
   chief.update --startup
 fi
+# Renamed settings, files or commands from an older Chief (asks once; one file read when current).
+__chief_migrations_startup
 
 # Apply colored LS
 if __chief_true "${CHIEF_CFG_COLORED_LS}"; then
@@ -190,20 +209,21 @@ if __chief_true "${CHIEF_CFG_PROMPT}"; then
 
   # Build the prompt before each one (every style, with or without the git prompt). Added to
   # PROMPT_COMMAND instead of replacing it (direnv, iTerm2, history sync, ... use it too), and
-  # only once, so chief.reload doesn't add it again.
-  if [[ "${PROMPT_COMMAND}" != *__chief_build_git_prompt* ]]; then
-    PROMPT_COMMAND="__chief_build_git_prompt${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
+  # only once, so chief.reload doesn't add it again. It runs last: another hook that also
+  # sets PS1 (oh-my-bash themes) would otherwise replace Chief's prompt, and the shared
+  # settings (style, multiline, who is shown) would never appear.
+  if [[ "${PROMPT_COMMAND[*]}" != *__chief_build_git_prompt* ]]; then
+    if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+      PROMPT_COMMAND+=("__chief_build_git_prompt")
+    else
+      PROMPT_COMMAND="${PROMPT_COMMAND:+${PROMPT_COMMAND}; }__chief_build_git_prompt"
+    fi
   fi
-  # A style this Bash can't draw, or a name Chief doesn't know: say so once, use legacy.
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
-    legacy) ;;
-    blocks|classic|lean)
-      __chief_prompt_styles_ok || echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}); using the legacy prompt." >&2 ;;
-    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); using the legacy prompt." >&2 ;;
-  esac
+  # A style name Chief doesn't have (blocks, classic and lean were removed): say so once.
+  __chief_prompt_style_note >&2
   # When each command starts, for the right side's timer: PS0 (Bash 4.4+) is expanded just
   # before a command runs; this part of it prints nothing and records SECONDS.
-  if __chief_prompt_styles_ok && [[ "${PS0:-}" != *__CHIEF_CMD_T0* ]]; then
+  if __chief_prompt_right_ok && [[ "${PS0:-}" != *__CHIEF_CMD_T0* ]]; then
     PS0="${PS0:-}"'${__CHIEF_PS0[__CHIEF_CMD_T0=SECONDS,0]}'
   fi
 fi
@@ -212,3 +232,15 @@ unset __CHIEF_PS1_HOST
 
 # Last: run what the shared/personal profile queued with chief.on_startup (once per shell).
 __chief_run_on_startup
+
+# Chief's prompt is on: if start-up (a plugin, an on_startup command) started Starship, whose
+# init wraps PROMPT_COMMAND and would draw over Chief's prompt, take the prompt back now.
+__chief_prompt_take_from_starship
+
+# Job control stayed off for start-up (see __chief_load_library) so macOS bash would not
+# print "child setpgid: Operation not permitted" for the SSH spinner, hostname, or
+# on_startup commands (e.g. curl/wttr). Put it back now for the interactive session.
+if [[ -n ${__CHIEF_STARTUP_RESTORE_MONITOR:-} ]]; then
+  set -m || true
+  unset __CHIEF_STARTUP_RESTORE_MONITOR
+fi

@@ -15,9 +15,11 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 ########################################################################
 
-# Chief Plugin File: openshift_chief-plugin.sh
+# Chief Plugin File: k8s_chief-plugin.sh
 # Author: Randy E. Oyarzabal
-# Functions and aliases that are Openshift related.
+# Kubernetes and OpenShift helpers (chief.k8s_*). Formerly the openshift plugin (chief.oc_*).
+# Commands use kubectl (oc as fallback) on any cluster. OpenShift-only commands (login,
+# vault-kubeadmin, clean-olm, the Vault report in status) say so in help and need oc.
 
 # Block interactive execution
 if [[ $0 == "${BASH_SOURCE[0]}" ]]; then
@@ -27,82 +29,437 @@ fi
 
 # Note: Uses __chief_print_* functions from Chief core library for consistent messaging
 
-# Helper function to check OpenShift login status and display cluster info
-__chief_oc_check_login() {
-  if ! oc whoami &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not logged into OpenShift cluster"
-    echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} Run 'oc login' or 'chief.oc_login' to authenticate"
+########################################################################
+# Portable kubectl helpers (any cluster: lab, kind, minikube, …)
+########################################################################
+
+# Prefer kubectl; fall back to oc (same config subcommands for context/namespace).
+function __chief_k8s_cli() {
+  if command -v kubectl >/dev/null 2>&1; then
+    echo kubectl
+  elif command -v oc >/dev/null 2>&1; then
+    echo oc
+  else
+    return 1
+  fi
+}
+
+function __chief_k8s_need_cli() {
+  if __chief_k8s_cli >/dev/null; then
+    return 0
+  fi
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} kubectl (or oc) is not installed." >&2
+  echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} install kubectl, or enable this plugin after installing the CLI: chief.plugin enable core.k8s" >&2
+  return 1
+}
+
+# Run the chosen CLI (kubectl, else oc) with the given args.
+function __chief_k8s_run() {
+  local cli
+  cli="$(__chief_k8s_cli)" || { __chief_k8s_need_cli; return 1; }
+  "$cli" "$@"
+}
+
+# API server URL of the current context (from kubeconfig; no network).
+function __chief_k8s_server() {
+  __chief_k8s_run config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null
+}
+
+# Current user: oc whoami, else kubectl auth whoami, else the kubeconfig context's user.
+function __chief_k8s_user() {
+  local cli user=""
+  cli="$(__chief_k8s_cli)" || return 1
+  if [[ "$cli" == oc ]]; then
+    user="$(oc whoami 2>/dev/null)"
+  else
+    user="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}' --request-timeout=5s 2>/dev/null)"
+  fi
+  [[ -z "$user" ]] && user="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.user}' 2>/dev/null)"
+  [[ -n "$user" ]] || return 1
+  echo "$user"
+}
+
+# True when the current context's API server answers an authenticated request (quick).
+# /api needs an authenticated user on current Kubernetes; /version does not.
+function __chief_k8s_reachable() {
+  __chief_k8s_run get --raw /api --request-timeout=5s >/dev/null 2>&1
+}
+
+# True when the current cluster serves the OpenShift config API (clusterversions).
+function __chief_k8s_is_openshift() {
+  __chief_k8s_run get --raw /apis/config.openshift.io/v1 --request-timeout=5s 2>/dev/null |
+    grep -q '"clusterversions"'
+}
+
+# For OpenShift-only commands: needs oc, a reachable cluster, and that cluster to be OpenShift.
+# Prints one error and returns 1 otherwise. Pass "nocluster" to check only for oc.
+function __chief_k8s_need_openshift() {
+  local what="${1:-}"
+  if ! command -v oc >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} this command is OpenShift only and needs the OpenShift CLI (oc), which is not installed. Get it from https://mirror.openshift.com/pub/openshift-v4/clients/ocp/ (or brew install openshift-cli)." >&2
+    return 1
+  fi
+  [[ "$what" == nocluster ]] && return 0
+  if ! oc get --raw /api --request-timeout=5s >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} cannot reach the cluster for context '$(oc config current-context 2>/dev/null)'. Log in first (oc login or chief.k8s_login)." >&2
+    return 1
+  fi
+  if ! oc get --raw /apis/config.openshift.io/v1 --request-timeout=5s 2>/dev/null | grep -q '"clusterversions"'; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} this command is OpenShift only, and the cluster at $(oc config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null) is not OpenShift (no clusterversions.config.openshift.io API)." >&2
+    return 1
+  fi
+  return 0
+}
+
+# Two lines naming the cluster and user, shown before a confirmation prompt.
+function __chief_k8s_target_lines() {
+  echo -e "${CHIEF_COLOR_BLUE}Target cluster:${CHIEF_NO_COLOR} $(__chief_k8s_server)"
+  echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(__chief_k8s_user)"
+}
+
+# Approve one CSR: kubectl certificate approve, or oc adm certificate approve.
+function __chief_k8s_csr_approve() {
+  if [[ "$(__chief_k8s_cli)" == oc ]]; then
+    oc adm certificate approve "$1"
+  else
+    kubectl certificate approve "$1"
+  fi
+}
+
+# Tag contexts that look like a local cluster (by name only; no network).
+function __chief_k8s_ctx_tag() {
+  local name="$1"
+  case "$name" in
+    kind-*|kind|minikube|k3d-*|k3s-*|docker-desktop|orbstack|microk8s*) echo local ;;
+    *) echo "" ;;
+  esac
+}
+
+# Resolve <name> to one kubeconfig context: exact match, else unique substring.
+# Prints the context name. Returns 1 when none or several match.
+function __chief_k8s_resolve_ctx() {
+  local want="$1" cli contexts exact="" matches=() c
+  cli="$(__chief_k8s_cli)" || return 1
+  [[ -n "$want" ]] || return 1
+  contexts="$("$cli" config get-contexts -o name 2>/dev/null)" || return 1
+  while IFS= read -r c; do
+    [[ -n "$c" ]] || continue
+    [[ "$c" == "$want" ]] && { echo "$c"; return 0; }
+    [[ "$c" == *"$want"* ]] && matches+=("$c")
+  done <<<"$contexts"
+  if (( ${#matches[@]} == 1 )); then
+    echo "${matches[0]}"
+    return 0
+  fi
+  if (( ${#matches[@]} == 0 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no context matching '${want}'. Try: chief.k8s_ctx" >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} several contexts match '${want}':" >&2
+  printf '  %s\n' "${matches[@]}" >&2
+  echo -e "Name one exactly, or use: ${CHIEF_COLOR_CYAN}chief.k8s_ctx${CHIEF_NO_COLOR}" >&2
+  return 1
+}
+
+function chief.k8s_ctx() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [filter]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+List kubeconfig contexts (kubectl config get-contexts). With a filter, only names that
+contain that text. Marks contexts that look local (kind, minikube, k3d, docker-desktop,
+orbstack, microk8s) so you can tell a laptop cluster from a lab one. Does not change the
+current context; use chief.k8s_use for that.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  filter        Optional substring to limit the list (e.g. kind, reonet, minikube)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  $FUNCNAME kind
+  $FUNCNAME minikube
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli filter="${1:-}" cur line name tag
+  cli="$(__chief_k8s_cli)"
+  cur="$("$cli" config current-context 2>/dev/null)" || cur=""
+  # Header + rows from get-contexts; filter by name when asked.
+  local header=true
+  while IFS= read -r line; do
+    if $header; then
+      echo "$line"
+      header=false
+      continue
+    fi
+    # NAME is column 2 when CURRENT is "*", else column 1.
+    if [[ "$line" == \** ]]; then
+      name="$(awk '{print $2}' <<<"$line")"
+    else
+      name="$(awk '{print $1}' <<<"$line")"
+    fi
+    [[ -n "$filter" && "$name" != *"$filter"* ]] && continue
+    tag="$(__chief_k8s_ctx_tag "$name")"
+    if [[ -n "$tag" ]]; then
+      echo -e "${line}  ${CHIEF_COLOR_CYAN}(${tag})${CHIEF_NO_COLOR}"
+    else
+      echo "$line"
+    fi
+  done < <("$cli" config get-contexts 2>/dev/null)
+  if [[ -n "$cur" ]]; then
+    tag="$(__chief_k8s_ctx_tag "$cur")"
+    if [[ -n "$tag" ]]; then
+      echo -e "${CHIEF_COLOR_BLUE}Current:${CHIEF_NO_COLOR} ${cur} (${CHIEF_COLOR_CYAN}${tag}${CHIEF_NO_COLOR})"
+    else
+      echo -e "${CHIEF_COLOR_BLUE}Current:${CHIEF_NO_COLOR} ${cur}"
+    fi
+  fi
+}
+
+function chief.k8s_use() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <context|substring> [-n|--namespace <ns>]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Switch the current kubeconfig context (kubectl config use-context). A unique substring
+is enough (e.g. kind for kind-kind, or a lab name). Optionally set the namespace on that
+context in the same command. chief.k8s_ctx lists names; local clusters are tagged.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  context       Context name, or a substring that matches exactly one context
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -n, --namespace <ns>   Set this namespace on the context after switching
+  -?, --help             Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME kind-kind
+  $FUNCNAME kind -n default
+  $FUNCNAME minikube
+  $FUNCNAME reonet-admin -n flux-system
+"
+  local ctx="" ns=""
+  while (( $# )); do
+    case "$1" in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      -n|--namespace)
+        [[ -n "${2:-}" ]] || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} -n needs a namespace." >&2; return 1; }
+        ns="$2"; shift 2 ;;
+      -*)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
+        return 1 ;;
+      *)
+        if [[ -z "$ctx" ]]; then ctx="$1"; else
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unexpected argument: $1" >&2
+          return 1
+        fi
+        shift ;;
+    esac
+  done
+  if [[ -z "$ctx" ]]; then
+    __chief_help_print "${USAGE}"
+    return 1
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli resolved
+  cli="$(__chief_k8s_cli)"
+  resolved="$(__chief_k8s_resolve_ctx "$ctx")" || return 1
+  "$cli" config use-context "$resolved" || return 1
+  if [[ -n "$ns" ]]; then
+    "$cli" config set-context --current --namespace="$ns" || return 1
+  fi
+  chief.k8s_current
+}
+
+function chief.k8s_current() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Show where kubectl is pointed: context, namespace, cluster, and user. Tags local
+contexts (kind, minikube, k3d, …). Same facts as a long kubectl config view --minify.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli ctx ns cluster user tag
+  cli="$(__chief_k8s_cli)"
+  ctx="$("$cli" config current-context 2>/dev/null)" || {
+    echo -e "${CHIEF_COLOR_YELLOW}No current context.${CHIEF_NO_COLOR} Try: chief.k8s_ctx" >&2
+    return 1
+  }
+  ns="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.namespace}' 2>/dev/null)"
+  cluster="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.cluster}' 2>/dev/null)"
+  user="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.user}' 2>/dev/null)"
+  [[ -z "$ns" ]] && ns="default"
+  tag="$(__chief_k8s_ctx_tag "$ctx")"
+  echo -e "${CHIEF_COLOR_BLUE}Context:${CHIEF_NO_COLOR}   ${ctx}${tag:+ (${CHIEF_COLOR_CYAN}${tag}${CHIEF_NO_COLOR})}"
+  echo -e "${CHIEF_COLOR_BLUE}Namespace:${CHIEF_NO_COLOR} ${ns}"
+  echo -e "${CHIEF_COLOR_BLUE}Cluster:${CHIEF_NO_COLOR}   ${cluster}"
+  echo -e "${CHIEF_COLOR_BLUE}User:${CHIEF_NO_COLOR}      ${user}"
+  echo -e "${CHIEF_COLOR_BLUE}Kubeconfig:${CHIEF_NO_COLOR} ${KUBECONFIG:-~/.kube/config}"
+}
+
+function chief.k8s_ns() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [<namespace>|list]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Get or set the namespace on the current kubeconfig context (kubectl config set-context
+--current --namespace). With no argument, print the current namespace. With list (or -l),
+list namespaces in the cluster. Does not create a namespace.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  namespace      Set this namespace on the current context
+  list, -l       List namespaces (kubectl get ns)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help     Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  $FUNCNAME default
+  $FUNCNAME flux-system
+  $FUNCNAME list
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli ns
+  cli="$(__chief_k8s_cli)"
+  if [[ -z "${1:-}" ]]; then
+    ns="$("$cli" config view --minify -o jsonpath='{.contexts[0].context.namespace}' 2>/dev/null)"
+    echo "${ns:-default}"
+    return 0
+  fi
+  if [[ "$1" == list || "$1" == -l || "$1" == --list ]]; then
+    "$cli" get namespace
+    return
+  fi
+  "$cli" config set-context --current --namespace="$1" || return 1
+  local ctx
+  ctx="$("$cli" config current-context 2>/dev/null)"
+  echo -e "${CHIEF_COLOR_GREEN}Set${CHIEF_NO_COLOR} namespace ${CHIEF_COLOR_CYAN}$1${CHIEF_NO_COLOR} on context ${CHIEF_COLOR_CYAN}${ctx}${CHIEF_NO_COLOR}"
+}
+
+function chief.k8s_pods() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [-A|--all-namespaces] [-n <ns>] [kubectl get pods args...]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+List pods in the current context's namespace, or all namespaces with -A. Thin wrapper
+around kubectl get pods so you don't re-type -n every time.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -A, --all-namespaces   All namespaces
+  -n, --namespace <ns>   This namespace (overrides the context default)
+  -?, --help             Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  $FUNCNAME -A
+  $FUNCNAME -n kube-system
+"
+  if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli; cli="$(__chief_k8s_cli)"
+  "$cli" get pods "$@"
+}
+
+function chief.k8s_k() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [kubectl args...]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Run kubectl (or oc if kubectl is missing) with the current kubeconfig. Same as typing
+kubectl, with a check that the CLI is installed.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help (kubectl's own help: $FUNCNAME --help via kubectl)
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME get nodes
+  $FUNCNAME apply -f deploy.yaml
+"
+  if [[ ${1:-} == "-?" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  __chief_k8s_need_cli || return 1
+  local cli; cli="$(__chief_k8s_cli)"
+  "$cli" "$@"
+}
+
+# Check that the current context reaches its cluster, then print who and where (any cluster).
+__chief_k8s_check_login() {
+  __chief_k8s_need_cli || return 1
+  if ! __chief_k8s_reachable; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} cannot reach the cluster for context '$(__chief_k8s_run config current-context 2>/dev/null)' (not logged in, or the API server is down)" >&2
+    echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} check chief.k8s_current, switch with chief.k8s_use, or log in (oc login or chief.k8s_login on OpenShift)" >&2
     return 1
   fi
 
-  # Display current cluster information
-  local current_user current_server current_context
-  current_user=$(oc whoami 2>/dev/null)
-  current_server=$(oc whoami --show-server 2>/dev/null)
-  current_context=$(oc config current-context 2>/dev/null)
-  
-  echo -e "${CHIEF_SYMBOL_CHECK} Connected to OpenShift:"
-  echo -e "${CHIEF_COLOR_BLUE}  User:${CHIEF_NO_COLOR} $current_user"
-  echo -e "${CHIEF_COLOR_BLUE}  Server:${CHIEF_NO_COLOR} $current_server"
-  echo -e "${CHIEF_COLOR_BLUE}  Context:${CHIEF_NO_COLOR} $current_context"
+  echo -e "${CHIEF_SYMBOL_CHECK} Connected to cluster:"
+  echo -e "${CHIEF_COLOR_BLUE}  User:${CHIEF_NO_COLOR} $(__chief_k8s_user)"
+  echo -e "${CHIEF_COLOR_BLUE}  Server:${CHIEF_NO_COLOR} $(__chief_k8s_server)"
+  echo -e "${CHIEF_COLOR_BLUE}  Context:${CHIEF_NO_COLOR} $(__chief_k8s_run config current-context 2>/dev/null)"
   echo ""
   return 0
 }
 
-function chief.oc_whoami() {
+function chief.k8s_whoami() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Display comprehensive information about the current OpenShift cluster login session,
-including user identity, API server, console address, and cluster context.
+Show who you are on the current cluster and where kubectl (or oc) is pointed: user,
+API server, context, and on OpenShift the web console. Checks that the cluster answers.
+The user comes from kubectl auth whoami (oc whoami with oc), or the kubeconfig context's
+user when the cluster does not say.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -q, --quiet     Show minimal output (user and server only)
   -j, --json      Output information in JSON format
   -?, --help      Show this help
 
-${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
-- Shows current authenticated user
-- Displays API server URL
-- Retrieves console web address (if available)
-- Shows current OpenShift context
-- Validates active login session
-- Supports both detailed and minimal output modes
-
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- User must be logged into OpenShift cluster
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+  kubectl or oc, and a reachable cluster (oc, when installed, supplies the console address)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Full cluster information display
-  $FUNCNAME -q                 # Minimal output (user and server)
-  $FUNCNAME -j                 # JSON format output
-  $FUNCNAME --quiet            # Minimal output (long form)
-
-${CHIEF_COLOR_BLUE}Output Format:${CHIEF_NO_COLOR}
-Default mode shows:
-- Current user identity
-- API server URL
-- Console web address
-- Current context name
-- Login session status
-
-${CHIEF_COLOR_BLUE}JSON Format:${CHIEF_NO_COLOR}
-{
-  \"user\": \"username\",
-  \"server\": \"https://api.cluster.com:6443\",
-  \"console\": \"https://console.cluster.com\",
-  \"context\": \"context-name\"
-}"
-
-  # Check if OpenShift CLI is available
-  if ! command -v oc &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} OpenShift CLI (oc) is required but not found."
-    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
-    echo "  Download from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/"
-    echo "  Or use package manager (brew install openshift-cli, etc.)"
-    return 1
-  fi
+  $FUNCNAME                    # Full display
+  $FUNCNAME -q                 # User and server
+  $FUNCNAME -j                 # JSON: logged_in, user, server, console, context
+"
 
   local quiet_mode=false
   local json_output=false
@@ -119,48 +476,47 @@ ${CHIEF_COLOR_BLUE}JSON Format:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
-        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1" >&2
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
-        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No positional arguments allowed"
-        echo -e "${USAGE}"
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No positional arguments allowed" >&2
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
   done
 
-  # Check if logged into OpenShift
-  if ! oc whoami &>/dev/null; then
+  __chief_k8s_need_cli || return 1
+
+  if ! __chief_k8s_reachable; then
     if [[ "$json_output" == true ]]; then
-      echo '{"error": "Not logged into OpenShift cluster", "logged_in": false}'
+      echo '{"error": "Cannot reach the cluster (not logged in, or the API server is down)", "logged_in": false}'
     else
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not logged into OpenShift cluster"
-      echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} Run 'oc login' or 'chief.oc_login' to authenticate"
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} cannot reach the cluster for context '$(__chief_k8s_run config current-context 2>/dev/null)' (not logged in, or the API server is down)" >&2
+      echo -e "${CHIEF_COLOR_YELLOW}Hint:${CHIEF_NO_COLOR} check chief.k8s_current, switch with chief.k8s_use, or log in (oc login or chief.k8s_login on OpenShift)" >&2
     fi
     return 1
   fi
 
-  # Get cluster information
-  local current_user current_server current_console current_context
-  current_user=$(oc whoami 2>/dev/null)
-  current_server=$(oc whoami --show-server 2>/dev/null)
-  current_console=$(oc whoami --show-console 2>/dev/null)
-  current_context=$(oc config current-context 2>/dev/null)
-
-  # Handle missing console (some clusters may not have it configured)
+  local current_user current_server current_console="" current_context
+  current_user=$(__chief_k8s_user)
+  current_server=$(__chief_k8s_server)
+  current_context=$(__chief_k8s_run config current-context 2>/dev/null)
+  # The console address is an OpenShift fact; only oc knows it.
+  if command -v oc >/dev/null 2>&1; then
+    current_console=$(oc whoami --show-console 2>/dev/null)
+  fi
   if [[ -z "$current_console" || "$current_console" == "null" ]]; then
     current_console="N/A"
   fi
 
-  # Output based on format requested
   if [[ "$json_output" == true ]]; then
-    # JSON output
     cat << EOF
 {
   "logged_in": true,
@@ -171,30 +527,29 @@ ${CHIEF_COLOR_BLUE}JSON Format:${CHIEF_NO_COLOR}
 }
 EOF
   elif [[ "$quiet_mode" == true ]]; then
-    # Quiet mode - minimal output
     echo "User: $current_user"
     echo "Server: $current_server"
   else
-    # Full detailed output
-    echo -e "${CHIEF_SYMBOL_CHECK} ${CHIEF_COLOR_GREEN}OpenShift Cluster Information${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_SYMBOL_CHECK} ${CHIEF_COLOR_GREEN}Cluster Information${CHIEF_NO_COLOR}"
     echo ""
     echo -e "${CHIEF_COLOR_BLUE}User:${CHIEF_NO_COLOR} $current_user"
     echo -e "${CHIEF_COLOR_BLUE}API Server:${CHIEF_NO_COLOR} $current_server"
-    echo -e "${CHIEF_COLOR_BLUE}Console:${CHIEF_NO_COLOR} $current_console"
+    [[ "$current_console" != "N/A" ]] && echo -e "${CHIEF_COLOR_BLUE}Console:${CHIEF_NO_COLOR} $current_console"
     echo -e "${CHIEF_COLOR_BLUE}Context:${CHIEF_NO_COLOR} $current_context"
     echo ""
-    echo -e "${CHIEF_COLOR_GREEN}✓ Successfully authenticated to cluster${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_GREEN}✓ Cluster reachable as this user${CHIEF_NO_COLOR}"
   fi
 
   return 0
 }
 
-function chief.oc_get-all-objects() {
+function chief.k8s_get-all-objects() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <namespace> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Get all objects in an OpenShift namespace by discovering and listing all available
-API resources that can be queried. Excludes events to reduce noise.
+Get all objects in a namespace on any Kubernetes cluster (OpenShift included) by
+discovering and listing every namespaced API resource that can be listed. Excludes
+events to reduce noise. Uses kubectl, or oc when kubectl is not installed.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   namespace       Target namespace to scan for objects
@@ -213,10 +568,9 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Provides comprehensive namespace inventory
 - Handles missing or empty resources gracefully
 
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- User must be logged into OpenShift cluster
-- User must have list permissions for the target namespace
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- kubectl or oc, and a reachable cluster
+- List permission in the target namespace
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME myapp                           # List all objects in 'myapp' namespace
@@ -228,15 +582,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR}
 Based on techniques shared by Kyle Walker from Red Hat.
 "
-
-  # Check if OpenShift CLI is available
-  if ! command -v oc &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} OpenShift CLI (oc) is required but not found."
-    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
-    echo "  Download from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/"
-    echo "  Or use package manager (brew install openshift-cli, etc.)"
-    return 1
-  fi
 
   local namespace=""
   local output_format="table"
@@ -279,12 +624,12 @@ Based on techniques shared by Kyle Walker from Red Hat.
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -292,7 +637,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
           namespace="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Multiple namespaces specified. Only one namespace allowed."
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -303,17 +648,17 @@ Based on techniques shared by Kyle Walker from Red Hat.
   # Validate required parameters
   if [[ -z "$namespace" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Namespace is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
-  # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  # Check the cluster answers and show where we are
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
   # Check if namespace exists
-  if ! oc get namespace "$namespace" &>/dev/null; then
+  if ! __chief_k8s_run get namespace "$namespace" &>/dev/null; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Namespace '$namespace' not found or not accessible"
     return 1
   fi
@@ -324,14 +669,19 @@ Based on techniques shared by Kyle Walker from Red Hat.
   echo -e "${CHIEF_COLOR_BLUE}Output format:${CHIEF_NO_COLOR} $output_format"
   echo ""
 
-  # Build oc command options
-  local oc_options="-n $namespace --ignore-not-found -o $output_format"
-  [[ -n "$label_selector" ]] && oc_options+=" -l $label_selector"
-  [[ -n "$field_selector" ]] && oc_options+=" --field-selector $field_selector"
+  # Build get options as an array (no word-splitting of selectors). "table" is kubectl's default
+  # printer, which has no -o name.
+  local -a get_opts=(-n "$namespace" --ignore-not-found)
+  [[ "$output_format" != "table" ]] && get_opts+=(-o "$output_format")
+  [[ -n "$label_selector" ]] && get_opts+=(-l "$label_selector")
+  [[ -n "$field_selector" ]] && get_opts+=(--field-selector "$field_selector")
+  local -a name_opts=(-n "$namespace" --ignore-not-found -o name)
+  [[ -n "$label_selector" ]] && name_opts+=(-l "$label_selector")
+  [[ -n "$field_selector" ]] && name_opts+=(--field-selector "$field_selector")
 
   # Get all namespaced API resources (excluding events)
   local resources
-  resources=$(oc api-resources --verbs=list --namespaced -o name 2>/dev/null | \
+  resources=$(__chief_k8s_run api-resources --verbs=list --namespaced -o name 2>/dev/null | \
     grep -v "events.events.k8s.io" | grep -v "^events$" | sort | uniq)
 
   if [[ -z "$resources" ]]; then
@@ -344,12 +694,12 @@ Based on techniques shared by Kyle Walker from Red Hat.
 
   # Iterate through each resource type
   for resource in $resources; do
-    # Get objects for this resource type
+    # Names first: an empty list in json/yaml is still several lines of output.
+    [[ -n "$(__chief_k8s_run get "${name_opts[@]}" "$resource" 2>/dev/null)" ]] || continue
     local objects
-    objects=$(oc get $oc_options "$resource" 2>/dev/null)
-    
-    # Check if any objects were found (more than just header line)
-    if [[ $(echo "$objects" | wc -l) -gt 1 ]]; then
+    objects=$(__chief_k8s_run get "${get_opts[@]}" "$resource" 2>/dev/null)
+
+    if [[ -n "$objects" ]]; then
       found_objects=true
       ((resource_count++))
       
@@ -370,13 +720,15 @@ Based on techniques shared by Kyle Walker from Red Hat.
   fi
 }
 
-function chief.oc_clean-olm() {
+function chief.k8s_clean-olm() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Clean up OpenShift Operator Lifecycle Manager (OLM) pods and jobs to start fresh
+OpenShift only: clean up Operator Lifecycle Manager (OLM) pods and jobs in the
+openshift-marketplace and openshift-operator-lifecycle-manager namespaces to start fresh
 when dealing with operator installation or update issues. This forces OLM to
-recreate its components and can resolve stuck operator states.
+recreate its components and can resolve stuck operator states. Needs oc and a cluster
+that is OpenShift; stops with one error otherwise.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -y, --yes       Skip confirmation prompts
@@ -412,18 +764,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME -s lifecycle-manager      # Clean only lifecycle manager components
   $FUNCNAME -f -y                     # Force cleanup without confirmation
 
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- oc (OpenShift CLI), logged into an OpenShift cluster with cluster-admin
+
 ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR}
 Based on techniques shared by Kyle Walker from Red Hat.
 "
-
-  # Check if OpenShift CLI is available
-  if ! command -v oc &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} OpenShift CLI (oc) is required but not found."
-    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
-    echo "  Download from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/"
-    echo "  Or use package manager (brew install openshift-cli, etc.)"
-    return 1
-  fi
 
   local auto_yes=false
   local dry_run=false
@@ -464,26 +810,25 @@ Based on techniques shared by Kyle Walker from Red Hat.
         fi
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unexpected argument: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
   done
 
-  # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
-    return 1
-  fi
+  # OpenShift only: oc, a reachable cluster, and the OpenShift config API.
+  __chief_k8s_need_openshift || return 1
+  __chief_k8s_check_login || return 1
 
   # Check cluster-admin permissions (OLM cleanup requires elevated privileges)
   if ! oc auth can-i delete pods -n openshift-marketplace &>/dev/null; then
@@ -555,8 +900,9 @@ Based on techniques shared by Kyle Walker from Red Hat.
     echo -e "${CHIEF_COLOR_BLUE}Target cluster:${CHIEF_NO_COLOR} $(oc whoami --show-server 2>/dev/null)"
     echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(oc whoami 2>/dev/null)"
     echo ""
-    read -p "Continue with OLM cleanup? [y/N]: " -r
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    __chief_yn_prompt "Continue with OLM cleanup?"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -619,13 +965,14 @@ Based on techniques shared by Kyle Walker from Red Hat.
   fi
 }
 
-function chief.oc_clean-replicasets() {
+function chief.k8s_clean-replicasets() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options] [namespace]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Clean up old and stale ReplicaSets with zero replicas. These ReplicaSets are
 typically left behind after deployments and consume resources unnecessarily.
 This function identifies and removes ReplicaSets that have 0 replicas configured.
+Works on any Kubernetes cluster with kubectl (or oc when kubectl is not installed).
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   namespace       Target namespace to clean (optional, defaults to current namespace)
@@ -647,11 +994,10 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Dry-run mode for safety
 - Cross-namespace cleanup option
 
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- jq must be installed for JSON processing
-- User must be logged into OpenShift cluster
-- User must have delete permissions for ReplicaSets in target namespace(s)
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- kubectl or oc, and a reachable cluster
+- jq for JSON processing
+- Delete permission for ReplicaSets in the target namespace(s)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME                           # Clean zero-replica ReplicaSets in current namespace
@@ -665,24 +1011,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR}
 Based on techniques shared by Kyle Walker from Red Hat.
 "
-
-  # Check if OpenShift CLI is available
-  if ! command -v oc &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} OpenShift CLI (oc) is required but not found."
-    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
-    echo "  Download from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/"
-    echo "  Or use package manager (brew install openshift-cli, etc.)"
-    return 1
-  fi
-
-  # Check if jq is available
-  if ! command -v jq &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} jq is required but not found."
-    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
-    echo "  macOS: brew install jq"
-    echo "  Linux: Use your package manager (apt install jq, yum install jq, etc.)"
-    return 1
-  fi
 
   local namespace=""
   local all_namespaces=false
@@ -730,12 +1058,12 @@ Based on techniques shared by Kyle Walker from Red Hat.
         fi
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -743,7 +1071,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
           namespace="$1"
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Multiple namespaces specified. Only one namespace allowed."
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         shift
@@ -751,20 +1079,30 @@ Based on techniques shared by Kyle Walker from Red Hat.
     esac
   done
 
-  # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  __chief_k8s_need_cli || return 1
+  # Check if jq is available
+  if ! command -v jq &>/dev/null; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} jq is required but not found."
+    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
+    echo "  macOS: brew install jq"
+    echo "  Linux: Use your package manager (apt install jq, yum install jq, etc.)"
+    return 1
+  fi
+
+  # Check the cluster answers and show where we are
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
   # Validate namespace if specified
   if [[ -n "$namespace" && "$all_namespaces" != true ]]; then
-    if ! oc get namespace "$namespace" &>/dev/null; then
+    if ! __chief_k8s_run get namespace "$namespace" &>/dev/null; then
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Namespace '$namespace' not found or not accessible"
       return 1
     fi
   fi
 
-  echo -e "${CHIEF_COLOR_BLUE}OpenShift ReplicaSet Cleanup${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_BLUE}ReplicaSet Cleanup${CHIEF_NO_COLOR}"
   # Build target display
   local target_display=""
   if [[ "$all_namespaces" == true ]]; then
@@ -791,16 +1129,14 @@ Based on techniques shared by Kyle Walker from Red Hat.
   echo -e "${CHIEF_COLOR_BLUE}Mode:${CHIEF_NO_COLOR} $mode_display"
   echo ""
 
-  # Build oc command for getting ReplicaSets
-  local oc_get_cmd="oc get rs -o json"
-  
+  # Arguments for listing ReplicaSets
+  local -a get_args=(get rs -o json)
   if [[ "$all_namespaces" == true ]]; then
-    oc_get_cmd+=" --all-namespaces"
+    get_args+=(--all-namespaces)
   elif [[ -n "$namespace" ]]; then
-    oc_get_cmd+=" -n $namespace"
+    get_args+=(-n "$namespace")
   fi
-  
-  [[ -n "$label_selector" ]] && oc_get_cmd+=" -l $label_selector"
+  [[ -n "$label_selector" ]] && get_args+=(-l "$label_selector")
 
   # Get zero-replica ReplicaSets
   local jq_filter='.items[] | select(.spec.replicas == 0)'
@@ -832,9 +1168,7 @@ Based on techniques shared by Kyle Walker from Red Hat.
 
   # Get the ReplicaSets to delete
   local replicasets_json
-  replicasets_json=$(eval "$oc_get_cmd" 2>/dev/null)
-  
-  if [[ $? -ne 0 ]]; then
+  if ! replicasets_json=$(__chief_k8s_run "${get_args[@]}" 2>/dev/null); then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Failed to retrieve ReplicaSets"
     return 1
   fi
@@ -864,11 +1198,11 @@ Based on techniques shared by Kyle Walker from Red Hat.
   if [[ "$auto_yes" != true && "$dry_run" != true ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}${CHIEF_SYMBOL_WARNING}  This will delete the above ReplicaSets.${CHIEF_NO_COLOR}"
     echo ""
-    echo -e "${CHIEF_COLOR_BLUE}Target cluster:${CHIEF_NO_COLOR} $(oc whoami --show-server 2>/dev/null)"
-    echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(oc whoami 2>/dev/null)"
+    __chief_k8s_target_lines
     echo ""
-    read -p "Continue with ReplicaSet cleanup? [y/N]: " -r
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    __chief_yn_prompt "Continue with ReplicaSet cleanup?"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -889,13 +1223,10 @@ Based on techniques shared by Kyle Walker from Red Hat.
         local namespace_part="${ns_name%% *}"
         local name_part="${ns_name#* }"
         
-        # Build delete command
-        local delete_cmd="oc delete rs"
-        [[ "$all_namespaces" == true || -n "$namespace" ]] && delete_cmd+=" -n $namespace_part"
-        delete_cmd+=" $name_part"
-        [[ "$force_delete" == true ]] && delete_cmd+=" --force --grace-period=0"
-        
-        if eval "$delete_cmd" &>/dev/null; then
+        local -a delete_args=(delete rs -n "$namespace_part" "$name_part")
+        [[ "$force_delete" == true ]] && delete_args+=(--force --grace-period=0)
+
+        if __chief_k8s_run "${delete_args[@]}" &>/dev/null; then
           echo -e "  ${CHIEF_SYMBOL_CHECK} $ns_name"
           ((deleted_count++))
         else
@@ -915,11 +1246,14 @@ Based on techniques shared by Kyle Walker from Red Hat.
 }
 
 
-function chief.oc_approve-csrs() {
+function chief.k8s_approve-csrs() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Approve pending Certificate Signing Requests (CSRs) in OpenShift cluster.
+Approve pending Certificate Signing Requests (CSRs) on any Kubernetes cluster
+(kubectl certificate approve; oc adm certificate approve when only oc is installed).
+On OpenShift, new nodes wait on these; on other clusters, kubelet serving certificates
+and custom signers can too.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -a, --all       Approve all pending CSRs without confirmation
@@ -935,32 +1269,22 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Dry-run mode for safety
 - Comprehensive error handling and validation
 
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- User must be logged into OpenShift cluster
-- User must have cluster-admin or equivalent CSR approval permissions
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- kubectl or oc, and a reachable cluster
+- cluster-admin or equivalent CSR approval permissions
 
 ${CHIEF_COLOR_RED}Security Warning:${CHIEF_NO_COLOR}
 Approving CSRs grants certificates that provide cluster access. Only approve
 CSRs from trusted sources. Review CSR details before approval in production.
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_approve-csrs                          # Interactive approval of pending CSRs
-  chief.oc_approve-csrs -l                       # List pending CSRs only
-  chief.oc_approve-csrs -a                       # Approve all pending CSRs
-  chief.oc_approve-csrs -n                       # Dry-run: show what would be approved
-  chief.oc_approve-csrs -f \"node-\"               # Approve only node-related CSRs
-  chief.oc_approve-csrs -f \"system:node\"         # Approve system node CSRs only
+  chief.k8s_approve-csrs                          # Interactive approval of pending CSRs
+  chief.k8s_approve-csrs -l                       # List pending CSRs only
+  chief.k8s_approve-csrs -a                       # Approve all pending CSRs
+  chief.k8s_approve-csrs -n                       # Dry-run: show what would be approved
+  chief.k8s_approve-csrs -f \"node-\"               # Approve only node-related CSRs
+  chief.k8s_approve-csrs -f \"system:node\"         # Approve system node CSRs only
 "
-
-  # Check if OpenShift CLI is available
-  if ! command -v oc &>/dev/null; then
-    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} OpenShift CLI (oc) is required but not found."
-    echo -e "${CHIEF_COLOR_YELLOW}Install:${CHIEF_NO_COLOR}"
-    echo "  Download from: https://mirror.openshift.com/pub/openshift-v4/clients/ocp/"
-    echo "  Or use package manager (brew install openshift-cli, etc.)"
-    return 1
-  fi
 
   local approve_all=false
   local list_only=false
@@ -984,7 +1308,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           shift 2
         else
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -993,24 +1317,26 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No positional arguments allowed"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
   done
 
-  # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  __chief_k8s_need_cli || return 1
+
+  # Check the cluster answers and show where we are
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
@@ -1018,7 +1344,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Get pending CSRs
   local pending_csrs
-  pending_csrs=$(oc get csr --no-headers 2>/dev/null | grep -i pending)
+  pending_csrs=$(__chief_k8s_run get csr --no-headers 2>/dev/null | grep -i pending)
 
   if [[ -z "$pending_csrs" ]]; then
     echo -e "${CHIEF_COLOR_GREEN}✓ No pending CSRs found${CHIEF_NO_COLOR}"
@@ -1055,7 +1381,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       local csr_name
       csr_name=$(echo "$line" | awk '{print $1}')
       echo -e "${CHIEF_COLOR_CYAN}CSR: $csr_name${CHIEF_NO_COLOR}"
-      oc describe csr "$csr_name" | grep -E "(Name:|Requesting User:|Subject:|DNS Names:|IP Addresses:)" | sed 's/^/  /'
+      __chief_k8s_run describe csr "$csr_name" | grep -E "(Name:|Requesting User:|Subject:|DNS Names:|IP Addresses:)" | sed 's/^/  /'
       echo ""
     done <<< "$pending_csrs"
     return 0
@@ -1067,7 +1393,11 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     while read -r line; do
       local csr_name
       csr_name=$(echo "$line" | awk '{print $1}')
-      echo -e "  ${CHIEF_COLOR_BLUE}oc adm certificate approve $csr_name${CHIEF_NO_COLOR}"
+      if [[ "$(__chief_k8s_cli)" == oc ]]; then
+        echo -e "  ${CHIEF_COLOR_BLUE}oc adm certificate approve $csr_name${CHIEF_NO_COLOR}"
+      else
+        echo -e "  ${CHIEF_COLOR_BLUE}kubectl certificate approve $csr_name${CHIEF_NO_COLOR}"
+      fi
     done <<< "$pending_csrs"
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Use without -n/--dry-run to actually approve CSRs${CHIEF_NO_COLOR}"
@@ -1078,9 +1408,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ "$approve_all" == true ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}WARNING: About to approve ALL pending CSRs${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_RED}This action cannot be undone!${CHIEF_NO_COLOR}"
-    echo -n "Continue? [y/N]: "
+    __chief_yn_prompt "Continue?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -1094,7 +1424,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       csr_name=$(echo "$line" | awk '{print $1}')
       echo -n "  Approving $csr_name... "
       
-      if oc adm certificate approve "$csr_name" &>/dev/null; then
+      if __chief_k8s_csr_approve "$csr_name" &>/dev/null; then
         echo -e "${CHIEF_COLOR_GREEN}✓${CHIEF_NO_COLOR}"
         ((approved++))
       else
@@ -1134,7 +1464,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       case $choice in
         [Yy]|[Yy][Ee][Ss])
           echo -n "  Approving... "
-          if oc adm certificate approve "$csr_name" &>/dev/null; then
+          if __chief_k8s_csr_approve "$csr_name" &>/dev/null; then
             echo -e "${CHIEF_COLOR_GREEN}✓ Approved${CHIEF_NO_COLOR}"
             ((approved++))
           else
@@ -1149,7 +1479,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           ;;
         [Dd]|[Dd][Ee][Tt]*)
           echo -e "${CHIEF_COLOR_CYAN}CSR Details:${CHIEF_NO_COLOR}"
-          oc describe csr "$csr_name"
+          __chief_k8s_run describe csr "$csr_name"
           echo ""
           ;;
         [Qq]|[Qq][Uu][Ii][Tt])
@@ -1169,7 +1499,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 }
 
 # Helper function to force finalize a resource using proxy + direct API method
-__chief_oc_force_finalize_resource() {
+__chief_k8s_force_finalize_resource() {
   local resource_type="$1"
   local resource_name="$2"  
   local namespace="$3"
@@ -1181,7 +1511,7 @@ __chief_oc_force_finalize_resource() {
   temp_file="$temp_dir/resource.json"
 
   # Cleanup function for this helper
-  __chief_oc_force_cleanup() {
+  __chief_k8s_force_cleanup() {
     local proxy_pid="$1"
     if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
       kill "$proxy_pid" 2>/dev/null
@@ -1196,7 +1526,7 @@ __chief_oc_force_finalize_resource() {
   }
 
   # Export resource to JSON
-  if ! oc get "$resource_type" "$resource_name" -n "$namespace" -o json > "$temp_file" 2>/dev/null; then
+  if ! __chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" -o json > "$temp_file" 2>/dev/null; then
     rm -rf "$temp_dir"
     return 1
   fi
@@ -1218,8 +1548,10 @@ __chief_oc_force_finalize_resource() {
     fi
   done
 
-  # Start proxy in background
-  oc proxy --port="$proxy_port" >/dev/null 2>&1 &
+  # Start proxy in background (the CLI itself, not a function, so $! is its PID)
+  local cli
+  cli="$(__chief_k8s_cli)" || { rm -rf "$temp_dir"; return 1; }
+  "$cli" proxy --port="$proxy_port" >/dev/null 2>&1 &
   local proxy_pid=$!
 
   # Wait for proxy to start
@@ -1233,22 +1565,23 @@ __chief_oc_force_finalize_resource() {
   done
 
   if [[ $retries -eq 0 ]]; then
-    __chief_oc_force_cleanup "$proxy_pid"
+    __chief_k8s_force_cleanup "$proxy_pid"
     return 1
   fi
 
-  # Get API group and version for the resource type
-  local api_info
-  api_info=$(oc api-resources --no-headers 2>/dev/null | grep "^$resource_type " | head -1)
-  local api_group=$(echo "$api_info" | awk '{print $3}')
-  local api_version=$(echo "$api_info" | awk '{print $2}')
-  
-  # Build API path
-  local api_path
-  if [[ "$api_group" == "" || "$api_group" == "v1" ]]; then
-    api_path="/api/v1/namespaces/$namespace/$resource_type/$resource_name/finalize"
+  # Object URL from its own apiVersion (v1, or group/version) and the plural name (the part
+  # of a resource type such as deployments.apps before the first dot). Only namespaces have a
+  # /finalize subresource; for other objects a PUT of the object without finalizers is the fix.
+  local api_version plural api_path
+  api_version=$(jq -r '.apiVersion // empty' "$temp_file" 2>/dev/null)
+  plural="${resource_type%%.*}"
+  if [[ -z "$api_version" ]]; then
+    __chief_k8s_force_cleanup "$proxy_pid"
+    return 1
+  elif [[ "$api_version" == */* ]]; then
+    api_path="/apis/$api_version/namespaces/$namespace/$plural/$resource_name"
   else
-    api_path="/apis/$api_group/$api_version/namespaces/$namespace/$resource_type/$resource_name/finalize"
+    api_path="/api/$api_version/namespaces/$namespace/$plural/$resource_name"
   fi
 
   # Call finalize API directly
@@ -1260,13 +1593,13 @@ __chief_oc_force_finalize_resource() {
   local curl_exit_code=$?
   
   # Cleanup
-  __chief_oc_force_cleanup "$proxy_pid"
+  __chief_k8s_force_cleanup "$proxy_pid"
   
   # Check if successful - verify both API response AND actual resource deletion
   if [[ $curl_exit_code -eq 0 ]] && echo "$api_response" | jq -e '.kind' >/dev/null 2>&1; then
     # API call succeeded, but verify the resource is actually gone
     sleep 2  # Give it a moment to process
-    if ! oc get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
+    if ! __chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
       return 0  # Resource is actually gone
     else
       return 1  # API succeeded but resource still exists
@@ -1277,16 +1610,16 @@ __chief_oc_force_finalize_resource() {
 }
 
 # Helper function for general stubborn resource cleanup (simplified)
-__chief_oc_extreme_delete_resource() {
+__chief_k8s_extreme_delete_resource() {
   local resource_type="$1"
   local resource_name="$2"  
   local namespace="$3"
   
   # Method 1: Force delete with grace period 0 and verify
   echo -e "      ${CHIEF_COLOR_CYAN}• Trying force delete (grace-period=0)...${CHIEF_NO_COLOR}"
-  oc delete "$resource_type" "$resource_name" -n "$namespace" --grace-period=0 --force 2>/dev/null
+  __chief_k8s_run delete "$resource_type" "$resource_name" -n "$namespace" --grace-period=0 --force 2>/dev/null
   sleep 2
-  if ! oc get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
+  if ! __chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
     echo -e "      ${CHIEF_COLOR_GREEN}✓ Force delete succeeded - resource is gone${CHIEF_NO_COLOR}"
     return 0
   fi
@@ -1294,9 +1627,9 @@ __chief_oc_extreme_delete_resource() {
   
   # Method 2: Try JSON patch to remove all finalizers and verify
   echo -e "      ${CHIEF_COLOR_CYAN}• Trying JSON patch to remove all finalizers...${CHIEF_NO_COLOR}"
-  oc patch "$resource_type" "$resource_name" -n "$namespace" --type='json' -p='[{"op": "remove", "path": "/metadata/finalizers"}]' 2>/dev/null
+  __chief_k8s_run patch "$resource_type" "$resource_name" -n "$namespace" --type='json' -p='[{"op": "remove", "path": "/metadata/finalizers"}]' 2>/dev/null
   sleep 2
-  if ! oc get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
+  if ! __chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
     echo -e "      ${CHIEF_COLOR_GREEN}✓ JSON patch succeeded - resource is gone${CHIEF_NO_COLOR}"
     return 0
   fi
@@ -1305,18 +1638,138 @@ __chief_oc_extreme_delete_resource() {
   return 1
 }
 
-function chief.oc_show-stuck-resources() {
+# Read-only: what would keep a namespace (or one resource in it) from deleting.
+# Usage: __chief_k8s_before_delete_report <namespace> [type/name]
+# Reports finalizers, deletionTimestamp (stuck terminating), and the namespace's conditions.
+# Returns 0 when nothing would block, 2 when something might.
+__chief_k8s_before_delete_report() {
+  local namespace="$1" one="${2:-}"
+  local blockers=0 tab=$'\t'
+  # name, deletionTimestamp, finalizers per object (finalizers print as a JSON list).
+  local item_fmt='{.metadata.name}{"\t"}{.metadata.deletionTimestamp}{"\t"}{.metadata.finalizers}{"\n"}'
+
+  echo -e "${CHIEF_COLOR_CYAN}=== Before delete: ${one:-namespace $namespace} ===${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_BLUE}Read-only check:${CHIEF_NO_COLOR} nothing is changed."
+  echo ""
+
+  if [[ -n "$one" ]]; then
+    local line name dts fins
+    if ! line=$(__chief_k8s_run get "$one" -n "$namespace" -o jsonpath="$item_fmt" 2>&1); then
+      __chief_print_error "Cannot read $one in namespace $namespace: $line"
+      return 1
+    fi
+    IFS="$tab" read -r name dts fins <<<"$line"
+    echo -e "${CHIEF_COLOR_BLUE}Resource:${CHIEF_NO_COLOR} $one (namespace $namespace)"
+    if [[ -n "$dts" ]]; then
+      echo -e "  ${CHIEF_COLOR_YELLOW}Terminating since:${CHIEF_NO_COLOR} $dts (deletionTimestamp set)"
+      ((blockers++))
+    fi
+    if [[ -n "$fins" && "$fins" != "[]" ]]; then
+      echo -e "  ${CHIEF_COLOR_YELLOW}Finalizers:${CHIEF_NO_COLOR} $fins"
+      echo "  Deletion waits until the controller that owns each finalizer removes it."
+      ((blockers++))
+    fi
+    local owners
+    owners=$(__chief_k8s_run get "$one" -n "$namespace" -o jsonpath='{range .metadata.ownerReferences[*]}{.kind}/{.name}{" "}{end}' 2>/dev/null)
+    [[ -n "$owners" ]] && echo -e "  ${CHIEF_COLOR_BLUE}Owned by:${CHIEF_NO_COLOR} $owners(deleting the owner deletes this too)"
+    if (( blockers == 0 )); then
+      __chief_print_success "Nothing on $one would hold up its deletion"
+      return 0
+    fi
+    return 2
+  fi
+
+  # The namespace itself: phase, deletionTimestamp, spec.finalizers, status.conditions.
+  local phase ns_dts ns_fins conditions
+  phase=$(__chief_k8s_run get namespace "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null)
+  ns_dts=$(__chief_k8s_run get namespace "$namespace" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)
+  ns_fins=$(__chief_k8s_run get namespace "$namespace" -o jsonpath='{.spec.finalizers}{.metadata.finalizers}' 2>/dev/null)
+  conditions=$(__chief_k8s_run get namespace "$namespace" -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' 2>/dev/null)
+
+  echo -e "${CHIEF_COLOR_BLUE}Namespace:${CHIEF_NO_COLOR} $namespace (phase: ${phase:-unknown})"
+  if [[ -n "$ns_dts" ]]; then
+    echo -e "  ${CHIEF_COLOR_YELLOW}Terminating since:${CHIEF_NO_COLOR} $ns_dts"
+    ((blockers++))
+  fi
+  if [[ -n "$ns_fins" ]]; then
+    echo -e "  ${CHIEF_COLOR_BLUE}Finalizers:${CHIEF_NO_COLOR} $ns_fins"
+    [[ "$ns_fins" == *'"kubernetes"'* ]] &&
+      echo "  (\"kubernetes\" is normal: the namespace controller clears it once the contents are gone.)"
+    # Any other namespace finalizer waits on some other controller.
+    if [[ "${ns_fins//\"kubernetes\"/}" == *'"'* ]]; then
+      echo -e "  ${CHIEF_COLOR_YELLOW}Finalizer other than kubernetes:${CHIEF_NO_COLOR} the delete waits for the controller that owns it"
+      ((blockers++))
+    fi
+  fi
+  if [[ -n "$conditions" ]]; then
+    local ctype cstatus creason cmsg
+    echo -e "  ${CHIEF_COLOR_BLUE}Conditions:${CHIEF_NO_COLOR}"
+    while IFS="$tab" read -r ctype cstatus creason cmsg; do
+      [[ -z "$ctype" ]] && continue
+      # Namespace deletion conditions (NamespaceContentRemaining, NamespaceFinalizersRemaining,
+      # NamespaceDeletion*Failure) are True while something blocks the delete.
+      if [[ "$cstatus" == "True" ]]; then
+        echo -e "    ${CHIEF_COLOR_YELLOW}${ctype}=True${CHIEF_NO_COLOR} ${creason:+($creason) }$cmsg"
+        ((blockers++))
+      else
+        echo "    ${ctype}=${cstatus} ${creason:+($creason)}"
+      fi
+    done <<<"$conditions"
+  fi
+  echo ""
+
+  # Every listable namespaced type: objects with finalizers or a deletionTimestamp.
+  local types type line name dts fins found=0
+  types=$(__chief_k8s_run api-resources --verbs=list --namespaced -o name 2>/dev/null |
+    grep -v -e '^events$' -e '^events\.events\.k8s\.io$' | sort -u)
+  if [[ -z "$types" ]]; then
+    __chief_print_error "Failed to retrieve API resources list"
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_BLUE}Objects with finalizers or stuck terminating:${CHIEF_NO_COLOR}"
+  for type in $types; do
+    while IFS="$tab" read -r name dts fins; do
+      [[ -z "$name" ]] && continue
+      [[ -z "$dts" && ( -z "$fins" || "$fins" == "[]" ) ]] && continue
+      ((found++))
+      if [[ -n "$dts" ]]; then
+        echo -e "  ${CHIEF_COLOR_YELLOW}${type}/${name}${CHIEF_NO_COLOR} terminating since $dts${fins:+, finalizers: $fins}"
+        ((blockers++))
+      else
+        echo -e "  ${CHIEF_COLOR_CYAN}${type}/${name}${CHIEF_NO_COLOR} finalizers: $fins"
+      fi
+    done < <(__chief_k8s_run get "$type" -n "$namespace" --ignore-not-found -o jsonpath="{range .items[*]}${item_fmt}{end}" 2>/dev/null)
+  done
+  (( found == 0 )) && echo "  (none)"
+  echo ""
+
+  if (( blockers == 0 )); then
+    __chief_print_success "Nothing is stuck. Objects listed with finalizers delete once their controllers finish."
+    return 0
+  fi
+  __chief_print_warn "$blockers item(s) could hold up deletion (see above)."
+  __chief_print_info "Inspect what owns each finalizer before removing any. To clean up: chief.k8s_show-stuck-resources $namespace --fix --dry-run"
+  return 2
+}
+
+function chief.k8s_show-stuck-resources() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <namespace> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Shows all resources in a specific OpenShift namespace and optionally cleans them up
-intelligently to enable namespace deletion. With --fix, it deletes normal resources
-and removes finalizers from resources already stuck in terminating state.
+Show the resources in a namespace on any Kubernetes cluster (OpenShift included) and
+optionally clean them up so the namespace can delete. With --before-delete, a read-only
+check of what would keep the namespace (or one resource) from deleting. With --fix, it
+deletes resources and removes finalizers from ones that stay stuck. Uses kubectl, or oc
+when kubectl is not installed.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   namespace       Name of the namespace to inspect/clean up
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -b, --before-delete [TYPE/NAME]  Read-only: list objects with finalizers, objects stuck
+                  terminating (deletionTimestamp set), and the namespace's own conditions.
+                  With TYPE/NAME, check just that resource. Exit 0 when nothing would
+                  block, 2 when something might
   --fix           Delete all resources and remove finalizers from stuck ones
   -n, --dry-run   Show what would be deleted/fixed without making changes
   -y, --yes       Skip confirmation prompts (use with --fix for automation)
@@ -1326,35 +1779,37 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Scans all available API resources that can be listed in a namespace
 - Displays their current state with detailed information
+- With --before-delete: changes nothing; names what would hold up a delete
 - With --fix: Uses proven three-level approach for each resource
   • Level 1: Attempt normal deletion with timeout (configurable, default 3s)
-  • Level 2: If stuck, remove finalizers (like manual oc edit)
+  • Level 2: If stuck, remove finalizers (like a manual kubectl edit)
   • Level 3: If finalizers fail, use proxy + direct API + force delete
 - Perfect for cleaning up namespaces that refuse to delete due to stuck resources
-- No manual intervention required - handles entire cleanup process automatically
 
 ${CHIEF_COLOR_RED}⚠  WARNING:${CHIEF_NO_COLOR}
 Removing finalizers can bypass important cleanup operations and may lead to:
 - Resource leaks (external resources not properly cleaned up)
 - Orphaned dependencies
 - Data loss or corruption
-Only use --fix when you understand the implications!
+Only use --fix when you understand the implications! Run --before-delete first.
 
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- User must be logged into the OpenShift cluster
-- User must have permissions to list and patch resources in the target namespace
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- kubectl or oc, and a reachable cluster
+- Permission to list (and for --fix, delete and patch) resources in the namespace
+- jq and curl for --fix
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_show-stuck-resources my-namespace              # Show all resources in my-namespace
-  chief.oc_show-stuck-resources test-ns --dry-run         # Preview what would be deleted/fixed
-  chief.oc_show-stuck-resources old-project --fix         # Complete cleanup with 3-level approach
-  chief.oc_show-stuck-resources cleanup-ns --fix -y       # Non-interactive cleanup
-  chief.oc_show-stuck-resources stuck-ns --fix -t 1       # Fast cleanup (1 second timeout)
+  $FUNCNAME my-namespace                    # Show all resources in my-namespace
+  $FUNCNAME my-namespace --before-delete    # What would keep it from deleting (read-only)
+  $FUNCNAME my-namespace -b pvc/data        # Same, for one resource
+  $FUNCNAME test-ns --dry-run               # Preview what --fix would delete/fix
+  $FUNCNAME old-project --fix               # Complete cleanup with 3-level approach
+  $FUNCNAME cleanup-ns --fix -y             # Non-interactive cleanup
+  $FUNCNAME stuck-ns --fix -t 1             # Fast cleanup (1 second timeout)
 
 ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
   1. Level 1: Attempt normal deletion for each resource
-  2. Level 2: If stuck, remove finalizers (like manual oc edit)
+  2. Level 2: If stuck, remove finalizers (like a manual kubectl edit)
   3. Level 3: If finalizers fail, use proxy + force delete (extreme measures)
   4. Each level verifies resource is actually gone (not just return codes)
   5. Namespace ready for deletion"
@@ -1363,12 +1818,18 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
   local fix_mode=false
   local dry_run=false
   local auto_yes=false
+  local before_delete=false
+  local one_resource=""
   local timeout_seconds=3
 
   # Handle help option and validate required arguments
   if [[ -z "$namespace" || "$namespace" == "-?" || "$namespace" == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
+  fi
+  if [[ "$namespace" == -* ]]; then
+    __chief_print_error "The namespace comes first: $FUNCNAME <namespace> [options]"
+    return 1
   fi
 
   # Parse options
@@ -1376,9 +1837,17 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       --fix) fix_mode=true; shift ;;
+      -b|--before-delete)
+        before_delete=true
+        if [[ -n "${2:-}" && "$2" != -* ]]; then
+          one_resource="$2"
+          shift
+        fi
+        shift
+        ;;
       -n|--dry-run) dry_run=true; shift ;;
       -y|--yes) auto_yes=true; shift ;;
-      -t|--timeout) 
+      -t|--timeout)
         if [[ -n "$2" && "$2" =~ ^[0-9]+$ ]]; then
           timeout_seconds="$2"
           shift 2
@@ -1387,17 +1856,23 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
           return 1
         fi
         ;;
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       *) __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
 
-  # Validate prerequisites
-  if ! command -v oc &>/dev/null; then
-    __chief_print_error "OpenShift CLI (oc) is not installed or not in PATH."
+  if [[ "$before_delete" == true && ( "$fix_mode" == true || "$dry_run" == true ) ]]; then
+    __chief_print_error "--before-delete is a read-only check; it does not combine with --fix or --dry-run"
     return 1
   fi
-  
+  if [[ -n "$one_resource" && "$one_resource" != */* ]]; then
+    __chief_print_error "--before-delete takes TYPE/NAME (e.g. pvc/data), not: $one_resource"
+    return 1
+  fi
+
+  # Validate prerequisites
+  __chief_k8s_need_cli || return 1
+
   # Check for jq (needed for advanced proxy method)
   if [[ "$fix_mode" == true ]] && ! command -v jq &>/dev/null; then
     __chief_print_error "jq is required for --fix mode but not found."
@@ -1405,15 +1880,20 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  # Check the cluster answers and show where we are
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
   # Validate namespace exists
-  if ! oc get namespace "$namespace" &>/dev/null; then
+  if ! __chief_k8s_run get namespace "$namespace" &>/dev/null; then
     __chief_print_error "Namespace '$namespace' does not exist or is not accessible"
     return 1
+  fi
+
+  if [[ "$before_delete" == true ]]; then
+    __chief_k8s_before_delete_report "$namespace" "$one_resource"
+    return $?
   fi
 
   # Show safety warning if fix mode is enabled (but not in dry-run)
@@ -1433,8 +1913,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
     __chief_print_warn "⚠  All data and resources in this namespace will be permanently lost!"
     echo
     echo -e "${CHIEF_COLOR_BLUE}Target namespace:${CHIEF_NO_COLOR} $namespace"
-    echo -e "${CHIEF_COLOR_BLUE}Current cluster:${CHIEF_NO_COLOR} $(oc whoami --show-server 2>/dev/null)"
-    echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(oc whoami 2>/dev/null)"
+    __chief_k8s_target_lines
     echo ""
     read -p "Are you sure you want to proceed with complete namespace cleanup? Type 'yes' to continue: " confirmation
     if [[ "$confirmation" != "yes" ]]; then
@@ -1453,9 +1932,9 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
   
   # Get list of namespaced API resources that support patching (for fixing)
   if [[ "$fix_mode" == true || "$dry_run" == true ]]; then
-    api_resources=$(oc api-resources --verbs=list,patch --namespaced -o name 2>/dev/null)
+    api_resources=$(__chief_k8s_run api-resources --verbs=list,patch --namespaced -o name 2>/dev/null)
   else
-    api_resources=$(oc api-resources --verbs=list --namespaced -o name 2>/dev/null)
+    api_resources=$(__chief_k8s_run api-resources --verbs=list --namespaced -o name 2>/dev/null)
   fi
   
   if [[ -z "$api_resources" ]]; then
@@ -1469,7 +1948,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
       echo -e "${CHIEF_COLOR_BLUE}Checking resource type:${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}$resource_type${CHIEF_NO_COLOR}"
       
       local resources_output
-      resources_output=$(oc get --show-kind --ignore-not-found -n "$namespace" "$resource_type" 2>/dev/null)
+      resources_output=$(__chief_k8s_run get --show-kind --ignore-not-found -n "$namespace" "$resource_type" 2>/dev/null)
       
       if [[ -n "$resources_output" ]]; then
         echo
@@ -1505,7 +1984,8 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
                   echo -e "  ${CHIEF_COLOR_YELLOW}• $resource_type/$resource_name - attempting deletion...${CHIEF_NO_COLOR}"
                   
                   # Step 1: Try to delete with timeout (like user's manual process)
-                  oc delete "$resource_type" "$resource_name" -n "$namespace" --ignore-not-found 2>/dev/null &
+                  # The CLI itself in the background (not a function), so $! is its PID.
+                  "$(__chief_k8s_cli)" delete "$resource_type" "$resource_name" -n "$namespace" --ignore-not-found 2>/dev/null &
                   local delete_pid=$!
                   local count=0
                   
@@ -1527,37 +2007,37 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
                   fi
                   
                   # Check if resource is actually gone (ignore return codes)
-                  if ! oc get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
+                  if ! __chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
                     echo -e "    ${CHIEF_COLOR_GREEN}✓ Deleted successfully - resource is gone${CHIEF_NO_COLOR}"
                   else
-                    # Step 2: Delete timed out (resource is stuck), remove finalizers (like manual oc edit)
+                    # Step 2: Delete timed out (resource is stuck), remove finalizers (like a manual edit)
                     echo -e "    ${CHIEF_COLOR_YELLOW}⏱ Deletion timed out - removing finalizers...${CHIEF_NO_COLOR}"
                     
                     # Check if resource still exists and has finalizers
                     local finalizers
-                    finalizers=$(oc get "$resource_type" "$resource_name" -n "$namespace" -o jsonpath='{.metadata.finalizers}' 2>/dev/null)
+                    finalizers=$(__chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" -o jsonpath='{.metadata.finalizers}' 2>/dev/null)
                     
                     if [[ -n "$finalizers" && "$finalizers" != "[]" && "$finalizers" != "null" ]]; then
-                      # Remove finalizers by patching the resource (like manual oc edit)
-                      oc patch "$resource_type" "$resource_name" -n "$namespace" --type='merge' -p='{"metadata":{"finalizers":null}}' 2>/dev/null
+                      # Remove finalizers by patching the resource (like a manual edit)
+                      __chief_k8s_run patch "$resource_type" "$resource_name" -n "$namespace" --type='merge' -p='{"metadata":{"finalizers":null}}' 2>/dev/null
                       sleep 2  # Give it time to process
                       
                       # Check if resource is actually gone (ignore return codes)
-                      if ! oc get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
+                      if ! __chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" >/dev/null 2>&1; then
                         echo -e "    ${CHIEF_COLOR_GREEN}✓ Finalizers removed - resource is gone${CHIEF_NO_COLOR}"
                       else
                         echo -e "    ${CHIEF_COLOR_YELLOW}✗ Level 2 failed - resource still exists after finalizer removal${CHIEF_NO_COLOR}"
                         
-                        # Third fallback: Use proxy + direct API (like chief.oc_delete-stuck-ns)
+                        # Third fallback: Use proxy + direct API (like chief.k8s_delete-stuck-ns)
                         echo -e "    ${CHIEF_COLOR_BLUE}🔄 Level 3: Trying proxy + direct API method...${CHIEF_NO_COLOR}"
-                        if __chief_oc_force_finalize_resource "$resource_type" "$resource_name" "$namespace"; then
+                        if __chief_k8s_force_finalize_resource "$resource_type" "$resource_name" "$namespace"; then
                           echo -e "    ${CHIEF_COLOR_GREEN}✓ Level 3 succeeded - resource is gone${CHIEF_NO_COLOR}"
                         else
                           echo -e "    ${CHIEF_COLOR_YELLOW}✗ Level 3 failed - trying extreme measures...${CHIEF_NO_COLOR}"
                           
                           # Fourth fallback: Extreme measures for stubborn resources
                           echo -e "    ${CHIEF_COLOR_MAGENTA}Level 3 extreme: Deploying force delete + JSON patch...${CHIEF_NO_COLOR}"
-                          if __chief_oc_extreme_delete_resource "$resource_type" "$resource_name" "$namespace"; then
+                          if __chief_k8s_extreme_delete_resource "$resource_type" "$resource_name" "$namespace"; then
                             echo -e "    ${CHIEF_COLOR_GREEN}✓ Level 3 extreme succeeded - resource destroyed${CHIEF_NO_COLOR}"
                           else
                             echo -e "    ${CHIEF_COLOR_RED}✗ All methods failed - resource needs manual intervention${CHIEF_NO_COLOR}"
@@ -1584,7 +2064,9 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
     
     for resource_type in $api_resources; do
       local stuck_resources
-      stuck_resources=$(oc get "$resource_type" -n "$namespace" --no-headers 2>/dev/null | awk '/Terminating/ {print $1}')
+      # Stuck = deletionTimestamp set (any kind; only pods and namespaces print "Terminating").
+      stuck_resources=$(__chief_k8s_run get "$resource_type" -n "$namespace" --ignore-not-found \
+        -o jsonpath='{range .items[?(@.metadata.deletionTimestamp)]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
       
       if [[ -n "$stuck_resources" ]]; then
         while IFS= read -r resource_name; do
@@ -1594,7 +2076,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
             
             # Check if resource has finalizers
             local finalizers
-            finalizers=$(oc get "$resource_type" "$resource_name" -n "$namespace" -o jsonpath='{.metadata.finalizers}' 2>/dev/null)
+            finalizers=$(__chief_k8s_run get "$resource_type" "$resource_name" -n "$namespace" -o jsonpath='{.metadata.finalizers}' 2>/dev/null)
             
             if [[ -n "$finalizers" && "$finalizers" != "[]" && "$finalizers" != "null" ]]; then
               echo -e "  ${CHIEF_COLOR_RED}Has finalizers:${CHIEF_NO_COLOR} $finalizers"
@@ -1609,7 +2091,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
                 echo -e "  ${CHIEF_COLOR_YELLOW}Removing finalizers...${CHIEF_NO_COLOR}"
                 
                 # Remove finalizers by patching the resource
-                if oc patch "$resource_type" "$resource_name" -n "$namespace" --type='merge' -p='{"metadata":{"finalizers":null}}' 2>/dev/null; then
+                if __chief_k8s_run patch "$resource_type" "$resource_name" -n "$namespace" --type='merge' -p='{"metadata":{"finalizers":null}}' 2>/dev/null; then
                   echo -e "  ${CHIEF_COLOR_GREEN}✓ Successfully removed finalizers${CHIEF_NO_COLOR}"
                   ((fixed_count++))
                 else
@@ -1660,7 +2142,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
     local remaining_resources=0
     for resource_type in $api_resources; do
       local resources_output
-      resources_output=$(oc get --show-kind --ignore-not-found -n "$namespace" "$resource_type" 2>/dev/null)
+      resources_output=$(__chief_k8s_run get --show-kind --ignore-not-found -n "$namespace" "$resource_type" 2>/dev/null)
       
       if [[ -n "$resources_output" ]]; then
         local resource_count_for_type
@@ -1677,7 +2159,7 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
     echo
         if [[ $remaining_resources -eq 0 ]]; then
           __chief_print_success "✓ NAMESPACE IS CLEAN: No resources remaining in '$namespace'"
-          __chief_print_success "Namespace is ready for deletion: oc delete namespace $namespace"
+          __chief_print_success "Namespace is ready for deletion: $(__chief_k8s_cli) delete namespace $namespace"
         else
           __chief_print_warn "⚠  NAMESPACE NOT FULLY CLEAN: $remaining_resources resources still remain"
           __chief_print_warn "Some resources may need manual intervention"
@@ -1709,8 +2191,8 @@ ${CHIEF_COLOR_BLUE}Three-Level Process:${CHIEF_NO_COLOR}
 }
 
 # Helper function to list available clusters from Vault (non-interactive)
-function __chief_oc_list_vault_clusters_only() {
-  # Usage: __chief_oc_list_vault_clusters_only [filter_pattern]
+function __chief_k8s_list_vault_clusters_only() {
+  # Usage: __chief_k8s_list_vault_clusters_only [filter_pattern]
   # 
   # Lists available OpenShift clusters from Vault without any prompting.
   # Useful for scripting or quick reference.
@@ -1790,27 +2272,27 @@ function __chief_oc_list_vault_clusters_only() {
   fi
   echo
   __chief_print_info "To connect to a cluster, use:"
-  echo "  chief.oc_login <cluster_name>     # User authentication"
-  echo "  chief.oc_login <cluster_name> -kc # Kubeconfig authentication"
-  echo "  chief.oc_login <cluster_name> -ka # Kubeadmin authentication"
+  echo "  chief.k8s_login <cluster_name>     # User authentication"
+  echo "  chief.k8s_login <cluster_name> -kc # Kubeconfig authentication"
+  echo "  chief.k8s_login <cluster_name> -ka # Kubeadmin authentication"
   echo ""
   echo "Note: Add -i to any command to skip TLS verification (insecure)"
   echo
   __chief_print_info "To interactively select a cluster, use:"
-  echo "  chief.oc_login -l"
+  echo "  chief.k8s_login -l"
   
   return 0
 }
 
 # Helper function to select cluster interactively and execute callback
-function __chief_oc_select_vault_cluster() {
-  # Usage: __chief_oc_select_vault_cluster <callback_function> [filter_pattern] [callback_arg1] [callback_arg2] ...
+function __chief_k8s_select_vault_cluster() {
+  # Usage: __chief_k8s_select_vault_cluster <callback_function> [filter_pattern] [callback_arg1] [callback_arg2] ...
   # 
   # Lists available OpenShift clusters from Vault and prompts user to select one.
   # After selection, calls the provided callback function with the selected cluster and additional arguments.
   #
   # Arguments:
-  #   callback_function - Function to call with selected cluster (e.g., "__chief_oc_login_with_cluster")
+  #   callback_function - Function to call with selected cluster (e.g., "__chief_k8s_login_with_cluster")
   #   filter_pattern - Optional pattern to filter cluster names (supports wildcards)
   #   callback_arg1, callback_arg2, ... - Additional arguments to pass to callback function
   
@@ -1932,8 +2414,8 @@ function __chief_oc_select_vault_cluster() {
 }
 
 # Helper function to list available clusters from Vault and prompt for selection (legacy compatibility)
-function __chief_oc_list_vault_clusters() {
-  # Usage: __chief_oc_list_vault_clusters <auth_method> <tls_option> [filter_pattern]
+function __chief_k8s_list_vault_clusters() {
+  # Usage: __chief_k8s_list_vault_clusters <auth_method> <tls_option> [filter_pattern]
   # 
   # Lists available OpenShift clusters from Vault and prompts user to select one.
   # After selection, automatically proceeds with login using the specified auth method.
@@ -1952,15 +2434,15 @@ function __chief_oc_list_vault_clusters() {
   echo
   
   # Use the reusable menu function
-  __chief_oc_select_vault_cluster "__chief_oc_login_with_cluster" "$filter_pattern" "$auth_method" "$tls_option"
+  __chief_k8s_select_vault_cluster "__chief_k8s_login_with_cluster" "$filter_pattern" "$auth_method" "$tls_option"
 }
 
 # Helper function to perform login with specified cluster (extracted from main function)
-function __chief_oc_login_with_cluster() {
-  # Usage: __chief_oc_login_with_cluster <cluster> <auth_method> <tls_option>
+function __chief_k8s_login_with_cluster() {
+  # Usage: __chief_k8s_login_with_cluster <cluster> <auth_method> <tls_option>
   # 
   # Performs the actual OpenShift login with the specified cluster and auth method.
-  # This is the core login logic extracted from chief.oc_login for reuse.
+  # This is the core login logic extracted from chief.k8s_login for reuse.
   #
   # Arguments:
   #   cluster - Name of the cluster to connect to
@@ -1973,19 +2455,19 @@ function __chief_oc_login_with_cluster() {
 
   # Handle specific authentication methods (don't fall back to others)
   if [[ "$auth_method" == "kubeconfig" ]]; then
-    __chief_oc_try_vault_login "$cluster" "$auth_method" "$tls_option"
+    __chief_k8s_try_vault_login "$cluster" "$auth_method" "$tls_option"
     return $?
   elif [[ "$auth_method" == "kubeadmin" ]]; then
-    __chief_oc_try_vault_login "$cluster" "$auth_method" "$tls_option"
+    __chief_k8s_try_vault_login "$cluster" "$auth_method" "$tls_option"
     return $?
   fi
   
   # Try authentication methods in order of preference (auto mode)
-  if __chief_oc_try_vault_login "$cluster" "$auth_method" "$tls_option"; then
+  if __chief_k8s_try_vault_login "$cluster" "$auth_method" "$tls_option"; then
     return 0
-  elif __chief_oc_try_local_clusters_login "$cluster" "$auth_method" "$tls_option"; then
+  elif __chief_k8s_try_local_clusters_login "$cluster" "$auth_method" "$tls_option"; then
     return 0
-  elif __chief_oc_try_env_login "$cluster" "$auth_method" "$tls_option"; then
+  elif __chief_k8s_try_env_login "$cluster" "$auth_method" "$tls_option"; then
     return 0
   else
     __chief_print_error "All authentication methods failed for cluster: $cluster"
@@ -1993,11 +2475,14 @@ function __chief_oc_login_with_cluster() {
   fi
 }
 
-function chief.oc_login() {
+function chief.k8s_login() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [cluster_name] [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Login to an OpenShift cluster using Vault secrets (preferred) or local cluster definitions.
+OpenShift only: log in to an OpenShift cluster with oc login, using Vault secrets
+(preferred) or local cluster definitions. Needs the OpenShift CLI (oc); stops with one
+error when it is missing. For any other cluster, switch kubeconfig contexts with
+chief.k8s_use.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   cluster_name    Name of the cluster to connect to (optional if using -l or --list-only)
@@ -2029,14 +2514,14 @@ ${CHIEF_COLOR_MAGENTA}Authentication Methods (in order of preference):${CHIEF_NO
      • CHIEF_OC_USERNAME and optionally CHIEF_OC_PASSWORD
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_login -l              # List available clusters and choose one
-  chief.oc_login --list-only     # Just list clusters (non-interactive)
-  chief.oc_login -l -f 'ocp*'    # List only clusters starting with 'ocp'
-  chief.oc_login --list-only -f 'prod*'  # List only production clusters
-  chief.oc_login hub -kc         # Login with kubeconfig
-  chief.oc_login hub -ka         # Login as kubeadmin  
-  chief.oc_login hub -i          # Login with TLS verification disabled
-  chief.oc_login hub             # Login with user credentials"
+  chief.k8s_login -l              # List available clusters and choose one
+  chief.k8s_login --list-only     # Just list clusters (non-interactive)
+  chief.k8s_login -l -f 'ocp*'    # List only clusters starting with 'ocp'
+  chief.k8s_login --list-only -f 'prod*'  # List only production clusters
+  chief.k8s_login hub -kc         # Login with kubeconfig
+  chief.k8s_login hub -ka         # Login as kubeadmin  
+  chief.k8s_login hub -i          # Login with TLS verification disabled
+  chief.k8s_login hub             # Login with user credentials"
   # Parse arguments and options
   local cluster=""
   local auth_method="user"
@@ -2046,8 +2531,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local filter_pattern=""
 
   # Check for help first
-  if [[ "$1" == "-?" ]]; then
-    echo -e "${USAGE}"
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -2068,7 +2553,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
           shift 2
         else
           __chief_print_error "Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -2085,7 +2570,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
@@ -2104,9 +2589,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     esac
   done
 
+  # Everything but --list-only ends in oc login.
+  if [[ "$list_only" != true ]]; then
+    __chief_k8s_need_openshift nocluster || return 1
+  fi
+
   # Handle list clusters option
   if [[ "$list_clusters" == true ]]; then
-    if ! __chief_oc_list_vault_clusters "$auth_method" "$tls_option" "$filter_pattern"; then
+    if ! __chief_k8s_list_vault_clusters "$auth_method" "$tls_option" "$filter_pattern"; then
       return 1
     fi
     return 0
@@ -2114,7 +2604,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Handle list-only option (non-interactive)
   if [[ "$list_only" == true ]]; then
-    if ! __chief_oc_list_vault_clusters_only "$filter_pattern"; then
+    if ! __chief_k8s_list_vault_clusters_only "$filter_pattern"; then
       return 1
     fi
     return 0
@@ -2123,24 +2613,18 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate cluster name is provided for non-list mode
   if [[ -z "$cluster" ]]; then
     __chief_print_error "Cluster name is required (or use -l/--list-only to list available clusters)"
-    echo -e "${USAGE}"
-    return 1
-  fi
-
-  # Validate prerequisites
-  if ! command -v oc &>/dev/null; then
-    __chief_print_error "OpenShift CLI (oc) is not installed or not in PATH."
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
   # Use the extracted login helper function
-  __chief_oc_login_with_cluster "$cluster" "$auth_method" "$tls_option"
+  __chief_k8s_login_with_cluster "$cluster" "$auth_method" "$tls_option"
   return $?
 }
 
 # Helper function to attempt Vault-based login
-function __chief_oc_try_vault_login() {
-  # Usage: __chief_oc_try_vault_login <cluster> <auth_method> <tls_option>
+function __chief_k8s_try_vault_login() {
+  # Usage: __chief_k8s_try_vault_login <cluster> <auth_method> <tls_option>
   # 
   # Developer usage: Attempts to authenticate to OpenShift using Vault secrets
   # - Checks Vault CLI availability and prerequisites (VAULT_ADDR, VAULT_TOKEN, CHIEF_VAULT_OC_PATH)
@@ -2190,20 +2674,20 @@ function __chief_oc_try_vault_login() {
 
   case "$auth_method" in
     kubeconfig)
-      __chief_oc_vault_kubeconfig_login "$cluster" "$api_url" "$tls_option"
+      __chief_k8s_vault_kubeconfig_login "$cluster" "$api_url" "$tls_option"
       ;;
     kubeadmin)
-      __chief_oc_vault_kubeadmin_login "$cluster" "$api_url" "$tls_option"
+      __chief_k8s_vault_kubeadmin_login "$cluster" "$api_url" "$tls_option"
       ;;
     user)
-      __chief_oc_vault_user_login "$cluster" "$api_url" "$tls_option"
+      __chief_k8s_vault_user_login "$cluster" "$api_url" "$tls_option"
       ;;
   esac
 }
 
 # Helper function for Vault kubeconfig login
-function __chief_oc_vault_kubeconfig_login() {
-  # Usage: __chief_oc_vault_kubeconfig_login <cluster> <api_url> <tls_option>
+function __chief_k8s_vault_kubeconfig_login() {
+  # Usage: __chief_k8s_vault_kubeconfig_login <cluster> <api_url> <tls_option>
   # 
   # Developer usage: Handles kubeconfig-based authentication using Vault secrets
   # - Retrieves kubeconfig content from Vault secret
@@ -2262,8 +2746,8 @@ function __chief_oc_vault_kubeconfig_login() {
 }
 
 # Helper function for Vault kubeadmin login  
-function __chief_oc_vault_kubeadmin_login() {
-  # Usage: __chief_oc_vault_kubeadmin_login <cluster> <api_url> <tls_option>
+function __chief_k8s_vault_kubeadmin_login() {
+  # Usage: __chief_k8s_vault_kubeadmin_login <cluster> <api_url> <tls_option>
   # 
   # Developer usage: Handles kubeadmin authentication using Vault secrets
   # - Retrieves kubeadmin password from Vault secret
@@ -2298,8 +2782,8 @@ function __chief_oc_vault_kubeadmin_login() {
 }
 
 # Helper function for Vault user login
-function __chief_oc_vault_user_login() {
-  # Usage: __chief_oc_vault_user_login <cluster> <api_url> <tls_option>
+function __chief_k8s_vault_user_login() {
+  # Usage: __chief_k8s_vault_user_login <cluster> <api_url> <tls_option>
   # 
   # Developer usage: Handles user credential authentication with API URL from Vault
   # - Uses CHIEF_OC_USERNAME and optionally CHIEF_OC_PASSWORD environment variables
@@ -2338,8 +2822,8 @@ function __chief_oc_vault_user_login() {
 }
 
 # Helper function to attempt local cluster login
-function __chief_oc_try_local_clusters_login() {
-  # Usage: __chief_oc_try_local_clusters_login <cluster> <auth_method> <tls_option>
+function __chief_k8s_try_local_clusters_login() {
+  # Usage: __chief_k8s_try_local_clusters_login <cluster> <auth_method> <tls_option>
   # 
   # Developer usage: Attempts authentication using local CHIEF_OC_CLUSTERS array
   # - Checks if cluster is defined in CHIEF_OC_CLUSTERS associative array
@@ -2393,8 +2877,8 @@ function __chief_oc_try_local_clusters_login() {
 }
 
 # Helper function to attempt environment variable login
-function __chief_oc_try_env_login() {
-  # Usage: __chief_oc_try_env_login <cluster> <auth_method> <tls_option>
+function __chief_k8s_try_env_login() {
+  # Usage: __chief_k8s_try_env_login <cluster> <auth_method> <tls_option>
   # 
   # Developer usage: Fallback authentication using only environment variables
   # - Currently returns failure as it lacks API URL information
@@ -2431,8 +2915,8 @@ function __chief_oc_try_env_login() {
 }
 
 # Helper function to display kubeadmin credentials for a specific cluster
-function __chief_oc_display_kubeadmin_credentials() {
-  # Usage: __chief_oc_display_kubeadmin_credentials <cluster>
+function __chief_k8s_display_kubeadmin_credentials() {
+  # Usage: __chief_k8s_display_kubeadmin_credentials <cluster>
   # 
   # Displays kubeadmin password and console address for the specified cluster
   # from Vault secrets. This is a callback function used by the interactive menu.
@@ -2541,7 +3025,7 @@ function __chief_oc_display_kubeadmin_credentials() {
   fi
   echo ""
   echo -e "${CHIEF_COLOR_GREEN}Or use Chief login:${CHIEF_NO_COLOR}"
-  echo "  chief.oc_login $cluster -ka"
+  echo "  chief.k8s_login $cluster -ka"
   
   if [[ "$clipboard_available" == true ]]; then
     echo ""
@@ -2551,12 +3035,14 @@ function __chief_oc_display_kubeadmin_credentials() {
   return 0
 }
 
-function chief.oc_vault-kubeadmin() {
+function chief.k8s_vault-kubeadmin() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [cluster_name] [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Display kubeadmin password and console address for OpenShift clusters stored in Vault.
-Provides interactive cluster selection with filtering capability or direct cluster specification.
+OpenShift only: display the kubeadmin password and console address for OpenShift clusters
+stored in Vault, with interactive cluster selection and filtering, or a cluster by name.
+Reads Vault only (the vault CLI); it does not talk to a cluster, so oc is not required
+to run it, only to use the oc login command it prints.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   cluster_name    Name of the cluster to display credentials for (optional if using -l)
@@ -2586,10 +3072,10 @@ ${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
 - Cross-platform paste support (clipboard when available, display otherwise)
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_vault-kubeadmin -l                # List all clusters and choose one
-  chief.oc_vault-kubeadmin -l -f 'ocp*'      # List only clusters starting with 'ocp'
-  chief.oc_vault-kubeadmin hub               # Display kubeadmin credentials for 'hub' cluster
-  chief.oc_vault-kubeadmin prod-cluster      # Display kubeadmin credentials for 'prod-cluster'
+  chief.k8s_vault-kubeadmin -l                # List all clusters and choose one
+  chief.k8s_vault-kubeadmin -l -f 'ocp*'      # List only clusters starting with 'ocp'
+  chief.k8s_vault-kubeadmin hub               # Display kubeadmin credentials for 'hub' cluster
+  chief.k8s_vault-kubeadmin prod-cluster      # Display kubeadmin credentials for 'prod-cluster'
 
 ${CHIEF_COLOR_BLUE}Security Note:${CHIEF_NO_COLOR}
 Kubeadmin credentials provide cluster-admin privileges. Handle with care and ensure
@@ -2601,8 +3087,8 @@ your terminal session is secure when displaying these credentials."
   local filter_pattern=""
 
   # Check for help first
-  if [[ "$1" == "-?" ]]; then
-    echo -e "${USAGE}"
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -2619,12 +3105,12 @@ your terminal session is secure when displaying these credentials."
           shift 2
         else
           __chief_print_error "Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
@@ -2645,7 +3131,7 @@ your terminal session is secure when displaying these credentials."
 
   # Handle list clusters option
   if [[ "$list_clusters" == true ]]; then
-    if ! __chief_oc_select_vault_cluster "__chief_oc_display_kubeadmin_credentials" "$filter_pattern"; then
+    if ! __chief_k8s_select_vault_cluster "__chief_k8s_display_kubeadmin_credentials" "$filter_pattern"; then
       return 1
     fi
     return 0
@@ -2654,22 +3140,24 @@ your terminal session is secure when displaying these credentials."
   # Validate cluster name is provided for non-list mode
   if [[ -z "$cluster" ]]; then
     __chief_print_error "Cluster name is required (or use -l to list available clusters)"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
   # Display credentials for the specified cluster
-  __chief_oc_display_kubeadmin_credentials "$cluster"
+  __chief_k8s_display_kubeadmin_credentials "$cluster"
   return $?
 }
 
-function chief.oc_delete-stuck-ns() {
+function chief.k8s_delete-stuck-ns() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <namespace> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Force delete a namespace that is stuck in the 'Terminating' state by removing finalizers.
-This function implements the process described in Red Hat's troubleshooting guide for 
-terminating namespaces that refuse to delete due to finalizer constraints.
+Force delete a namespace that is stuck in the 'Terminating' state by removing its
+finalizers through the namespace finalize API. Works on any Kubernetes cluster with
+kubectl (or oc when kubectl is not installed). This follows Red Hat's troubleshooting
+guide for terminating namespaces that refuse to delete due to finalizer constraints.
+Check first what is holding it: chief.k8s_show-stuck-resources <namespace> --before-delete
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
   namespace       Name of the namespace stuck in Terminating state
@@ -2683,7 +3171,7 @@ ${CHIEF_COLOR_GREEN}Process:${CHIEF_NO_COLOR}
 1. Validates namespace is in Terminating state
 2. Exports namespace definition to temporary JSON file
 3. Removes finalizers from the JSON definition
-4. Starts oc proxy in background
+4. Starts kubectl proxy (oc proxy) in background
 5. Uses Kubernetes API to finalize namespace deletion
 6. Cleans up proxy and temporary files
 
@@ -2700,17 +3188,15 @@ Only use this when you understand the implications and have verified that:
 - External dependencies have been manually addressed
 - You accept responsibility for any orphaned resources
 
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- User must be logged into the OpenShift cluster
-- User must have admin permissions to patch namespaces
-- curl command must be available
-- jq command must be available for JSON manipulation
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- kubectl or oc, and a reachable cluster
+- Admin permission to finalize namespaces
+- curl and jq
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_delete-stuck-ns stuck-namespace                    # Force delete with confirmation
-  chief.oc_delete-stuck-ns test-env --dry-run                # Preview what would be done
-  chief.oc_delete-stuck-ns broken-ns --no-confirm            # Force delete without prompts
+  chief.k8s_delete-stuck-ns stuck-namespace                    # Force delete with confirmation
+  chief.k8s_delete-stuck-ns test-env --dry-run                # Preview what would be done
+  chief.k8s_delete-stuck-ns broken-ns --no-confirm            # Force delete without prompts
 
 ${CHIEF_COLOR_BLUE}Reference:${CHIEF_NO_COLOR}
 Based on Red Hat's troubleshooting guide:
@@ -2721,8 +3207,8 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   local no_confirm=false
 
   # Handle help option and validate required arguments
-  if [[ -z "$namespace" || "$namespace" == "-?" ]]; then
-    echo -e "${USAGE}"
+  if [[ -z "$namespace" || "$namespace" == "-?" || "$namespace" == "--help" ]]; then
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -2732,16 +3218,13 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     case $1 in
       -n|--dry-run) dry_run=true; shift ;;
       --no-confirm) no_confirm=true; shift ;;
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       *) __chief_print_error "Unknown option: $1"; return 1 ;;
     esac
   done
 
   # Validate prerequisites
-  if ! command -v oc &>/dev/null; then
-    __chief_print_error "OpenShift CLI (oc) is not installed or not in PATH."
-    return 1
-  fi
+  __chief_k8s_need_cli || return 1
 
   if ! command -v curl &>/dev/null; then
     __chief_print_error "curl command is required but not found."
@@ -2753,16 +3236,14 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     return 1
   fi
 
-  # Check OpenShift login status and display cluster info
-  if ! __chief_oc_check_login; then
+  # Check the cluster answers and show where we are
+  if ! __chief_k8s_check_login; then
     return 1
   fi
 
   # Validate namespace exists and check its status
   local namespace_status
-  namespace_status=$(oc get namespace "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null)
-  
-  if [[ $? -ne 0 ]]; then
+  if ! namespace_status=$(__chief_k8s_run get namespace "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null); then
     __chief_print_error "Namespace '$namespace' does not exist or is not accessible"
     return 1
   fi
@@ -2771,8 +3252,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     __chief_print_warn "Namespace '$namespace' is not in Terminating state (current: $namespace_status)"
     if [[ "$no_confirm" != true ]]; then
       echo
-      echo -e "${CHIEF_COLOR_BLUE}Target cluster:${CHIEF_NO_COLOR} $(oc whoami --show-server 2>/dev/null)"
-      echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(oc whoami 2>/dev/null)"
+      __chief_k8s_target_lines
       echo ""
       read -p "Continue anyway? This may delete an active namespace! Type 'yes' to proceed: " confirmation
       if [[ "$confirmation" != "yes" ]]; then
@@ -2785,7 +3265,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   # Show current namespace status
   echo
   __chief_print_info "Current namespace status:"
-  oc get namespace "$namespace" -o yaml | grep -A 10 -B 5 -E "(finalizers|phase|conditions)" || true
+  __chief_k8s_run get namespace "$namespace" -o yaml | grep -A 10 -B 5 -E "(finalizers|phase|conditions)" || true
 
   # Show safety warning and get confirmation
   if [[ "$no_confirm" != true ]]; then
@@ -2798,8 +3278,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     echo "  2. Verified no important data will be lost"
     echo "  3. Checked for dependencies in other namespaces"
     echo ""
-    echo -e "${CHIEF_COLOR_BLUE}Target cluster:${CHIEF_NO_COLOR} $(oc whoami --show-server 2>/dev/null)"
-    echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(oc whoami 2>/dev/null)"
+    __chief_k8s_target_lines
     echo
     read -p "I understand the risks and want to proceed. Type 'FORCE DELETE' to continue: " confirmation
     if [[ "$confirmation" != "FORCE DELETE" ]]; then
@@ -2818,10 +3297,10 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   temp_file="$temp_dir/namespace.json"
 
   # Cleanup function
-  __chief_oc_cleanup() {
+  __chief_k8s_cleanup() {
     local proxy_pid="$1"
     if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
-      __chief_print_info "Stopping oc proxy (PID: $proxy_pid)"
+      __chief_print_info "Stopping proxy (PID: $proxy_pid)"
       kill "$proxy_pid" 2>/dev/null
       sleep 2
       # Force kill if still running
@@ -2840,35 +3319,35 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   # Set up trap for cleanup; the shell's own traps are restored by the cleanup.
   local proxy_pid="" saved_traps
   saved_traps="$(trap -p EXIT INT TERM)"
-  trap '__chief_oc_cleanup "$proxy_pid"' EXIT INT TERM
+  trap '__chief_k8s_cleanup "$proxy_pid"' EXIT INT TERM
 
   if [[ "$dry_run" == true ]]; then
     __chief_print_info "DRY RUN: Would force delete namespace '$namespace'"
     
     # Show what would be done
     __chief_print_info "Step 1: Export namespace to JSON"
-    echo "  Command: oc get namespace $namespace -o json > $temp_file"
+    echo "  Command: $(__chief_k8s_cli) get namespace $namespace -o json > $temp_file"
     
     __chief_print_info "Step 2: Remove finalizers from JSON"
     echo "  Would edit: $temp_file to remove .spec.finalizers"
     
-    __chief_print_info "Step 3: Start oc proxy"
-    echo "  Command: oc proxy --port=8001 &"
+    __chief_print_info "Step 3: Start proxy"
+    echo "  Command: $(__chief_k8s_cli) proxy --port=8001 &"
     
     __chief_print_info "Step 4: Call finalize API"
     echo "  Command: curl -k -H 'Content-Type: application/json' -X PUT --data-binary @$temp_file http://127.0.0.1:8001/api/v1/namespaces/$namespace/finalize"
     
     __chief_print_info "Step 5: Cleanup proxy and temp files"
     
-    __chief_oc_cleanup ""
+    __chief_k8s_cleanup ""
     return 0
   fi
 
   # Step 1: Export namespace to JSON
   __chief_print_info "Step 1: Exporting namespace '$namespace' to JSON..."
-  if ! oc get namespace "$namespace" -o json > "$temp_file"; then
+  if ! __chief_k8s_run get namespace "$namespace" -o json > "$temp_file"; then
     __chief_print_error "Failed to export namespace to JSON"
-    __chief_oc_cleanup ""
+    __chief_k8s_cleanup ""
     return 1
   fi
 
@@ -2889,14 +3368,14 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
   if ! { jq 'del(.spec.finalizers)' "$temp_file" > "${temp_file}.new" && mv "${temp_file}.new" "$temp_file"; }; then
     rm -f "${temp_file}.new"
     __chief_print_error "Failed to remove finalizers from JSON"
-    __chief_oc_cleanup ""
+    __chief_k8s_cleanup ""
     return 1
   fi
 
   __chief_print_success "Finalizers removed from JSON"
 
-  # Step 3: Start oc proxy
-  __chief_print_info "Step 3: Starting oc proxy..."
+  # Step 3: Start proxy
+  __chief_print_info "Step 3: Starting $(__chief_k8s_cli) proxy..."
   
   # Check if port 8001 is already in use
   if netstat -an 2>/dev/null | grep -q ":8001.*LISTEN" || lsof -i :8001 >/dev/null 2>&1; then
@@ -2909,18 +3388,18 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     done
     
     if [[ $proxy_port -gt 8010 ]]; then
-      __chief_print_error "Could not find available port for oc proxy"
-      __chief_oc_cleanup ""
+      __chief_print_error "Could not find available port for the proxy"
+      __chief_k8s_cleanup ""
       return 1
     fi
     
-    __chief_print_info "Using port $proxy_port for oc proxy"
+    __chief_print_info "Using port $proxy_port for the proxy"
   else
     proxy_port=8001
   fi
 
-  # Start proxy in background
-  oc proxy --port="$proxy_port" >/dev/null 2>&1 &
+  # Start proxy in background (the CLI itself, not a function, so $! is its PID)
+  "$(__chief_k8s_cli)" proxy --port="$proxy_port" >/dev/null 2>&1 &
   proxy_pid=$!
 
   # Wait for proxy to start
@@ -2936,7 +3415,7 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
 
   if [[ $retries -eq 0 ]]; then
     __chief_print_error "Proxy failed to start or is not responding"
-    __chief_oc_cleanup "$proxy_pid"
+    __chief_k8s_cleanup "$proxy_pid"
     return 1
   fi
 
@@ -2957,28 +3436,28 @@ https://www.redhat.com/en/blog/troubleshooting-terminating-namespaces"
     
     # Wait a moment and check if namespace is deleted
     sleep 3
-    if ! oc get namespace "$namespace" >/dev/null 2>&1; then
+    if ! __chief_k8s_run get namespace "$namespace" >/dev/null 2>&1; then
       __chief_print_success "✓ Namespace '$namespace' has been successfully deleted!"
     else
       local new_status
-      new_status=$(oc get namespace "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null)
+      new_status=$(__chief_k8s_run get namespace "$namespace" -o jsonpath='{.status.phase}' 2>/dev/null)
       __chief_print_warn "Namespace still exists with status: $new_status"
       __chief_print_info "This may be normal - deletion can take a few more moments"
     fi
   else
     __chief_print_error "Failed to call finalize API"
     echo "API Response: $api_response"
-    __chief_oc_cleanup "$proxy_pid"
+    __chief_k8s_cleanup "$proxy_pid"
     return 1
   fi
 
   # Step 5: Cleanup
   __chief_print_info "Step 5: Cleaning up..."
-  __chief_oc_cleanup "$proxy_pid"
+  __chief_k8s_cleanup "$proxy_pid"
   proxy_pid=""  # Clear so trap doesn't try to clean up again
 
   __chief_print_success "Force delete operation completed for namespace '$namespace'"
-  __chief_print_info "Please verify the namespace is deleted: oc get namespace $namespace"
+  __chief_print_info "Please verify the namespace is deleted: $(__chief_k8s_cli) get namespace $namespace"
   
   return 0
 }
@@ -3061,14 +3540,112 @@ __chief_detect_acm_cluster_type() {
   echo "Standalone|"
   return 0
 }
-function chief.oc_status() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [options]
+# Health of the current context's cluster (any Kubernetes; OpenShift extras when present).
+# Usage: __chief_k8s_status_current <timeout_seconds> <quiet true|false>
+__chief_k8s_status_current() {
+  local timeout_s="${1:-10}" quiet="${2:-false}"
+  local rt="--request-timeout=${timeout_s}s"
+  local ctx server version_json version
+  ctx=$(__chief_k8s_run config current-context 2>/dev/null)
+  server=$(__chief_k8s_server)
+  if ! __chief_k8s_run get --raw /api "$rt" >/dev/null 2>&1; then
+    __chief_print_error "Cannot reach the cluster for context '${ctx}' at ${server:-unknown server} (not logged in, or the API server is down)"
+    return 1
+  fi
+  version_json=$(__chief_k8s_run get --raw /version "$rt" 2>/dev/null)
+  version=$(sed -n 's/.*"gitVersion": *"\([^"]*\)".*/\1/p' <<<"$version_json" | head -1)
+
+  echo -e "${CHIEF_COLOR_CYAN}=== Cluster status: ${ctx} ===${CHIEF_NO_COLOR}"
+  echo -e "${CHIEF_COLOR_BLUE}Server:${CHIEF_NO_COLOR}     $server"
+  echo -e "${CHIEF_COLOR_BLUE}User:${CHIEF_NO_COLOR}       $(__chief_k8s_user)"
+  echo -e "${CHIEF_COLOR_BLUE}Kubernetes:${CHIEF_NO_COLOR} ${version:-unknown}"
+
+  local is_ocp=false
+  if __chief_k8s_is_openshift; then
+    is_ocp=true
+    local ocp_version
+    ocp_version=$(__chief_k8s_run get clusterversion version -o jsonpath='{.status.desired.version}' "$rt" 2>/dev/null)
+    echo -e "${CHIEF_COLOR_BLUE}OpenShift:${CHIEF_NO_COLOR}  ${ocp_version:-unknown}"
+  fi
+  echo ""
+
+  # Nodes: total, and any that are not Ready.
+  local nodes total notready
+  nodes=$(__chief_k8s_run get nodes --no-headers "$rt" 2>/dev/null)
+  total=$(grep -c . <<<"$nodes")
+  notready=$(awk '$2 != "Ready" {print "  " $1 " (" $2 ")"}' <<<"$nodes")
+  if [[ -z "$nodes" ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Nodes:${CHIEF_NO_COLOR} cannot list nodes (no permission?)"
+  elif [[ -z "$notready" ]]; then
+    echo -e "${CHIEF_COLOR_GREEN}Nodes:${CHIEF_NO_COLOR} $total, all Ready"
+  else
+    echo -e "${CHIEF_COLOR_RED}Nodes:${CHIEF_NO_COLOR} $total, not Ready:"
+    echo "$notready"
+  fi
+
+  # Pods whose STATUS is not Running or Completed (CrashLoopBackOff, Pending, Error, ...).
+  local pods bad_pods bad_count
+  pods=$(__chief_k8s_run get pods -A --no-headers "$rt" 2>/dev/null)
+  bad_pods=$(awk '$4 != "Running" && $4 != "Completed" && $4 != "Succeeded" {print "  " $1 "/" $2 "  " $4}' <<<"$pods")
+  bad_count=$(grep -c . <<<"$bad_pods")
+  if [[ -z "$pods" ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}Pods:${CHIEF_NO_COLOR} cannot list pods in all namespaces (no permission?)"
+  elif [[ -z "$bad_pods" ]]; then
+    echo -e "${CHIEF_COLOR_GREEN}Pods:${CHIEF_NO_COLOR} $(grep -c . <<<"$pods"), none failing or pending"
+  else
+    echo -e "${CHIEF_COLOR_YELLOW}Pods not running:${CHIEF_NO_COLOR} $bad_count"
+    head -20 <<<"$bad_pods"
+    (( bad_count > 20 )) && echo "  ... and $((bad_count - 20)) more"
+  fi
+
+  # OpenShift: cluster operators that are unavailable or degraded.
+  if [[ "$is_ocp" == true ]]; then
+    local cos bad_cos
+    cos=$(__chief_k8s_run get clusteroperators --no-headers "$rt" 2>/dev/null)
+    bad_cos=$(awk '$3 != "True" || $5 == "True" {print "  " $1 "  available=" $3 " degraded=" $5}' <<<"$cos")
+    if [[ -z "$cos" ]]; then
+      echo -e "${CHIEF_COLOR_YELLOW}Cluster operators:${CHIEF_NO_COLOR} cannot list them"
+    elif [[ -z "$bad_cos" ]]; then
+      echo -e "${CHIEF_COLOR_GREEN}Cluster operators:${CHIEF_NO_COLOR} $(grep -c . <<<"$cos"), all available, none degraded"
+    else
+      echo -e "${CHIEF_COLOR_RED}Cluster operators needing attention:${CHIEF_NO_COLOR}"
+      echo "$bad_cos"
+    fi
+  fi
+
+  # Recent Warning events, newest last.
+  if [[ "$quiet" != true ]]; then
+    local warnings
+    warnings=$(__chief_k8s_run get events -A --field-selector type=Warning \
+      --sort-by=.metadata.creationTimestamp --no-headers "$rt" 2>/dev/null | tail -10)
+    echo ""
+    if [[ -z "$warnings" ]]; then
+      echo -e "${CHIEF_COLOR_GREEN}Recent warnings:${CHIEF_NO_COLOR} none"
+    else
+      echo -e "${CHIEF_COLOR_YELLOW}Recent warnings (last 10):${CHIEF_NO_COLOR}"
+      sed 's/^/  /' <<<"$warnings" | cut -c1-200
+    fi
+  fi
+  return 0
+}
+
+function chief.k8s_status() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME --current [-q] [-t SEC]
+       $FUNCNAME [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Comprehensive status report for all OpenShift clusters. Discovers clusters from Vault secrets,
-checks connectivity, and reports cluster state including API/console URLs and GitOps status.
+Two reports. With --current, the health of the cluster the current context points at, on
+any Kubernetes cluster (kubectl, or oc when kubectl is not installed): server and version,
+nodes not Ready, pods not running, and recent Warning events; on OpenShift also the
+OpenShift version and cluster operators that are unavailable or degraded.
+
+Without --current, the Vault fleet report, which is OpenShift only: discovers OpenShift
+clusters from Vault secrets, checks connectivity, and reports API/console URLs, version,
+ACM hub/spoke role and GitOps status. It needs oc, the vault CLI and Vault settings, and
+stops with one error when oc or Vault is missing.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -c, --current        Report on the current context's cluster (any Kubernetes cluster)
   -f, --filter PATTERN  Filter clusters by pattern (supports wildcards like 'ocp*' or 'prod*')
   -o, --output FORMAT  Output format: table, json, yaml [default: table]
   -q, --quiet          Show only essential information (online/offline status)
@@ -3089,18 +3666,19 @@ ${CHIEF_COLOR_MAGENTA}GitOps Status Detection:${CHIEF_NO_COLOR}
 - ${CHIEF_COLOR_BLUE}GitOpsified:${CHIEF_NO_COLOR} OpenShift GitOps operator present (self-managed)
 - ${CHIEF_COLOR_CYAN}Managed:${CHIEF_NO_COLOR} ACM/Spoke cluster (managed by external hub)
 
-${CHIEF_COLOR_MAGENTA}Requirements:${CHIEF_NO_COLOR}
-- OpenShift CLI (oc) must be installed and available in PATH
-- Vault CLI must be installed and configured
-- VAULT_ADDR, VAULT_TOKEN, and CHIEF_VAULT_OC_PATH environment variables
-- Network access to cluster API servers for connectivity testing
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- --current: kubectl or oc, and a reachable cluster
+- Vault report: oc, the vault CLI, VAULT_ADDR, VAULT_TOKEN and CHIEF_VAULT_OC_PATH, jq, and
+  network access to the cluster API servers
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.oc_status                           # Full status report for all clusters
-  chief.oc_status -f 'ocp*'                 # Status for clusters starting with 'ocp'
-  chief.oc_status -o json                   # JSON output for automation
-  chief.oc_status -q                        # Quick status (online/offline only)
-  chief.oc_status -t 5                      # 5-second timeout for connectivity checks
+  chief.k8s_status --current                 # Health of the current cluster (any Kubernetes)
+  chief.k8s_status -c -q                     # Same, without recent warnings
+  chief.k8s_status                           # Full status report for all clusters
+  chief.k8s_status -f 'ocp*'                 # Status for clusters starting with 'ocp'
+  chief.k8s_status -o json                   # JSON output for automation
+  chief.k8s_status -q                        # Quick status (online/offline only)
+  chief.k8s_status -t 5                      # 5-second timeout for connectivity checks
 
 ${CHIEF_COLOR_BLUE}Output Format:${CHIEF_NO_COLOR}
 Default table format shows:
@@ -3117,10 +3695,12 @@ Default table format shows:
   local quiet_mode=false
   local timeout_seconds=10
   local quick_mode=false
+  local current_mode=false
+  local fleet_opts=false
 
   # Check for help first
-  if [[ "$1" == "-?" ]]; then
-    echo -e "${USAGE}"
+  if [[ "$1" == "-?" || "$1" == "--help" ]]; then
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -3130,10 +3710,11 @@ Default table format shows:
       -f|--filter)
         if [[ -n "$2" && ! "$2" =~ ^- ]]; then
           filter_pattern="$2"
+          fleet_opts=true
           shift 2
         else
           __chief_print_error "Filter pattern is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -3142,6 +3723,7 @@ Default table format shows:
           case "$2" in
             table|json|yaml)
               output_format="$2"
+              [[ "$2" != table ]] && fleet_opts=true
               shift 2
               ;;
             *)
@@ -3152,7 +3734,7 @@ Default table format shows:
           esac
         else
           __chief_print_error "Output format is required"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
@@ -3166,35 +3748,58 @@ Default table format shows:
           shift 2
         else
           __chief_print_error "Timeout must be a positive integer"
-          echo -e "${USAGE}"
+          __chief_help_print "${USAGE}"
           return 1
         fi
         ;;
       --quick)
         quick_mode=true
+        fleet_opts=true
         timeout_seconds=3
         shift
         ;;
+      -c|--current)
+        current_mode=true
+        shift
+        ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         __chief_print_error "Unknown option: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         __chief_print_error "Unexpected argument: $1"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
   done
 
-  # Validate prerequisites
+  if [[ "$current_mode" == true ]]; then
+    if [[ "$fleet_opts" == true ]]; then
+      __chief_print_error "-f, -o json|yaml and --quick are for the Vault report; --current takes -q and -t only"
+      return 1
+    fi
+    __chief_k8s_need_cli || return 1
+    __chief_k8s_status_current "$timeout_seconds" "$quiet_mode"
+    return $?
+  fi
+
+  # The Vault fleet report is OpenShift only: oc logs in to each cluster.
   if ! command -v oc &>/dev/null; then
-    __chief_print_error "OpenShift CLI (oc) is not installed or not in PATH."
+    __chief_print_error "The Vault cluster report is OpenShift only and needs the OpenShift CLI (oc), which is not installed. For the current cluster on any Kubernetes: chief.k8s_status --current"
+    return 1
+  fi
+  if ! command -v vault &>/dev/null || [[ -z "$VAULT_ADDR" || -z "$VAULT_TOKEN" || -z "$CHIEF_VAULT_OC_PATH" ]]; then
+    __chief_print_error "The Vault cluster report needs the vault CLI and VAULT_ADDR, VAULT_TOKEN and CHIEF_VAULT_OC_PATH. For the current cluster on any Kubernetes: chief.k8s_status --current"
+    return 1
+  fi
+  if ! command -v jq &>/dev/null; then
+    __chief_print_error "The Vault cluster report needs jq, which is not installed."
     return 1
   fi
 
@@ -3683,3 +4288,155 @@ __chief_output_status_table() {
     
   fi
 }
+# Default image for chief.k8s_debug-pod. No public Chainguard image with this tool set was
+# found, so the well-known upstream netshoot image is the default; --image overrides it.
+__CHIEF_K8S_DEBUG_IMAGE="nicolaka/netshoot:latest"
+
+function chief.k8s_debug-pod() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [-n <ns>] [--image <img>] [--node <node>] [--shell <sh>] [--keep]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Start a throwaway pod with network tools and drop into a shell in it, on any Kubernetes
+cluster, to test DNS, routes and connectivity from inside the cluster. The default image
+is ${__CHIEF_K8S_DEBUG_IMAGE} (curl, dig, nslookup, ping, traceroute, tcpdump, nc, iperf
+and more, from github.com/nicolaka/netshoot); use --image for another, such as one from
+your own registry. Without --node it runs kubectl run --rm -it --restart=Never, and the
+pod is deleted when you exit the shell. With --node it runs kubectl debug node/<node> -it
+(oc debug node/<node> with oc), a pod on that node in the node's network, PID and IPC
+namespaces, with the node's filesystem mounted at /host. The exact command is printed
+before it runs. Needs an interactive terminal.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -n, --namespace <ns>   Namespace for the pod [default: the context's namespace]
+  -i, --image <img>      Image [default: ${__CHIEF_K8S_DEBUG_IMAGE}]
+  -N, --node <node>      Debug that node: kubectl debug node/<node>; files at /host
+  -s, --shell <sh>       Command to run in the pod [default: sh]
+  -k, --keep             Keep the pod after you exit (prints how to delete it)
+  -?, --help             Show this help
+
+${CHIEF_COLOR_GREEN}Requires:${CHIEF_NO_COLOR}
+- kubectl (1.20 or later for --node) or oc, and a reachable cluster
+- Permission to create pods in the namespace. --node makes a privileged pod, which a
+  namespace enforcing the baseline or restricted Pod Security level refuses: use one that
+  allows it (-n default on most clusters)
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME                                # Shell in a netshoot pod; deleted on exit
+  $FUNCNAME -n my-app                      # Same, in my-app (test its network policies)
+  $FUNCNAME --node worker-1                # Shell on worker-1's network; node files at /host
+  $FUNCNAME --image cgr.dev/chainguard/curl:latest-dev --shell sh
+  $FUNCNAME --keep                         # Leave the pod running after exit
+"
+  local namespace="" image="${__CHIEF_K8S_DEBUG_IMAGE}" node="" shell_cmd="sh" keep=false
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      -n|--namespace|-i|--image|-N|--node|-s|--shell)
+        if [[ -z "${2:-}" || "$2" == -* ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $1 needs a value." >&2
+          return 1
+        fi
+        case "$1" in
+          -n|--namespace) namespace="$2" ;;
+          -i|--image) image="$2" ;;
+          -N|--node) node="$2" ;;
+          -s|--shell) shell_cmd="$2" ;;
+        esac
+        shift 2
+        ;;
+      -k|--keep) keep=true; shift ;;
+      *)
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown argument: $1 (see $FUNCNAME --help)" >&2
+        return 1
+        ;;
+    esac
+  done
+
+  __chief_k8s_need_cli || return 1
+  if [[ ! -t 0 || ! -t 1 ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $FUNCNAME opens an interactive shell and needs a terminal (TTY); stdin or stdout is not one." >&2
+    return 1
+  fi
+  if ! __chief_k8s_reachable; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} cannot reach the cluster for context '$(__chief_k8s_run config current-context 2>/dev/null)' (not logged in, or the API server is down)" >&2
+    return 1
+  fi
+
+  local cli
+  cli="$(__chief_k8s_cli)"
+  local -a ns_args=()
+  [[ -n "$namespace" ]] && ns_args=(-n "$namespace")
+  local -a cmd=()
+
+  if [[ -z "$node" ]]; then
+    local pod
+    pod="chief-debug-$(date +%s)"
+    cmd=("$cli" run "$pod" "${ns_args[@]}" --image="$image" --restart=Never -it)
+    [[ "$keep" != true ]] && cmd+=(--rm)
+    cmd+=(--command -- "$shell_cmd")
+    echo -e "${CHIEF_COLOR_BLUE}Running:${CHIEF_NO_COLOR} $(printf '%q ' "${cmd[@]}")"
+    "${cmd[@]}"
+    local rc=$?
+    if [[ "$keep" == true ]]; then
+      echo -e "${CHIEF_COLOR_BLUE}Kept pod:${CHIEF_NO_COLOR} $pod. Delete it with: $cli delete pod $pod ${ns_args[*]}"
+    fi
+    return $rc
+  fi
+
+  if ! __chief_k8s_run get node "$node" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no node named '$node'. List them with: $cli get nodes" >&2
+    return 1
+  fi
+
+  if [[ "$cli" == oc ]]; then
+    # oc debug node removes its pod on exit and has no option to keep it.
+    [[ "$keep" == true ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} oc debug removes the pod on exit; --keep does not apply." >&2
+    cmd=(oc debug "node/$node" "${ns_args[@]}" --image="$image" -- "$shell_cmd")
+    echo -e "${CHIEF_COLOR_BLUE}Running:${CHIEF_NO_COLOR} $(printf '%q ' "${cmd[@]}")"
+    "${cmd[@]}"
+    return $?
+  fi
+
+  # kubectl debug node leaves its node-debugger-<node>-<id> pod behind; note which ones
+  # exist now so only the one this run creates is removed afterwards.
+  local before after p rc
+  before=$(kubectl get pods "${ns_args[@]}" -o name 2>/dev/null | grep "^pod/node-debugger-${node}-")
+  cmd=(kubectl debug "node/$node" "${ns_args[@]}" -it --image="$image" -- "$shell_cmd")
+  echo -e "${CHIEF_COLOR_BLUE}Running:${CHIEF_NO_COLOR} $(printf '%q ' "${cmd[@]}")"
+  echo -e "${CHIEF_COLOR_BLUE}Node filesystem:${CHIEF_NO_COLOR} /host (chroot /host for the node's own tools)"
+  "${cmd[@]}"
+  rc=$?
+  after=$(kubectl get pods "${ns_args[@]}" -o name 2>/dev/null | grep "^pod/node-debugger-${node}-")
+  for p in $after; do
+    grep -qxF "$p" <<<"$before" && continue
+    if [[ "$keep" == true ]]; then
+      echo -e "${CHIEF_COLOR_BLUE}Kept pod:${CHIEF_NO_COLOR} ${p#pod/}. Delete it with: kubectl delete $p ${ns_args[*]}"
+    else
+      echo -e "${CHIEF_COLOR_BLUE}Removing debug pod:${CHIEF_NO_COLOR} ${p#pod/}"
+      kubectl delete "$p" "${ns_args[@]}" --wait=false >/dev/null 2>&1
+    fi
+  done
+  return $rc
+}
+
+# Deprecated: chief.oc_* names from before the k8s rename. Warn once, then call chief.k8s_*.
+__CHIEF_K8S_OC_WARNED=false
+function __chief_k8s_oc_deprecated() {
+  local new="$1"; shift
+  if ! $__CHIEF_K8S_OC_WARNED; then
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} chief.oc_* was renamed to chief.k8s_*. Use ${CHIEF_COLOR_CYAN}${new}${CHIEF_NO_COLOR} (this warning once per shell)." >&2
+    __CHIEF_K8S_OC_WARNED=true
+  fi
+  "$new" "$@"
+}
+
+function chief.oc_whoami() { __chief_k8s_oc_deprecated chief.k8s_whoami "$@"; }
+function chief.oc_get-all-objects() { __chief_k8s_oc_deprecated chief.k8s_get-all-objects "$@"; }
+function chief.oc_clean-olm() { __chief_k8s_oc_deprecated chief.k8s_clean-olm "$@"; }
+function chief.oc_clean-replicasets() { __chief_k8s_oc_deprecated chief.k8s_clean-replicasets "$@"; }
+function chief.oc_approve-csrs() { __chief_k8s_oc_deprecated chief.k8s_approve-csrs "$@"; }
+function chief.oc_show-stuck-resources() { __chief_k8s_oc_deprecated chief.k8s_show-stuck-resources "$@"; }
+function chief.oc_login() { __chief_k8s_oc_deprecated chief.k8s_login "$@"; }
+function chief.oc_vault-kubeadmin() { __chief_k8s_oc_deprecated chief.k8s_vault-kubeadmin "$@"; }
+function chief.oc_delete-stuck-ns() { __chief_k8s_oc_deprecated chief.k8s_delete-stuck-ns "$@"; }
+function chief.oc_status() { __chief_k8s_oc_deprecated chief.k8s_status "$@"; }

@@ -23,6 +23,8 @@ if (( BASH_VERSINFO[0] < 4 )); then
     exit 1
 fi
 export PATH="$(dirname "$BASH"):$PATH"
+# No test writes to your shell history: shells the suites start (some interactive) inherit this.
+export HISTFILE=/dev/null
 
 # Many tests check for "no terminal" by opening /dev/tty. Started from a real terminal, that
 # works, so code under test asks its question there and waits forever. Run the suites in a new
@@ -341,6 +343,19 @@ main() {
         echo ""
     fi
 
+    # 8. k8s plugin tests (stub kubectl/oc; no cluster needed)
+    if [[ -f "$TEST_DIR/k8s-plugin-tests.sh" ]]; then
+        log_info "Running k8s plugin tests..."
+        TOTAL_TESTS=$((TOTAL_TESTS + 1))
+        if bash "$TEST_DIR/k8s-plugin-tests.sh"; then
+            log_success "k8s plugin tests"
+        else
+            log_error "k8s plugin tests"
+            suite_failures=$((suite_failures + 1))
+        fi
+        echo ""
+    fi
+
     # Print final summary
     print_summary
 }
@@ -371,6 +386,7 @@ show_help() {
     echo "  ./tests/bash-version-tests.sh - Bash < 4 start-up warning"
     echo "  ./tests/secrets-tests.sh    - secrets re-key (GPG and Ansible Vault)"
     echo "  ./tests/team-tests.sh       - team mode: shared repo layers, chief.plugin repo, install.sh --repo"
+    echo "  ./tests/k8s-plugin-tests.sh - k8s plugin: kubectl/oc choice, OpenShift-only gating (stub CLIs)"
 }
 
 # Parse command line arguments

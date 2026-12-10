@@ -1,6 +1,5 @@
 # Prompt styles with Tab completion: chief.config set completes the setting name and its
-# values, and the prompt changes right away. Starts in blocks, then classic, then lean.
-# Needs a Nerd Font (MesloLGLDZ Nerd Font Mono here).
+# values, and the prompt changes right away. Starts in chief, then legacy, then chief.
 # Re-render from the repo root:
 #   env -u NO_COLOR PATH="/opt/homebrew/bin:$PATH" /opt/homebrew/bin/vhs docs/assets/chief-demo-styles.tape
 
@@ -15,6 +14,8 @@ Set Padding 20
 Set TypingSpeed 70ms
 Set Framerate 24
 Set Theme { "name": "Chief Dark", "background": "#1c1c1c", "foreground": "#e8e6e3", "black": "#1c1c1c", "red": "#e06c75", "green": "#98c379", "yellow": "#d19a66", "blue": "#61afef", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#e8e6e3", "brightBlack": "#5c6370", "brightRed": "#ff6b6b", "brightGreen": "#b6e890", "brightYellow": "#ffe066", "brightBlue": "#79b8ff", "brightMagenta": "#d2a8ff", "brightCyan": "#7fdbda", "brightWhite": "#ffffff" }
+# Keep what the clip types out of your shell history.
+Env HISTFILE "/dev/null"
 Env TERM "xterm-256color"
 Env LANG "en_US.UTF-8"
 
@@ -34,7 +35,7 @@ Tab
 Sleep 800ms
 Tab@300ms 2
 Sleep 1.5s
-Type "cl"
+Type "le"
 Tab
 Sleep 800ms
 Enter
@@ -42,7 +43,7 @@ Sleep 3s
 Type "clear"
 Enter
 Sleep 300ms
-Type "chief.config set prompt_style lea"
+Type "chief.config set prompt_style ch"
 Tab
 Sleep 800ms
 Enter

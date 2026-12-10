@@ -31,7 +31,7 @@ EOF
 cat > "$root/.chief_shared-config.sh" <<'EOF'
 # Chief settings for every host that uses this repo.
 CHIEF_CFG_BANNER_STYLE="compact"
-CHIEF_CFG_PROMPT_STYLE="blocks"
+CHIEF_CFG_PROMPT_STYLE="chief"
 CHIEF_CFG_CHECK_UPDATES=true
 EOF
 

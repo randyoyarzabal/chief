@@ -43,7 +43,7 @@ chief.[tab][tab]
 chief.update -?
 
 # Find where any function/alias is defined
-chief.whereis my_function
+chief.whereis chief.git_commit
 
 # Edit and auto-reload your bashrc
 chief.bashrc
@@ -63,17 +63,18 @@ chief.plugin mytools
 
 ```bash
 # Every setting: the value in effect and the layer it came from (host, shared, personal, default)
-chief.config list                   # same as chief.config set --list
+chief.config list                   # sorted A-Z; same as chief.config set --list
+chief.config list --file-order      # in config-file order, grouped by topic
 
 # Set configuration values
 chief.config set PROMPT true
 chief.config set default_editor_path "vim"
-chief.config set --shared prompt_style lean    # in the shared repo's settings (every host)
+chief.config set --shared prompt_right true    # in the shared repo's settings (every host)
 chief.config set --personal banner_style compact  # in your settings in the shared repo
 
 # Tab completion for chief.* commands (Bash 4+); plugins add words with chief.complete
 chief.config set completion true
-chief.complete lab.vm start stop status
+chief.complete mytools.vm start stop status
 
 # This host's config. Shared settings: chief.config shared
 chief.config [--code]
@@ -101,11 +102,11 @@ chief.plugin list             # List all available plugins
 # Enable/disable plugins (updates config; chief.reload to apply)
 chief.plugin disable core.ssl # Disable core (built-in) plugin
 chief.plugin enable core.ssl  # Re-enable core plugin
-chief.plugin disable bc      # Disable user plugin "bc"
+chief.plugin disable team    # Disable user plugin "team"
 chief.plugin status          # Show enabled/disabled state
 
 # Plugin discovery
-chief.whereis function_name   # Find where function is defined
+chief.whereis chief.git_commit # Find where a function is defined
 chief.help plugins            # Show plugin-provided commands
 
 # Plugin management
@@ -325,18 +326,22 @@ chief.type-writer <message> [delay_seconds]
 chief.etc_spinner <message> <command> <output_variable>
 ```
 
-### OpenShift Container Platform Management
+### Kubernetes and OpenShift (k8s plugin)
+
+Commands use `kubectl` on any Kubernetes cluster, or `oc` when `kubectl` is not installed. Those marked OpenShift only need `oc`. The old `chief.oc_*` names still work.
 
 ```bash
-# Cluster Authentication
-chief.oc_login <cluster_name> [options]
-  Options:
-    -kc                     Use kubeconfig authentication
-    -ka                     Use kubeadmin authentication
-    -i                      Skip TLS verification (insecure)
+# Where you are
+chief.k8s_whoami [-q|-j]                 # User, API server, context (console on OpenShift)
+chief.k8s_status --current [-q] [-t SEC] # Nodes, pods not running, recent warnings (+ cluster operators on OpenShift)
+
+# Network debugging (default image nicolaka/netshoot:latest)
+chief.k8s_debug-pod [-n ns] [--image IMG] [--node NODE] [--shell SH] [--keep]
+  Without --node: kubectl run --rm -it --restart=Never (pod deleted on exit)
+  With --node:    kubectl debug node/NODE -it (oc debug node/NODE); node files at /host
 
 # Certificate Management
-chief.oc_approve-csrs [options]
+chief.k8s_approve-csrs [options]
   Options:
     -a, --all               Approve all pending CSRs without confirmation
     -l, --list              List pending CSRs without approving
@@ -344,16 +349,28 @@ chief.oc_approve-csrs [options]
     -n, --dry-run          Show what would be approved without making changes
 
 # Resource Management
-chief.oc_show-stuck-resources <namespace> [options]
+chief.k8s_show-stuck-resources <namespace> [options]
   Options:
-    --fix                   Automatically remove finalizers from terminating resources
-    --dry-run              Show what would be fixed without making changes
+    -b, --before-delete [TYPE/NAME]  Read-only: finalizers, stuck terminating objects,
+                                     namespace conditions (exit 2 when something might block)
+    --fix                   Delete resources; remove finalizers from stuck ones
+    -n, --dry-run          Show what --fix would do without making changes
 
 # Namespace Management
-chief.oc_delete-stuck-ns <namespace> [options]
+chief.k8s_delete-stuck-ns <namespace> [options]
   Options:
-    --dry-run              Show what would be done without making changes
+    -n, --dry-run          Show what would be done without making changes
     --no-confirm           Skip confirmation prompts (dangerous)
+
+# OpenShift only
+chief.k8s_login <cluster_name> [options]
+  Options:
+    -kc                     Use kubeconfig authentication
+    -ka                     Use kubeadmin authentication
+    -i                      Skip TLS verification (insecure)
+chief.k8s_vault-kubeadmin <cluster_name>|-l
+chief.k8s_clean-olm [-n] [-s marketplace|lifecycle-manager|catalog]
+chief.k8s_status [-f PATTERN] [-o table|json|yaml]   # Vault cluster report
 ```
 
 ---
@@ -625,10 +642,14 @@ vault version
 echo "VAULT_ADDR=$VAULT_ADDR" "VAULT_TOKEN set=$([ -n \"$VAULT_TOKEN\" ] && echo yes || echo no)"
 ```
 
-#### Q: OpenShift functions not working
+#### Q: Kubernetes / OpenShift (k8s) functions not working
 
 ```bash
-# Check if OpenShift CLI is installed (optional dependency)
+# The k8s plugin uses kubectl, or oc when kubectl is missing (optional dependency)
+kubectl version --client
+kubectl config current-context    # chief.k8s_current shows the same
+# OpenShift-only commands (chief.k8s_login, chief.k8s_vault-kubeadmin, chief.k8s_clean-olm,
+# and chief.k8s_status without --current) also need oc:
 oc version --client
 
 # Install if needed:
@@ -734,10 +755,12 @@ ls -d /path/to/directory
 chief.etc_chmod-f -n 644 /path
 ```
 
-#### Q: OpenShift functions not working
+#### Q: Kubernetes / OpenShift (k8s) functions not working
 
 ```bash
-# Check if OpenShift CLI is installed
+# The k8s plugin uses kubectl, or oc when kubectl is missing
+kubectl version --client
+# OpenShift-only commands also need oc:
 oc version --client
 
 # Install if needed:
@@ -820,30 +843,57 @@ sudo mount -t cifs -v //server/share /mnt/share -o username=user
 
 #### Q: Chief loading slowly
 
+**Known issue: small machines.** Every program a shell starts (`git`, `curl`, even `tr`) costs a few milliseconds on a Raspberry Pi or a small VM, against well under one on a laptop. Chief's own loading avoids that since v3.3.2 (it starts almost no programs while loading), so most of what's left is what start-up is set to do. A Raspberry Pi 3 loads Chief in about 3 seconds; a current laptop in well under one.
+
+Measure first. A new login shell, start to prompt:
+
 ```bash
-# Disable non-essential features
-chief.config set banner false
-chief.config set hints false
-chief.config set check_updates false
-
-# Check for large plugin files
-find ~/chief_plugins -name "*.sh" -size +1M
-
-# Enable debug mode to identify bottlenecks
-export CHIEF_DEBUG=1
-source ~/.bash_profile
+time bash -lic exit
 ```
+
+Then turn off what you don't need on that machine. Each one is a setting (`chief.config set <name> false`):
+
+| Setting | What it costs at start-up |
+|---------|---------------------------|
+| `check_updates` | A network check of Chief's repository |
+| `plugins_check_updates` | A network check of your plugins repository |
+| `ssh_load_keys` | Starting `ssh-agent` and loading keys |
+| `secrets_load` | Decrypting your secrets file |
+| `git_prompt` | Reading git's prompt and completion scripts (and running `git` before every prompt) |
+| `alias` (set it empty) | Copying every `chief.*` command under the alias name (about 0.35 s on a Raspberry Pi 3) |
+| `completion` | Registering Tab completion for every command |
+| `banner` | Drawing the banner and its indicators |
+
+Commands in your shared profile or queued with `chief.on_startup` (a weather report, `neofetch`) run on every new terminal too.
+
+For one slow machine only, put the setting in the shared settings under a host check, so every other host keeps it:
+
+```bash
+# .chief_shared-config.sh (chief.config --shared)
+if chief.host_is rackpi; then
+  CHIEF_CFG_CHECK_UPDATES=false
+  CHIEF_CFG_ALIAS=""
+fi
+```
+
+To see where the time goes, line by line:
+
+```bash
+PS4='+ $EPOCHREALTIME ${BASH_SOURCE##*/}:$LINENO ' bash -lixc exit 2> /tmp/chief-trace.txt
+```
+
+Each line starts with the time it ran; a big jump between two lines is the slow one.
 
 ### Advanced Debugging
 
-#### Enable Debug Mode
+#### See what Chief loads
 
 ```bash
-# Enable debug output
-export CHIEF_DEBUG=1
-source ~/.bash_profile
+# Print each loading step (plugins loaded and turned off, settings layers) in new terminals
+chief.config set verbose true
 
-# This shows detailed loading information
+# Or trace every line of start-up
+bash -lixc exit 2> /tmp/chief-trace.txt
 ```
 
 #### Check Dependencies

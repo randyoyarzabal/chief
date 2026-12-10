@@ -4,7 +4,8 @@
 
 
 
-[![GitHub release](https://badgen.net/static/Download%20Release/v3.3.1/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.3.2-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.3.1/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
+
+[![GitHub release](https://badgen.net/static/Download%20Release/v3.4.0/blue)](https://github.com/randyoyarzabal/chief/releases/latest) [![Dev Branch](https://badgen.net/static/Dev%20Branch/v3.4.1-dev/orange)](https://github.com/randyoyarzabal/chief/tree/dev) [![Main Branch](https://badgen.net/static/Stable/v3.4.0/green)](https://github.com/randyoyarzabal/chief) [![Documentation](https://badgen.net/static/Documentation/chief.randyo.dev/blue)](https://chief.randyo.dev) [![CI](https://badgen.net/github/checks/randyoyarzabal/chief/main/test?label=CI&cache=300)](https://github.com/randyoyarzabal/chief/actions/workflows/test.yml?query=branch%3Amain)
 
 Chief is a Bash library for your functions, aliases, and tools. One command sets it up on a single machine. A git repo keeps the settings, the start-up profile, and the opt-in features you turn on in sync on every other machine.
 
@@ -103,8 +104,8 @@ chief.help
 # See available user and core plugin tools
 chief.help plugins
 
-# Find any function, alias or environment variable
-chief.whereis git_status
+# Find any function, alias or variable
+chief.whereis chief.git_commit
 
 # Create a custom function
 chief.plugin mytools
@@ -113,13 +114,32 @@ chief.plugin mytools
 ## Key Features
 
 - **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
+- **Tab completion everywhere** - Every Chief command completes its subcommands and `--options`, setting names and their values, plugin names, git branches and tags, SSH hosts and keys, and Kubernetes contexts and namespaces. Anywhere else, Tab completes file paths as usual. Your own plugin commands get the same with one line ([below](#tab-completion))
 - **Vault System** - Encrypt sensitive environment variables
-- **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
-- **Git-Aware Prompts** - Branch and status in the prompt, in four styles: legacy, blocks, classic and lean ([see them](https://chief.randyo.dev/configuration.html#prompt-styles))
-- **Tab Completion** - Options, setting names and their values, plugin names (opt-in: `chief.config set completion true`)
+- **Enterprise-Ready Tools** - Built-in Kubernetes/OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
+- **Git-Aware Prompts** - Branch and status in the prompt, in two styles that need no special font: chief and legacy ([see them](https://chief.randyo.dev/configuration.html#prompt-styles))
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
 - **Plugin Architecture** - Organize tools into reusable, shareable plugins
+
+## Tab completion
+
+Turn it on once (Bash 4+):
+
+```bash
+chief.config set completion true
+```
+
+Then Tab completes what each command takes: `chief.config set <Tab>` lists the settings and `chief.config set prompt_style <Tab>` their values, `chief.plugin <Tab>` its subcommands, `chief.git_delete-branch <Tab>` your branches, `chief.k8s_use <Tab>` your contexts. Typing `-` first lists a command's options, read from its own help, so they never drift from it. Where Chief has nothing to offer, Tab completes file paths as usual. It works with your alias too (`cf.*`), and survives `chief.reload`.
+
+**In your own plugins**, one line after the function does the same:
+
+```bash
+function mytools.vm() { ... }
+chief.complete mytools.vm start stop status
+```
+
+Its `--options` complete from its help on `-`, and words already on the line aren't offered again. A plugin made with `chief.plugin <name>` has this already. See [Tab completion for your commands](https://chief.randyo.dev/plugin-development#tab-completion-for-your-commands).
 
 ## A plugin in its own repo
 
@@ -127,10 +147,10 @@ chief.plugin mytools
 
 ```bash
 chief.plugin link ~/code/weather
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/team_chief-plugin.sh
 ```
 
-A symlink in the plugins directory is not loaded (since v3.3.1). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error.
+A symlink in the plugins directory is not loaded (since v3.4.0). Chief warns once per shell, and `chief.plugin status` marks it "not loaded (symlink; use chief.plugin link)". Run `chief.plugin link` on the package folder or the bare `<name>_chief-plugin.sh` file, then remove the symlink. A link whose target is missing is skipped, with no error.
 
 ## Available Plugins
 
@@ -158,20 +178,24 @@ Off by default; enable with `chief.plugin enable core.vault`.
 - `chief.vault_write-secret` - Write secret to HashiCorp Vault KV
 - `chief.vault_list-secrets` - List keys or paths in HashiCorp Vault KV
 
-### OpenShift/Kubernetes Plugin (10 functions) — opt-in
+### Kubernetes/OpenShift Plugin (17 functions) — opt-in
 
-Off by default; enable with `chief.plugin enable core.openshift`.
+Off by default; enable with `chief.plugin enable core.k8s`. Commands use `kubectl` against any Kubernetes cluster (kind, minikube, k3d, a lab cluster, EKS, OpenShift), or `oc` when `kubectl` is not installed. The ones marked *OpenShift only* need `oc` and stop with one error on other clusters. The old `chief.oc_*` names still work and print a one-time rename note.
 
-- `chief.oc_get-all-objects` - Comprehensive resource discovery with filtering
-- `chief.oc_clean-olm` - OLM cleanup with selective targeting
-- `chief.oc_clean-replicasets` - Clean up old replica sets with safety checks
-- `chief.oc_show-stuck-resources` - Troubleshoot stuck resources with auto-fix
-- `chief.oc_delete-stuck-ns` - Force delete terminating namespaces
-- `chief.oc_approve-csrs` - Batch CSR approval with interactive mode
-- `chief.oc_login` - Enhanced login with context management
-- `chief.oc_vault-kubeadmin` - Display kubeadmin credentials from Vault
-- `chief.oc_whoami` - Show current user, API server, and console information
-- `chief.oc_status` - Status report across the clusters found in Vault
+- `chief.k8s_ctx` / `chief.k8s_use` / `chief.k8s_current` - List, switch, and show kubeconfig contexts (local clusters tagged)
+- `chief.k8s_ns` / `chief.k8s_pods` / `chief.k8s_k` - Namespace on the context, list pods, run kubectl
+- `chief.k8s_whoami` - Current user, API server, context (and console on OpenShift)
+- `chief.k8s_status --current` - Health of the current cluster: nodes, pods not running, recent warnings (plus cluster operators on OpenShift)
+- `chief.k8s_debug-pod` - Throwaway pod with network tools and a shell; `--node` debugs a node (`kubectl debug node/…`, node files at `/host`)
+- `chief.k8s_get-all-objects` - Every object in a namespace, across all listable resource types
+- `chief.k8s_show-stuck-resources` - What keeps a namespace or resource from deleting (`--before-delete`, read-only), and cleanup with `--fix`
+- `chief.k8s_delete-stuck-ns` - Force delete a namespace stuck in Terminating
+- `chief.k8s_clean-replicasets` - Clean up zero-replica ReplicaSets with safety checks
+- `chief.k8s_approve-csrs` - Approve pending CSRs, interactively or in batch
+- `chief.k8s_login` - *OpenShift only:* `oc login` with credentials from Vault
+- `chief.k8s_vault-kubeadmin` - *OpenShift only:* kubeadmin credentials from Vault
+- `chief.k8s_clean-olm` - *OpenShift only:* OLM cleanup with selective targeting
+- `chief.k8s_status` - *OpenShift only:* status report across the clusters found in Vault
 
 ### SSL/TLS Plugin (5 functions)
 
@@ -260,7 +284,7 @@ Off by default; enable with `chief.plugin enable core.aws`.
 - **Oh My Bash, Starship, or your own prompt**: Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
 - **Easy removal**: `chief.uninstall` removes Chief and leaves the rest of your shell setup
 - **Dry-run**: Destructive commands take `--dry-run` or `-n`, so you can preview them first
-- **Opt-in extras**: AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
+- **Opt-in extras**: AWS, Kubernetes/OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ## Bug Reports & Support
 
@@ -288,7 +312,7 @@ This helps us quickly identify and fix issues!
 
 **[Quick Start Guide](https://chief.randyo.dev/getting-started)** - Get productive in 5 minutes
 
-**[Plugin Development](https://chief.randyo.dev/plugin-development)** - Create and share your own plugins
+**[Plugin Development](https://chief.randyo.dev/plugin-development)** - Create and share your own plugins (in short at the prompt: `chief.help plugin-dev`)
 
 **[AGENTS.md](AGENTS.md)** - Conventions for agents and contributors: user, contrib, core, and dev plugins. Attach this file when the workspace is not the Chief repo.
 

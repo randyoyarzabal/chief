@@ -142,10 +142,10 @@ cd chief
   - Used for encrypting/decrypting secrets in Chief configurations
   - If not installed, vault functions will show helpful error messages
 
-- **OpenShift CLI (oc)** - Required only for OpenShift-related functions (`chief.oc.*`)
-  - `oc` command must be in PATH
-  - Used for OpenShift cluster operations and authentication
-  - If not installed, OpenShift functions will show helpful error messages
+- **kubectl** (or the **OpenShift CLI, oc**) - Required only for the k8s plugin (`chief.k8s_*`)
+  - Commands use `kubectl` against any Kubernetes cluster, or `oc` when `kubectl` is not installed
+  - `oc` is needed only for the OpenShift-only commands (`chief.k8s_login`, `chief.k8s_vault-kubeadmin`, `chief.k8s_clean-olm`, and the Vault report in `chief.k8s_status`)
+  - If neither is installed, the commands print one error and return 1
 
 ### Version Compatibility
 
@@ -154,7 +154,8 @@ cd chief
 | Bash | 4.0 | 5.0+ | Associative arrays, process substitution |
 | Git | 2.0 | Latest | Clone, fetch, submodules |
 | Ansible Core | 2.9 | Latest | Optional - vault functions only |
-| OpenShift CLI (oc) | 4.0 | Latest | Optional - OpenShift functions only |
+| kubectl | 1.20 | Latest | Optional - k8s plugin only (`chief.k8s_debug-pod --node` needs 1.20+) |
+| OpenShift CLI (oc) | 4.0 | Latest | Optional - OpenShift-only k8s commands |
 
 ### macOS: install a newer Bash
 
@@ -196,8 +197,9 @@ git --version
 # Check ansible (optional)
 ansible-vault --version 2>/dev/null || echo "Ansible not installed (optional)"
 
-# Check OpenShift CLI (optional)
-oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional)"
+# Check kubectl / OpenShift CLI (optional, k8s plugin)
+kubectl version --client 2>/dev/null || echo "kubectl not installed (optional)"
+oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional, OpenShift-only commands)"
 ```
 
 ---
@@ -210,7 +212,7 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional)"
 - **Oh My Bash, Starship, or your own prompt** - Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
 - **Easy removal** - `chief.uninstall` removes Chief and leaves the rest of your shell setup
 - **Dry-run** - Destructive commands take `--dry-run` or `-n`, so you can preview them first
-- **Opt-in extras** - AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
+- **Opt-in extras** - AWS, Kubernetes/OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ### Compatibility Notes
 
@@ -258,7 +260,7 @@ grep "^CHIEF_CFG_" "$CHIEF_CONFIG"
 chief.help search
 
 # Find where functions are defined
-chief.whereis git_status
+chief.whereis chief.git_commit
 
 # List all available plugins
 chief.plugin -?

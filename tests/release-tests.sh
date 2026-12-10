@@ -14,7 +14,7 @@
 #   - dry run and status change nothing
 #   - a full publish: release on main, tag, GitHub release, next -dev cycle on dev
 #   - re-running after success, and resuming after a failed step
-#   - the retarget hint in chief.release status: its printed commands, run as-is, work
+#   - chief.release retarget (and its hint in chief.release status): checks, dry run, rename, push
 #   - a review-required main: stops with a hint, then merges with --admin
 #   - resuming a run that stopped between starting the next -dev version and committing it
 #   - release and next-dev commits hold only the bump's files; stray changes stop them
@@ -61,6 +61,9 @@ is()           { eval "[[ $1 ]]"; }   # check "label" is '<[[ ]] expression>'; s
 not_contains() { ! grep -qF -- "$2" "$1"; }
 
 # Isolated git config: no signing, fixed identity, nothing from the user's ~/.gitconfig.
+# The terminal tests type commands into interactive shells (bash -i): keep them out of your
+# shell history (~/.bash_history). Inherited by every shell these tests start.
+export HISTFILE=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL="$TEMP_DIR/gitconfig"
 
@@ -124,6 +127,15 @@ case "$1 $2" in
     fi
     if [[ -f "$S/no_checks" ]]; then echo "no checks reported on the 'dev' branch" >&2; exit 1; fi
     printf 'test\tpass\t1m\thttps://example.com/run/1\n'; exit 0 ;;
+  # dev_ci_passed: the test workflow passed on dev (gh run list, after --jq).
+  "run list")  [[ -f "$S/dev_ci_passed" ]] && echo "completed success"; exit 0 ;;
+  # required_checks: main's branch rules require one status check; otherwise not protected.
+  "api repos/test/chief/branches/main/protection/required_status_checks")
+    if [[ -f "$S/required_checks" ]]; then echo 1; exit 0; fi
+    echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
+  # The same through a ruleset (required_checks_ruleset).
+  "api repos/test/chief/rules/branches/main")
+    if [[ -f "$S/required_checks_ruleset" ]]; then echo 1; else echo 0; fi; exit 0 ;;
   "pr view")   if [[ -f "$S/require_review" ]]; then echo REVIEW_REQUIRED; else echo APPROVED; fi; exit 0 ;;
   "pr merge")
     if [[ -f "$S/fail_merge_once" ]]; then rm -f "$S/fail_merge_once"; echo "merge blocked (stub)" >&2; exit 1; fi
@@ -249,7 +261,7 @@ while time.time() - t0 < 25:
         if not d:
             break
         buf += d
-        if not sent and b"[y/N]" in buf:
+        if not sent and b"]o): " in buf:
             time.sleep(0.3); os.write(fd, b"y\n"); sent = True
     elif os.waitpid(pid, os.WNOHANG)[0]:
         break
@@ -291,12 +303,12 @@ for l in lines:
     if l.strip():
         print(l)
 PY
-    check "prompt showed [y/N] and was answered" contains "$TEMP_DIR/out.log" "PROMPT_SEEN"
+    check "prompt showed ([y]es or [N]o) and was answered" contains "$TEMP_DIR/out.log" "PROMPT_SEEN"
     check "live list shows every step once"   [ "$(grep -c '✓ First' "$TEMP_DIR/out.log")" -eq 1 ]
     check "answered step completed once"      [ "$(grep -c '✓ Commit' "$TEMP_DIR/out.log")" -eq 1 ]
     check "live list finished all steps"      contains "$TEMP_DIR/out.log" "  ✓ Last"
     check "long finished line kept in full"   bash -c "tr -d '\\n' < '$TEMP_DIR/out.log' | grep -qF 'fairly long detail that does not fit'"
-    check "prompt cleared after the answer"   not_contains "$TEMP_DIR/out.log" "[y/N]"
+    check "prompt cleared after the answer"   not_contains "$TEMP_DIR/out.log" "]o): "
     check "step output kept off the screen"   not_contains "$TEMP_DIR/out.log" "stray-tty-write"
     echo ""
 }
@@ -338,8 +350,8 @@ while time.time() - t0 < 30:
         if not d:
             break
         buf += d
-        if buf.count(b"[y/N]") > answered:
-            answered = buf.count(b"[y/N]"); time.sleep(0.3); os.write(fd, b"y\n")
+        if buf.count(b"]o): ") > answered:
+            answered = buf.count(b"]o): "); time.sleep(0.3); os.write(fd, b"y\n")
     elif os.waitpid(pid, os.WNOHANG)[0]:
         break
 # Virtual H-row screen with scrollback: the cursor can't go above the visible top.
@@ -758,6 +770,39 @@ test_resume_after_next_dev_bump() {
 
 # On a fresh scratch project: no CI checks, --no-ci, a merge whose gh call fails after
 # merging, main moving on (a hotfix that also drops the release notes), then recovery.
+test_ci_skip() {
+    log_info "publish: skips the CI wait when dev's CI already passed (and only then)"
+    setup
+    touch "$TEMP_DIR/gh/dev_ci_passed" "$TEMP_DIR/gh/required_checks" "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "main requires checks: it waits"         contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+
+    rm -f "$TEMP_DIR/gh/required_checks"; touch "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "dev passed, version-only commit: skipped" contains "$TEMP_DIR/out.log" "↷ Wait for CI (not needed: dev's CI passed on"
+    check "and it still merges after that"         contains "$TEMP_DIR/out.log" "✗ Merge into main"
+
+    touch "$TEMP_DIR/gh/required_checks_ruleset" "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "a ruleset requires checks: it waits"    contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+    rm -f "$TEMP_DIR/gh/required_checks_ruleset"
+
+    touch "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes --wait-ci
+    check "--wait-ci always waits"                 contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+
+    rm -f "$TEMP_DIR/gh/dev_ci_passed"; touch "$TEMP_DIR/gh/fail_merge_once"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "dev's CI not passed: it waits"          contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+
+    touch "$TEMP_DIR/gh/dev_ci_passed" "$TEMP_DIR/gh/fail_merge_once"
+    remote_commit main "Hotfix on main" "echo fix > hotfix.txt && git add hotfix.txt"
+    run_chief chief.release publish --next v9.8.1 --yes
+    check "main has a commit dev lacks: it waits"  contains "$TEMP_DIR/out.log" "✓ Wait for CI (1 of 1 checks passed)"
+    rm -f "$TEMP_DIR/gh/fail_merge_once" "$TEMP_DIR/gh/dev_ci_passed"
+    echo ""
+}
+
 test_recovery() {
     log_info "recovery: no CI checks, merge reported failed, main moved on, notes missing"
     setup
@@ -862,7 +907,7 @@ NOTES
 }
 
 test_retarget_hint() {
-    log_info "retarget hint: switch the cycle from v9.8.1 to v9.9.0, then release it"
+    log_info "chief.release retarget: switch the cycle from v9.8.1 to v9.9.0, then release it"
     local work="$TEMP_DIR/work"
     # Some work on the cycle, including release notes we must not lose
     echo "- retarget marker note" >> "$work/release-notes/v9.8.1-dev.md"
@@ -870,11 +915,24 @@ test_retarget_hint() {
 
     run_chief chief.release status
     check "status shows the retarget hint"        contains "$TEMP_DIR/out.log" "Change the version this cycle releases (e.g. v9.8.1 → v9.9.0)"
-    # Run the hint's commands exactly as printed
-    sed -n '/Change the version this cycle releases/,$p' "$TEMP_DIR/out.log" | sed -n 's/^    //p' > "$TEMP_DIR/retarget.sh"
-    check "hint has the four commands"            [ "$(wc -l < "$TEMP_DIR/retarget.sh" | tr -d ' ')" -eq 4 ]
-    (set -e; source "$TEMP_DIR/retarget.sh") >/dev/null 2>&1
-    check "hint commands ran cleanly"             [ $? -eq 0 ]
+    check "hint names the command"                contains "$TEMP_DIR/out.log" "chief.release retarget v9.9.0"
+    run_chief chief.release retarget v9.8.0 --yes
+    check "retarget refuses a version not newer than main" [ $? -ne 0 ]
+    run_chief chief.release retarget v9.9.0 --dry-run
+    check "retarget --dry-run succeeds"           [ $? -eq 0 ]
+    check "dry run changes nothing"               is '-f "$work/release-notes/v9.8.1-dev.md" && "$(remote_version dev)" == "v9.8.1-dev"'
+    run_chief chief.release retarget v9.9.0
+    check "retarget without --yes (no terminal) stops" [ $? -ne 0 ]
+    check "and changes nothing"                   [ -f "$work/release-notes/v9.8.1-dev.md" ]
+    echo "- uncommitted" >> "$work/release-notes/v9.8.1-dev.md"
+    run_chief chief.release retarget v9.9.0 --yes
+    check "uncommitted notes stop the retarget"   [ $? -ne 0 ]
+    git -C "$work" checkout -q -- release-notes/v9.8.1-dev.md
+    echo "draft" > "$work/docs/wip-draft.md"
+    run_chief chief.release retarget v9.9.0 --yes
+    check "retarget ran cleanly"                  [ $? -eq 0 ]
+    check "a stray file is not committed"         bash -c "! git -C '$TEMP_DIR/remote.git' show dev:docs/wip-draft.md >/dev/null 2>&1"
+    rm -f "$work/docs/wip-draft.md"
     check "dev is now v9.9.0-dev"                 [ "$(remote_version dev)" == "v9.9.0-dev" ]
     check "notes renamed with content kept"       bash -c "git -C '$TEMP_DIR/remote.git' show dev:release-notes/v9.9.0-dev.md | grep -qF 'retarget marker note'"
     check "dev badge retargeted"                  bash -c "git -C '$TEMP_DIR/remote.git' show dev:README.md | grep -qF '/static/Dev%20Branch/v9.9.0-dev/'"
@@ -952,6 +1010,7 @@ main() {
     test_rerun_after_success
     test_resume_after_next_dev_bump
     test_retarget_hint
+    test_ci_skip
     test_recovery
     test_tidy_notes
 

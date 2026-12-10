@@ -39,9 +39,10 @@
 source "${CHIEF_PATH}/VERSION"
 CHIEF_PLUGINS_CORE="${CHIEF_PATH}/libs/core/plugins"
 CHIEF_PLUGIN_SUFFIX="_chief-plugin.sh"
-# Core plugins that need tools or accounts most users don't have (aws, openshift, vault) are
+# Core plugins that need tools or accounts most users don't have (aws, k8s, vault) are
 # simply listed in the template's CHIEF_CFG_PLUGINS_DISABLED_CORE, so new installs start with
 # them off. One rule for every core plugin: loaded unless it's in the disabled list.
+# (k8s was openshift before v3.3.2; chief.config migrate rewrites the old name in disabled lists.)
 # Contrib plugins: optional plugins shipped with Chief for specific teams or workflows.
 # Chief scans this directory on every load, but every contrib plugin is OFF until
 # `chief.plugin enable contrib.<name>` (persisted in CHIEF_CFG_PLUGINS_ENABLED_CONTRIB).
@@ -109,38 +110,34 @@ function __chief_is_disconnected_mode() {
   return 1  # false - connected mode (git repository present)
 }
 
-#  Note: this only applied to any function/alias starting with "chief."
 function __chief_load_file() {
   # Usage: __chief_load_file <source_file>
-  # 
-  # Developer usage: Sources a file with optional alias substitution
-  # - If CHIEF_CFG_ALIAS is set, creates a temporary file with chief.* functions renamed to the alias
-  # - Sources both the aliased version and original version to ensure compatibility
-  # - Used internally by __chief_load_library() to load configuration and library files
+  #
+  # Developer usage: Sources a file once, then refreshes the alias form of chief.* (see
+  # __chief_alias_apply). __chief_load_library sets __CHIEF_ALIAS_DEFER and makes the alias
+  # form once, after everything is loaded.
   #
   # Arguments:
   #   source_file - Path to the file to be sourced
-  
-  local source_file=${1} # File to source
+  source "${1}"
+  [[ -n ${__CHIEF_ALIAS_DEFER:-} ]] || __chief_alias_apply
+}
 
-  if [[ -n ${CHIEF_CFG_ALIAS} ]]; then
-    # Substitute chief.* with alias if requested
-    local alias tmp_lib
-    alias=$(__chief_lower "${CHIEF_CFG_ALIAS}")
-
-    # A private temp file (mktemp creates it mode 600), written in one pass and always removed:
-    # no "sed -i.bak" copy is left behind in /tmp.
-    tmp_lib="$(__chief_get_tmpfile)" || return 1
-    sed -e "s/function chief\./function $alias./g" -e "s/alias chief\./alias $alias./g" \
-      -- "${source_file}" >"${tmp_lib}"
-
-    source "${tmp_lib}" &> /dev/null # Source the library as its alias and
-    # Suppress output because it will be loaded a second time as "chief.*"
-
-    rm -f -- "${tmp_lib}"
+# CHIEF_CFG_ALIAS (e.g. cf): define <alias>.* for every chief.* function and alias, calling the
+# same code. Copies what is loaded in one pass instead of reading every file a second time.
+function __chief_alias_apply() {
+  [[ -n ${CHIEF_CFG_ALIAS:-} ]] || return 0
+  local alias fns
+  alias="$(__chief_lower "${CHIEF_CFG_ALIAS}")"
+  if [[ ! "$alias" =~ ^[a-z][a-z0-9_-]*$ ]] || [[ "$alias" == chief ]]; then
+    [[ "$alias" == chief ]] && return 0
+    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_ALIAS='${CHIEF_CFG_ALIAS}' isn't a valid name (a letter, then letters, digits, _ or -). No alias set." >&2
+    return 1
   fi
-  # Always source the library as "chief." to ensure all functions are available.
-  source "${source_file}"
+  fns="$(compgen -A function chief.)"
+  # declare -f prints each function's first line as "chief.name () " at column 0.
+  [[ -n "$fns" ]] && eval "$(declare -f ${fns} | sed "s/^chief\.\([^ ]*\) () \$/${alias}.\1 () /")"
+  eval "$(alias -p | sed -n "s/^alias chief\./alias ${alias}./p")"
 }
 
 function __chief_load_library() {
@@ -164,10 +161,16 @@ function __chief_load_library() {
   # chief.sh sets this. A caller that sourced the library directly did not, and
   # reloading then tried to source an empty path.
   [[ -n ${CHIEF_LIBRARY:-} ]] || CHIEF_LIBRARY="${CHIEF_PATH}/libs/core/chief_library.sh"
-  unset CHIEF_CFG_ALIAS
-  [[ -f ${CHIEF_CONFIG} ]] && __chief_load_file "${CHIEF_CONFIG}"
-
-  __chief_load_file ${CHIEF_LIBRARY} 
+  # The alias form of chief.* is made once, at the end, not after each file.
+  __CHIEF_ALIAS_DEFER=1
+  # At start-up chief.sh has just sourced the config and this library: don't read them again.
+  if [[ -z ${__CHIEF_STARTUP:-} ]]; then
+    unset CHIEF_CFG_ALIAS
+    if [[ -f ${CHIEF_CONFIG} ]] && __chief_source_if_valid "${CHIEF_CONFIG}" "this host's config ($(__chief_tilde "${CHIEF_CONFIG}"))"; then
+      [[ -n ${__CHIEF_ALIAS_DEFER:-} ]] || __chief_alias_apply
+    fi
+    __chief_load_file ${CHIEF_LIBRARY}
+  fi
 
   # Shared and personal settings from the shared repo, on top of this host's config.
   __chief_apply_layered_config
@@ -200,13 +203,21 @@ function __chief_load_library() {
   fi
 
   __chief_print_shared_secrets_summary "$1"
+  unset __CHIEF_ALIAS_DEFER
+  __chief_alias_apply
   # Tab completion for chief.* (and the alias form), after every command is defined.
   __chief_complete_register
   __chief_framework_print "library reloaded." "$1"
   # Job control was already off in a non-interactive shell. Restoring it only
   # when this reload turned it off keeps a successful reload from returning failure.
-  if $__chief_monitor; then
+  # During first start-up (__CHIEF_STARTUP), leave monitor off: chief.sh still runs the
+  # SSH spinner, update checks, hostname, and chief.on_startup (e.g. curl/wttr). Putting
+  # job control back here makes macOS bash print "child setpgid: Operation not permitted"
+  # for those. chief.sh restores it after __chief_run_on_startup.
+  if $__chief_monitor && [[ -z ${__CHIEF_STARTUP:-} ]]; then
     set -m
+  elif $__chief_monitor; then
+    __CHIEF_STARTUP_RESTORE_MONITOR=1
   fi
 }
 
@@ -340,7 +351,11 @@ function __chief_lower() {
   #   string - Text to convert to lowercase
   
   local valStr=$1
-  valStr=$(echo $valStr | awk '{print tolower($0)}')
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    valStr="${valStr,,}"
+  else
+    valStr=$(echo $valStr | awk '{print tolower($0)}')
+  fi
   echo $valStr
 }
 
@@ -374,7 +389,11 @@ function __chief_upper() {
   #   string - Text to convert to uppercase
   
   local valStr=$1
-  valStr=$(echo $valStr | awk '{print toupper($0)}')
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    valStr="${valStr^^}"
+  else
+    valStr=$(echo $valStr | awk '{print toupper($0)}')
+  fi
   echo $valStr
 }
 
@@ -412,7 +431,17 @@ function __chief_this_file() {
   #
   # Returns:
   #   Absolute path to the specified file
-  echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  # Every plugin calls this while loading: string operations, and a cd only when needed.
+  local f="$1" dir="." base="$1"
+  if [[ "$f" == */* ]]; then
+    dir="${f%/*}" base="${f##*/}"
+    [[ -n "$dir" ]] || dir="/"
+  fi
+  if [[ "$dir" == /* && "/${dir}/" != *"/./"* && "/${dir}/" != *"/../"* && "$dir" != *//* ]]; then
+    echo "${dir%/}/${base}"
+  else
+    echo "$(cd "$dir" && pwd)/${base}"
+  fi
 }
 
 # Edit a file and reload into memory if changed.
@@ -473,6 +502,35 @@ function __chief_get_default_editor() {
   echo "vi"
 }
 
+# 0 on WSL. uname says Linux; the terminal that draws the prompt is the Windows client.
+function __chief_is_wsl() {
+  [[ -n ${WSL_DISTRO_NAME:-} || -n ${WSL_INTEROP:-} ]] && return 0
+  [[ -r /proc/version ]] && grep -qi microsoft /proc/version 2>/dev/null
+}
+
+# Run an editor on a file. A missing command is an error, not a hang. On WSL,
+# cursor/code --wait talks to the Windows client and often never returns, so the
+# terminal editor is used instead. Usage: __chief_editor_run <command> <file>
+function __chief_editor_run() {
+  local editor="$1" file="$2" bin fallback
+  bin="${editor%% *}"
+  if [[ -z "$bin" ]] || ! command -v "$bin" >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} editor not found: ${bin:-"(none)"}. Set CHIEF_CFG_DEFAULT_EDITOR_PATH or \$EDITOR." >&2
+    return 1
+  fi
+  if __chief_is_wsl && [[ "$editor" == *"--wait"* && ( "$bin" == cursor || "$bin" == code ) ]]; then
+    fallback="$(EDITOR= VISUAL= CHIEF_CFG_DEFAULT_EDITOR_PATH= __chief_get_default_editor)"
+    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${bin} --wait does not return on WSL (the Windows client never signals that the tab closed). Using ${fallback} instead." >&2
+    editor="$fallback"
+    bin="${editor%% *}"
+    if ! command -v "$bin" >/dev/null 2>&1; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} editor not found: ${bin}." >&2
+      return 1
+    fi
+  fi
+  ${editor} "$file"
+}
+
 function chief.edit-file() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <file> [options]
 
@@ -507,13 +565,13 @@ chief.bash_profile, chief.bashrc and chief.profile always source their file afte
 "
 
   if [[ $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
   if [[ -z "$1" ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} File path is required"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
 
@@ -530,7 +588,7 @@ chief.bash_profile, chief.bashrc and chief.profile always source their file afte
       ;;
     *)
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $2"
-      echo -e "${USAGE}"
+      __chief_help_print "${USAGE}"
       return 1
       ;;
   esac
@@ -575,11 +633,11 @@ function __chief_edit_file() {
   
   if [[ ${PLATFORM} == "MacOS" ]]; then
     date1=$(stat -L -f "%Sm" -t "%Y%m%dT%H%M%S" "$file")
-    ${editor_cmd} ${file}
+    __chief_editor_run "$editor_cmd" "$file" || return 1
     date2=$(stat -L -f "%Sm" -t "%Y%m%dT%H%M%S" "$file")
   else
     date1=$(stat -L -c %y "$file")
-    ${editor_cmd} ${file}
+    __chief_editor_run "$editor_cmd" "$file" || return 1
     date2=$(stat -L -c %y "$file")
   fi
 
@@ -594,9 +652,12 @@ function __chief_edit_file() {
         return 0
         ;;
       reload)
+        # Don't load a file that doesn't parse. Caller puts the previous copy back (return 2).
+        __chief_shell_syntax "$file" || return 2
         __chief_load_library --verbose
         ;;
       *)
+        __chief_shell_syntax "$file" || return 2
         __chief_load_file "${file}"
         ;;
     esac
@@ -795,6 +856,13 @@ function __chief_apply_config_renames() {
     [[ -n "${!old+x}" ]] || continue
     printf -v "$new" '%s' "${!old}"
   done < <(__chief_get_config_renames)
+  # Plugin id rename (openshift → k8s): until chief.config migrate rewrites the file, treat the
+  # old name in disabled/enabled lists as the new one so the plugin stays off (or on) as before.
+  local _v
+  for _v in CHIEF_CFG_PLUGINS_DISABLED_CORE CHIEF_CFG_PLUGINS_DISABLED_USER CHIEF_CFG_PLUGINS_ENABLED_CONTRIB; do
+    [[ -n "${!_v+x}" && "${!_v}" == *openshift* ]] || continue
+    printf -v "$_v" '%s' "${!_v//openshift/k8s}"
+  done
 }
 
 # Settings no layer set (not this host's config, the shared settings or yours) get the template's
@@ -816,6 +884,32 @@ function __chief_apply_template_defaults() {
   done < "$tpl"
 }
 
+# 0 when <file> is valid Bash. On failure, prints bash's message and returns 1.
+# <label> is the name in the error (the file's path when omitted).
+# Usage: __chief_shell_syntax <file> [label]
+function __chief_shell_syntax() {
+  local file="$1" label="${2:-}" err
+  [[ -f "$file" ]] || return 0
+  err="$(bash -n "$file" 2>&1)" && return 0
+  [[ -n "$label" ]] || label="$(__chief_tilde "$file")"
+  echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${label} has a shell syntax error:" >&2
+  printf '%s\n' "$err" >&2
+  return 1
+}
+
+# Source <file> only when it parses. A syntax error is reported and the file is skipped,
+# so one broken config or profile does not run and does not stop the rest of start-up.
+# Usage: __chief_source_if_valid <file> <what>
+function __chief_source_if_valid() {
+  local file="$1" what="$2"
+  [[ -f "$file" ]] || return 0
+  if ! __chief_shell_syntax "$file" "$what"; then
+    echo -e "  Not loaded. Fix the syntax, then open a new terminal." >&2
+    return 1
+  fi
+  source "$file"
+}
+
 # Layer settings on top of this host's config: shared (.chief_shared-config.sh), then yours
 # (users/<user>/config.sh). Later layers win; host exceptions go inside them with chief.host_is.
 # Records the layers used in CHIEF_CONFIG_LAYERS (e.g. "local shared personal").
@@ -833,14 +927,16 @@ function __chief_apply_layered_config() {
     keep[$var]="${!var-__chief_unset__}"
   done
   if [[ -f "$dir/.chief_shared-config.sh" ]]; then
-    source "$dir/.chief_shared-config.sh"
-    __chief_restore_local_only keep
-    layers+=" shared"
+    if __chief_source_if_valid "$dir/.chief_shared-config.sh" "shared settings ($(__chief_tilde "$dir/.chief_shared-config.sh"))"; then
+      __chief_restore_local_only keep
+      layers+=" shared"
+    fi
   fi
   if [[ -n "$user_dir" && -f "$user_dir/config.sh" ]]; then
-    source "$user_dir/config.sh"
-    __chief_restore_local_only keep
-    layers+=" personal"
+    if __chief_source_if_valid "$user_dir/config.sh" "your settings ($(__chief_tilde "$user_dir/config.sh"))"; then
+      __chief_restore_local_only keep
+      layers+=" personal"
+    fi
   fi
   CHIEF_CONFIG_LAYERS="$layers"
 }
@@ -868,24 +964,31 @@ function __chief_run_shared_profile() {
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" ]] || return 0
   if [[ -f "$dir/.chief_shared-profile.sh" ]]; then
-    source "$dir/.chief_shared-profile.sh"
-    ran+=" shared"
+    if __chief_source_if_valid "$dir/.chief_shared-profile.sh" "shared profile ($(__chief_tilde "$dir/.chief_shared-profile.sh"))"; then
+      ran+=" shared"
+    fi
   fi
   user_dir="$(__chief_user_dir)"
   if [[ -n "$user_dir" && -f "$user_dir/profile.sh" ]]; then
-    source "$user_dir/profile.sh"
-    ran+=" personal"
+    if __chief_source_if_valid "$user_dir/profile.sh" "your profile ($(__chief_tilde "$user_dir/profile.sh"))"; then
+      ran+=" personal"
+    fi
   fi
   CHIEF_PROFILE_LAYERS="${ran# }"
 }
 
 function chief.host_is() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <pattern> [pattern...]
+       if $FUNCNAME <pattern>; then ...; fi      (in a file)
+
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a helper for the shared profile and shared config. Use it in
+.chief_shared-profile.sh (chief.config profile) or .chief_shared-config.sh (chief.config shared),
+or your own users/<you>/profile.sh and config.sh (--personal). At the prompt it prints nothing;
+it only sets the exit status.
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-True (exit 0) when this host or login matches any pattern. For host- or login-specific
-blocks in shared files (.chief_shared-profile.sh, .chief_shared-config.sh, users/<you>/...).
-A config/profile helper: use it in those files, not at the prompt. Put ! in front for \"not this host\".
+True (exit 0) when this host or login matches any pattern, so one shared file can hold
+host- or login-specific blocks. Put ! in front for \"not this host\".
 
 ${CHIEF_COLOR_BLUE}Patterns:${CHIEF_NO_COLOR} (no @ = a host; with @ = login@host)
   build-01          the host build-01, any login
@@ -908,7 +1011,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 This host: $(__chief_host_name)  (as $(__chief_host_login)@$(__chief_host_name))
 "
   if [[ $# -eq 0 || $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     [[ $# -eq 0 ]] && return 2
     return 0
   fi
@@ -931,6 +1034,8 @@ This host: $(__chief_host_name)  (as $(__chief_host_login)@$(__chief_host_name))
 function __chief_host_name() {
   if [[ -n "${CHIEF_HOST:-}" ]]; then
     printf '%s' "$CHIEF_HOST"
+  elif [[ -n "${HOSTNAME:-}" ]]; then
+    printf '%s' "${HOSTNAME%%.*}"
   else
     hostname -s 2>/dev/null || hostname
   fi
@@ -950,12 +1055,14 @@ fi
 function chief.on_startup() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> [args...]
 
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a helper for the shared profile. Use it in .chief_shared-profile.sh
+(chief.config profile), your own users/<you>/profile.sh (chief.config profile --personal), or a
+plugin file. At the prompt, start-up is over, so it just runs the command: the same as typing it.
+
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Run a command once, at the end of Chief's start-up (after plugins load), not on chief.reload.
 Use it in .chief_shared-profile.sh or users/<you>/profile.sh for actions that need plugin
 commands: those profiles run before plugins load, so the commands don't exist yet there.
-A config/profile helper: it belongs in those files or a plugin file, not at the prompt.
-Called after start-up, it runs the command right away.
 (For secrets, use the CHIEF_CFG_SECRETS_LOAD setting instead: chief.secrets load -?)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
@@ -966,7 +1073,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME \"[[ \\\$- == *i* ]] && curl -s 'wttr.in/?0uq'\"
 "
   if [[ $# -eq 0 || $1 == "-?" || $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     [[ $# -eq 0 ]] && return 2
     return 0
   fi
@@ -1020,11 +1127,23 @@ function __chief_tilde() {
   fi
 }
 
+# Print a yes/no question the one way Chief asks it: the question in yellow, then
+# ([y]es or [N]o), y green and N red; the capital letter is the answer Enter gives.
+# Only prints (no newline): the caller reads the answer.
+# Usage: __chief_yn_prompt <question> [n|y]   (default answer, n when left out)
+function __chief_yn_prompt() {
+  if [[ "${2:-n}" == y ]]; then
+    echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}Y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}n${CHIEF_NO_COLOR}]o): "
+  else
+    echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
+  fi
+}
+
 # Ask a yes/no question on the terminal. Returns 1 for no, or when there's no terminal.
 function __chief_confirm() {
   local reply
   { : </dev/tty; } 2>/dev/null || return 1
-  echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): " >&2
+  __chief_yn_prompt "$1" >&2
   read -r reply </dev/tty
   [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
@@ -1036,6 +1155,11 @@ function __chief_confirm() {
 function __chief_repo_offer_commit() {
   local file="$1" msg="$2" edited="${3:-true}" top rel share
   top="$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  # A syntax error must not be committed: the next start-up on every host would skip the file.
+  if ! __chief_shell_syntax "$file"; then
+    echo -e "${CHIEF_COLOR_BLUE}Not committed.${CHIEF_NO_COLOR} Fix the syntax, then save again." >&2
+    return 1
+  fi
   if [[ -z "$(git -C "$top" status --porcelain -- "$file" 2>/dev/null)" ]]; then
     echo -e "${CHIEF_COLOR_BLUE}No changes to share.${CHIEF_NO_COLOR}"
     return 0
@@ -1101,7 +1225,7 @@ function __chief_open_in_editor() {
     editor="$(__chief_get_default_editor)"
   fi
   before="$(cksum < "$file" 2>/dev/null)"
-  ${editor} "$file"
+  __chief_editor_run "$editor" "$file" || return 1
   after="$(cksum < "$file" 2>/dev/null)"
   [[ "$before" != "$after" ]]
 }
@@ -1186,6 +1310,7 @@ function __chief_setting_values() {
   local names f where
   case "$1" in
     CHIEF_CFG_BANNER_STYLE) echo "full | compact" ;;
+    CHIEF_CFG_BANNER_ICONS) echo "true | nerd | false" ;;
     CHIEF_CFG_BANNER_INDICATORS) echo "any of: alias plugins tracking secrets (in order); \"\" for none" ;;
     CHIEF_CFG_UPDATE_BRANCH) echo "auto | main | dev | <branch>" ;;
     CHIEF_CFG_PLUGIN_TEMPLATE) echo "<path to a plugin template file>" ;;
@@ -1197,7 +1322,7 @@ function __chief_setting_values() {
       done
       echo "any of: ${names}" ;;
     CHIEF_CFG_PLUGINS_DISABLED_USER) echo "names of your plugins (chief.plugin status)" ;;
-    CHIEF_CFG_PROMPT_STYLE) echo "legacy | blocks | classic | lean" ;;
+    CHIEF_CFG_PROMPT_STYLE) echo "chief | legacy" ;;
     CHIEF_CFG_PROMPT_HOST|CHIEF_CFG_PROMPT_USER) echo "always | never | auto (only over SSH or as root)" ;;
     CHIEF_CFG_PROMPT_CLOCK) echo "24 | 12" ;;
     CHIEF_CFG_DEFAULT_EDITOR_PATH) echo "an editor command, e.g. vim or nano" ;;
@@ -1244,8 +1369,11 @@ function __chief_shared_settings_refresh() {
   [[ -f "$file" && -w "$file" ]] || return 1
   skel="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || return 1
   tmp="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || { rm -f "$skel"; return 1; }
-  if __chief_shared_settings_skeleton > "$skel" && [[ -s "$skel" ]] &&
-     RENAMES="$(__chief_get_config_renames | tr '\n' ' ')" awk -F'\t' '
+  # mktemp already created these files. >| overwrites them when noclobber is on
+  # (oh-my-bash, and many WSL shells). A plain > stops here with
+  # "cannot overwrite existing file".
+  if __chief_shared_settings_skeleton >| "$skel" && [[ -s "$skel" ]] &&
+     RENAMES="$(__chief_get_config_renames | tr '\n' ' ')" RETIRED="$(__chief_get_config_retired | tr '\n' ' ')" awk -F'\t' '
       # Shell blocks are counted on the code only: a comment ("" for none) is not a loop.
       function code(s) { if (s ~ /^[ \t]*#/) return ""; sub(/[ \t]#.*$/, "", s); return s }
       function opens(s,   n, t) { n = 0; s = code(s); t = " " s " "
@@ -1264,6 +1392,8 @@ function __chief_shared_settings_refresh() {
       FNR == 1 {
         n = split(ENVIRON["RENAMES"], rr, " ")
         for (i = 1; i <= n; i++) { split(rr[i], p, ":"); ren[p[1]] = p[2] }
+        n = split(ENVIRON["RETIRED"], rr, " ")
+        for (i = 1; i <= n; i++) retired[rr[i]] = 1
         inhdr = 1
       }
       {
@@ -1285,6 +1415,7 @@ function __chief_shared_settings_refresh() {
           v = line; sub(/^export[ \t]+/, "", v); name = v; sub(/=.*/, "", name)
           if (name in ren) { sub("^" name, ren[name], v); name = ren[name] }
           if (name in known) { set[name] = v; np = 0; next }
+          if (name in retired) { np = 0; next }
           flush(); other[++no] = line; next
         }
         # What Chief writes itself is written again: commented settings, section names,
@@ -1312,35 +1443,11 @@ function __chief_shared_settings_refresh() {
           for (i = 1; i <= no; i++) print other[i]
         }
       }
-    ' "$skel" "$file" > "$tmp" && bash -n "$tmp" 2>/dev/null; then
-    cmp -s "$tmp" "$file" || { cat "$tmp" > "$file" && rc=0; }
+    ' "$skel" "$file" >| "$tmp" && bash -n "$tmp" 2>/dev/null; then
+    cmp -s "$tmp" "$file" || { cat "$tmp" >| "$file" && rc=0; }
   fi
   rm -f "$tmp" "$skel"
   return $rc
-}
-
-# chief.config update: bring the shared settings file (and yours, users/<you>/config.sh) in
-# line with the template too, then offer to commit and push. With dry_run=true only say which
-# would change. Files that don't exist are left alone. Usage: __chief_shared_settings_update_all <dry_run>
-function __chief_shared_settings_update_all() {
-  local dry="$1" dir user_dir f copy
-  dir="$(__chief_shared_dir 2>/dev/null)"
-  [[ -n "$dir" && -d "$dir" ]] || return 0
-  local -a files=("${dir}/.chief_shared-config.sh")
-  user_dir="$(__chief_user_dir 2>/dev/null)" && [[ -n "$user_dir" ]] && files+=("${user_dir}/config.sh")
-  for f in "${files[@]}"; do
-    [[ -f "$f" ]] || continue
-    if [[ "$dry" == true ]]; then
-      copy="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-settings.XXXXXX")" || continue
-      cp "$f" "$copy" && __chief_shared_settings_refresh "$copy" &&
-        echo -e "\n${CHIEF_COLOR_BLUE}Would also update${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
-      rm -f "$copy"
-    elif __chief_shared_settings_refresh "$f"; then
-      echo -e "\n${CHIEF_COLOR_GREEN}✓ Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f") (settings in the template's order)"
-      __chief_repo_offer_commit "$f" "config: settings in the template's order" true
-    fi
-  done
-  return 0
 }
 
 # Open a shared file (from __chief_shared_file) in the editor. Returns 0 if it changed.
@@ -1379,8 +1486,9 @@ function __chief_shared_profile_edit() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit .chief_shared-profile.sh in the plugins repo: start-up code for every host
 that uses the repo. Closing the editor with no changes asks nothing. A save
-offers to commit and push. --personal edits users/\$CHIEF_CFG_USER/profile.sh
-instead: your start-up code on every host.
+offers to commit and push. A syntax error (an empty if, a missing fi) is reported,
+the previous copy is put back, and nothing is committed or run at start-up.
+--personal edits users/\$CHIEF_CFG_USER/profile.sh instead: your start-up code on every host.
 
 ${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
   (default)   .chief_shared-profile.sh
@@ -1401,7 +1509,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config profile --personal
 "
   if __chief_shared_wants_help "$@"; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local personal=false gui=false arg file
@@ -1409,16 +1517,32 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     case "$arg" in
       --personal) personal=true ;;
       --code|--vscode) gui=true ;;
-      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; echo -e "${USAGE}"; return 1 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; __chief_help_print "${USAGE}"; return 1 ;;
     esac
   done
-  local out made edited=true
+  local out made edited=true before=""
   out="$(__chief_shared_file .chief_shared-profile.sh profile.sh "$personal" profile)" || return 1
   { IFS= read -r file; IFS= read -r made; } <<< "$out"
+  # command cp -f: mktemp already created the copy. A cp -i alias would ask to overwrite it.
+  [[ -f "$file" ]] && before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "$file" "$before" 2>/dev/null
   if ! __chief_shared_edit "$file" "$made" "$gui"; then
-    [[ -n "$made" ]] && return 0
+    [[ -n "$made" ]] && { rm -f "$before"; return 0; }
     edited=false
   fi
+  if ! __chief_shell_syntax "$file"; then
+    if [[ "$edited" == true && -n "$made" ]]; then
+      if [[ "$made" == "$file" ]]; then rm -f -- "$file"; else rm -rf -- "$made"; fi
+      echo -e "${CHIEF_COLOR_BLUE}Not kept.${CHIEF_NO_COLOR} Nothing was committed, and it will not run at start-up." >&2
+    elif [[ "$edited" == true && -n "$before" && -f "$before" ]]; then
+      command cp -f "$before" "$file"
+      echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. Nothing was committed, and it will not run at start-up." >&2
+    else
+      echo -e "${CHIEF_COLOR_BLUE}Not committed or loaded.${CHIEF_NO_COLOR} Fix the syntax, then save again." >&2
+    fi
+    rm -f "$before"
+    return 1
+  fi
+  rm -f "$before"
   __chief_repo_offer_commit "$file" "profile: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) profile" "$edited"
   $edited && echo -e "${CHIEF_COLOR_BLUE}Applies at start-up:${CHIEF_NO_COLOR} open a new terminal to use it (chief.reload doesn't re-run profiles)."
 }
@@ -1430,7 +1554,8 @@ function __chief_shared_config_command() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit .chief_shared-config.sh in the plugins repo: Chief settings for every host
 that uses the repo. Closing the editor with no changes asks nothing. A save
-offers to commit and push. --personal edits users/\$CHIEF_CFG_USER/config.sh
+offers to commit and push. A syntax error is reported, the previous copy is put
+back, and nothing is committed or loaded. --personal edits users/\$CHIEF_CFG_USER/config.sh
 instead: your settings on every host. This host's own config stays chief.config.
 
 ${CHIEF_COLOR_GREEN}Files:${CHIEF_NO_COLOR}
@@ -1443,7 +1568,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_CYAN}Config/profile helpers:${CHIEF_NO_COLOR} (for these files, not the prompt; see chief.host_is -?)
-  if chief.host_is build-01; then CHIEF_CFG_PROMPT_STYLE=lean; fi   only on build-01
+  if chief.host_is build-01; then CHIEF_CFG_PROMPT_RIGHT=true; fi  only on build-01
   if ! chief.host_is 'root@*'; then CHIEF_CFG_PROMPT_RIGHT=true; fi  not in root shells
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -1451,7 +1576,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config shared --personal
 "
   if __chief_shared_wants_help "$@"; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local personal=false gui=false arg
@@ -1459,7 +1584,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     case "$arg" in
       --personal) personal=true ;;
       --code|--vscode) gui=true ;;
-      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; echo -e "${USAGE}"; return 1 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2; __chief_help_print "${USAGE}"; return 1 ;;
     esac
   done
   __chief_shared_config_edit "$personal" "$gui"
@@ -1476,23 +1601,39 @@ function __chief_shared_config_edit() {
   local listed=false
   __chief_shared_settings_refresh "$file" && [[ -z "$made" ]] && listed=true
   local before=""
-  if ! $personal; then
-    before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "$file" "$before" 2>/dev/null
-  fi
+  # command cp -f: mktemp already created $before. A cp -i alias (oh-my-bash's
+  # cp -iv) then asks to overwrite it, and 2>/dev/null hides the question, so
+  # chief.config shared waits forever.
+  [[ -f "$file" ]] && before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "$file" "$before" 2>/dev/null
   if __chief_shared_edit "$file" "$made" "$gui"; then
+    if ! __chief_shell_syntax "$file"; then
+      if [[ -n "$made" ]]; then
+        if [[ "$made" == "$file" ]]; then rm -f -- "$file"; else rm -rf -- "$made"; fi
+        echo -e "${CHIEF_COLOR_BLUE}Not kept.${CHIEF_NO_COLOR} Nothing was committed, and it will not be loaded." >&2
+      elif [[ -n "$before" && -f "$before" ]]; then
+        command cp -f "$before" "$file"
+        echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. Nothing was committed, and it will not be loaded." >&2
+      fi
+      rm -f "$before"
+      return 1
+    fi
     __chief_load_library >/dev/null 2>&1 && echo -e "${CHIEF_COLOR_GREEN}Settings reloaded.${CHIEF_NO_COLOR} (Prompt, ls-color and banner start-up settings need a new terminal.)"
-    [[ -n "$before" ]] && __chief_config_override_warn shared "$file" "$before"
-    [[ -n "$before" ]] && rm -f "$before"
+    ! $personal && [[ -n "$before" ]] && __chief_config_override_warn shared "$file" "$before"
   else
-    [[ -n "$before" ]] && rm -f "$before"
-    [[ -n "$made" ]] && return 0
+    [[ -n "$made" ]] && { rm -f "$before"; return 0; }
     edited=false
+    if ! __chief_shell_syntax "$file"; then
+      echo -e "${CHIEF_COLOR_BLUE}Not committed or loaded.${CHIEF_NO_COLOR} Fix the syntax, then save again." >&2
+      rm -f "$before"
+      return 1
+    fi
     # No edits, but Chief put the settings in the template's order: that's a change to share.
     if $listed; then
       echo -e "${CHIEF_COLOR_BLUE}Chief updated${CHIEF_NO_COLOR} $(__chief_tilde "$file"): settings in the template's order."
       edited=true
     fi
   fi
+  rm -f "$before"
   __chief_repo_offer_commit "$file" "config: update $($personal && echo "${CHIEF_CFG_USER}'s" || echo shared) settings" "$edited"
 }
 
@@ -1677,15 +1818,31 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Clone, or reuse an existing clone of the same repo. A non-empty local
   # plugins folder (not that clone) is moved aside first — same as chief.plugin update.
+  # A clone of a different URL (e.g. an old shared repo) can be moved aside too, after ask.
   local cloned_now=false
   if [[ -d "$dir/.git" ]]; then
     local origin
     origin="$(git -C "$dir" remote get-url origin 2>/dev/null)"
-    if [[ "$origin" != "$url" ]]; then
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} $(__chief_tilde "$dir") is already a clone of ${origin:-another repo}. Pick another place with --dir." >&2
-      return 1
+    if [[ -n "$origin" && "$origin" != "$url" ]]; then
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} $(__chief_tilde "$dir") is a clone of ${CHIEF_COLOR_CYAN}${origin}${CHIEF_NO_COLOR}, not ${CHIEF_COLOR_CYAN}${url}${CHIEF_NO_COLOR}."
+      if { : </dev/tty; } 2>/dev/null && chief.etc_ask-yes-or-no "Move it aside and clone the new repo into $(__chief_tilde "$dir")?"; then
+        if ! __chief_backup_local_plugins "$dir"; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not back up $(__chief_tilde "$dir"). Nothing was changed." >&2
+          return 1
+        fi
+        echo -e "${CHIEF_COLOR_BLUE}Cloning${CHIEF_NO_COLOR} ${url} into $(__chief_tilde "$dir")..."
+        if ! git clone -q ${branch:+--branch "$branch"} "$url" "$dir"; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} git clone failed (see git's message above). The previous clone is in the backup path above." >&2
+          return 1
+        fi
+        cloned_now=true
+      else
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Refusing to reuse a clone of another repo. Re-run and confirm, or pick another place with --dir." >&2
+        return 1
+      fi
     fi
-  else
+  fi
+  if [[ "$cloned_now" == false && ! -d "$dir/.git" ]]; then
     if [[ -e "$dir" ]]; then
       if ! __chief_backup_local_plugins "$dir"; then
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Could not back up $(__chief_tilde "$dir"). Nothing was changed." >&2
@@ -1914,7 +2071,7 @@ CHIEF_CFG_PLUGINS_GIT_PATH=${CHIEF_CFG_PLUGINS_GIT_PATH}"
   else
     # Check if plugins directory is empty.
     # Only show warning when verbose is enabled and hints are disabled
-    if [[ $(__chief_get_plugins) == "" ]] && ! __chief_true "${CHIEF_CFG_HINTS}" && __chief_true "${CHIEF_CFG_VERBOSE}"; then
+    if ! __chief_true "${CHIEF_CFG_HINTS}" && __chief_true "${CHIEF_CFG_VERBOSE}" && [[ $(__chief_get_plugins) == "" ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Warning: Remote plugins are not set to check for updates (CHIEF_CFG_PLUGINS_CHECK_UPDATES=false). Run ${CHIEF_COLOR_CYAN}chief.plugin update${CHIEF_COLOR_YELLOW} to update.${CHIEF_NO_COLOR}"
     fi
   fi
@@ -1963,27 +2120,40 @@ You can run 'chief.plugin update' anytime."; then
 # Returns 0 if the given plugin is disabled (should not load), 1 if enabled.
 # Usage: __chief_plugin_disabled <module> <plugin_name>
 #   module: 'core' or 'user'
-#   plugin_name: e.g. 'git', 'bc'
+#   plugin_name: e.g. 'git', 'mytools'
 # Normalize disabled list: accept comma- or space-separated; output space-separated.
+# Runs for every plugin at start-up: no pipelines or command substitution (each one starts a
+# process, which costs seconds on a small machine such as a Raspberry Pi).
 function __chief_plugin_normalize_disabled_list() {
-  echo "$1" | tr ',' ' ' | xargs
+  local -a words
+  read -r -d '' -a words <<<"${1//,/ }"
+  echo "${words[*]}"
 }
 
 # Format plugin list for display: pipe- or space-separated -> comma-space separated (consistent everywhere).
 function __chief_format_plugin_list() {
-  local list="$1"
-  [[ -z "$list" ]] && echo "" && return
-  echo "$list" | tr '|' ' ' | xargs | sed 's/ /, /g'
+  local -a words
+  local out
+  read -r -d '' -a words <<<"${1//|/ }"
+  out="${words[*]}"
+  echo "${out// /, }"
 }
 
 # Returns 0 if <name> is in <list> (comma- or space-separated, case-insensitive).
 # Usage: __chief_plugin_in_list <name> <list>
 function __chief_plugin_in_list() {
-  local n list
-  n=$(echo "$1" | tr '[:upper:]' '[:lower:]')
-  list="$(__chief_plugin_normalize_disabled_list "$2")"
-  list=" $(echo "$list" | tr '[:upper:]' '[:lower:]') "
-  [[ -n "$n" && "$list" == *" $n "* ]]
+  local n="$1" list
+  local -a words
+  [[ -n "$n" ]] || return 1
+  read -r -d '' -a words <<<"${2//,/ }"
+  list=" ${words[*]} "
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    n="${n,,}" list="${list,,}"
+  else
+    n=$(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')
+    list=$(printf '%s' "$list" | tr '[:upper:]' '[:lower:]')
+  fi
+  [[ "$list" == *" $n "* ]]
 }
 
 function __chief_plugin_disabled() {
@@ -2430,7 +2600,7 @@ function __chief_banner_indicator() {
         update_branch="$(__chief_update_branch)"
         __chief_update_branch_auto && auto_tag=", auto"
         if [[ "${update_branch}" == "dev" ]]; then
-          printf '%s' "tracking: ${CHIEF_COLOR_YELLOW}${update_branch} ${CHIEF_COLOR_RED}(bleeding-edge${auto_tag})${CHIEF_NO_COLOR}"
+          printf '%s' "tracking: ${CHIEF_COLOR_YELLOW}${update_branch}${auto_tag:+ ${CHIEF_COLOR_CYAN}(${auto_tag#, })}${CHIEF_NO_COLOR}"
         elif [[ "${update_branch}" == "main" ]]; then
           printf '%s' "tracking: ${CHIEF_COLOR_GREEN}${update_branch} ${CHIEF_COLOR_CYAN}(stable${auto_tag})${CHIEF_NO_COLOR}"
         else
@@ -2451,6 +2621,44 @@ function __chief_list_count() {
   echo "${#items[@]}"
 }
 
+# The banner's version line color: a mid gray (256-color 244) that reads on light and dark
+# backgrounds alike. Nothing when colors are off.
+function __chief_banner_muted() {
+  [[ -n "${CHIEF_NO_COLOR:-}" ]] && printf '\033[38;5;244m'
+  return 0
+}
+
+# The platform after the banner's version: the Apple logo on macOS, a penguin on Linux (with
+# the distribution's name when it's known). With Nerd Font symbols (Ghostty has them built in,
+# or CHIEF_CFG_BANNER_ICONS=nerd) it uses the Nerd Font glyphs, drawn at full text height like
+# a Starship prompt's. Otherwise symbols any Mac font and emoji font draw. "[MacOS]" /
+# "[Ubuntu 22.04]" text wherever an icon may not draw (see below), on other systems, or with
+# CHIEF_CFG_BANNER_ICONS=false.
+function __chief_banner_platform() {
+  local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" icons="${CHIEF_CFG_BANNER_ICONS:-true}" nerd=false
+  # macOS terminals are UTF-8 even when they set no locale (Claude's terminal sets none); only
+  # an explicit non-UTF-8 locale such as C means plain text there.
+  [[ -z "$loc" && "${uname_out:-$(uname -s)}" == Darwin* ]] && loc="UTF-8"
+  local apple=$'\uf8ff' tux=$'\U1F427'
+  [[ "$icons" == "nerd" || "${TERM_PROGRAM:-}" == "ghostty" || "${TERM:-}" == "xterm-ghostty" ]] && nerd=true
+  # Icons only where the screen can draw them: a UTF-8 locale, not a dumb terminal or the Linux
+  # text console, and not over SSH with plain symbols (the client's fonts are unknown there: the
+  # Apple logo only draws on Apple devices). Anything else falls back to the [text].
+  if [[ "$icons" != "false" && "${TERM:-}" != "dumb" && "${TERM:-}" != "linux" \
+        && ( "$loc" == *[Uu][Tt][Ff]-8* || "$loc" == *[Uu][Tt][Ff]8* ) ]] \
+     && { $nerd || [[ -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ]]; }; then
+    $nerd && apple=$'\uf179' && tux=$'\uf17c'
+    case "${uname_out:-$(uname -s)}" in
+      Darwin*) printf '%s' "$apple"; return 0 ;;
+      Linux*)
+        if [[ "${PLATFORM}" == "Linux" ]]; then printf '%s' "$tux"
+        else printf '%s %s' "$tux" "${PLATFORM}"; fi
+        return 0 ;;
+    esac
+  fi
+  printf '[%s]' "${PLATFORM}"
+}
+
 # The "secrets" indicator: loaded / loaded (N) / loaded, silent / not loaded. At start-up it
 # says "found" instead: the banner prints before ~/.bash_profile gets a chance to load them.
 # Hidden when the secrets plugin is off, or there's no secrets file and nothing is loaded.
@@ -2458,8 +2666,12 @@ function __chief_banner_secrets() {
   declare -F __chief_secrets_loaded_desc >/dev/null || return 0
   local n=${#CHIEF_SECRETS_LOADED[@]} silent=false f
   if (( n > 0 )); then
+    # "silent" only for a load you made quiet; Chief's own start-up load is always quiet.
+    local e o
     for f in "${!CHIEF_SECRETS_LOADED[@]}"; do
-      [[ "${CHIEF_SECRETS_LOADED[$f]##*|}" == "yes" ]] && silent=true
+      e="${CHIEF_SECRETS_LOADED[$f]}"
+      IFS='|' read -r _ _ o _ _ <<<"$e"
+      [[ "${e##*|}" == "yes" && "$o" != "at start-up"* ]] && silent=true
     done
     local text="secrets: ${CHIEF_COLOR_GREEN}loaded"
     (( n > 1 )) && text+=" (${n})"
@@ -2525,7 +2737,7 @@ function __chief.banner {
       (( j >= cfirst )) && cslot="${slots[$((j - cfirst))]:-}"
       echo -e "${CHIEF_COLOR_YELLOW}${small[$j]}${CHIEF_NO_COLOR}${cslot}${CHIEF_NO_COLOR}"
     done
-    echo -e "${CHIEF_VERSION} [${PLATFORM}]"
+    echo -e "$(__chief_banner_muted)${CHIEF_VERSION} $(__chief_banner_platform)${CHIEF_NO_COLOR}"
     __chief_stale_hint
     return 0
   fi
@@ -2546,17 +2758,59 @@ function __chief.banner {
     (( i >= first )) && slot="${slots[$((i - first))]:-}"
     echo -e "${CHIEF_COLOR_YELLOW}${pad}${CHIEF_NO_COLOR}${slot}${CHIEF_NO_COLOR}"
   done
-  echo -e "${CHIEF_COLOR_YELLOW}\___/_/ /_/_/\___/_/ ${CHIEF_NO_COLOR}${CHIEF_VERSION} [${PLATFORM}]"
+  echo -e "${CHIEF_COLOR_YELLOW}\___/_/ /_/_/\___/_/ ${CHIEF_NO_COLOR}$(__chief_banner_muted)${CHIEF_VERSION} $(__chief_banner_platform)${CHIEF_NO_COLOR}"
   __chief_stale_hint
+}
+
+# Print a command's help (its USAGE text) to fit the terminal. Consecutive prose lines are one
+# paragraph: they're joined and wrapped at word boundaries to the terminal's width. Formatting
+# is kept as written: indented lines (options, examples, columns), Usage: lines, list items
+# (- * 1.), headers ("Options:"), and blank lines. A line ending in ":" ends its paragraph. A "Name: text" line starts a new
+# paragraph. Not a terminal (a pipe, a file, tests): each paragraph stays on one line.
+function __chief_help_print() {
+  local width="${CHIEF_HELP_WIDTH:-0}"   # CHIEF_HELP_WIDTH: a fixed width (tests)
+  if [[ "$width" == 0 && -t 1 ]]; then
+    width="${COLUMNS:-}"
+    [[ "$width" =~ ^[0-9]+$ ]] || width="$(tput cols 2>/dev/null)"
+    [[ "$width" =~ ^[0-9]+$ && "$width" -gt 20 ]] || width=80
+  fi
+  printf '%b\n' "$*" | awk -v w="$width" '
+    function vis(s) { gsub(/\033\[[0-9;]*m/, "", s); return s }
+    function wrap(t,   n, i, words, line, ll, wl) {
+      n = split(t, words, " "); line = ""; ll = 0
+      for (i = 1; i <= n; i++) {
+        wl = length(vis(words[i]))
+        if (ll > 0 && ll + 1 + wl > w) { print line; line = words[i]; ll = wl }
+        else if (ll > 0) { line = line " " words[i]; ll += 1 + wl }
+        else { line = words[i]; ll = wl }
+      }
+      if (line != "") print line
+    }
+    function flush() { if (p != "") { if (w > 0) wrap(p); else print p }; p = "" }
+    {
+      v = vis($0)
+      if (v ~ /^[ \t]*$/ || v ~ /^[ \t]/ || (v ~ /^[A-Z][A-Za-z ]*:[ \t]*$/ && length(v) <= 34) || v ~ /^Usage:/ || v ~ /^[-*] / || v ~ /^[0-9]+[.)] /) {
+        flush(); print; next
+      }
+      if (v ~ /^[A-Z][A-Za-z ]*: /) flush()
+      p = (p == "" ? $0 : p " " $0)
+      if (v ~ /:[ \t]*$/) flush()   # a sentence that introduces a list ends its paragraph
+    }
+    END { flush() }'
 }
 
 # Did Chief's files change since this shell loaded them (a manual branch switch, git pull,
 # or an update from another terminal)? Compare the loaded version with the VERSION file on
 # disk and, if they differ, say how to catch up. Shown under the banner (chief.help,
 # chief.status, start-up); silent when they match.
+# The version in Chief's VERSION file on disk (may differ from $CHIEF_VERSION, the loaded one).
+function __chief_version_on_disk() {
+  grep -o 'CHIEF_VERSION="[^"]*"' "${CHIEF_PATH}/VERSION" 2>/dev/null | head -1 | cut -d'"' -f2
+}
+
 function __chief_stale_hint() {
   local on_disk
-  on_disk="$(grep -o 'CHIEF_VERSION="[^"]*"' "${CHIEF_PATH}/VERSION" 2>/dev/null | head -1 | cut -d'"' -f2)"
+  on_disk="$(__chief_version_on_disk)"
   [[ -n "$on_disk" && -n "${CHIEF_VERSION:-}" && "$on_disk" != "$CHIEF_VERSION" ]] || return 0
   echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${CHIEF_PATH} is now ${on_disk}, but this shell loaded ${CHIEF_VERSION}. Run: ${CHIEF_COLOR_GREEN}chief.reload${CHIEF_NO_COLOR}"
 }
@@ -2602,10 +2856,6 @@ function __chief.hints_text() {
     if [[ ${user_plugin_list} != "" ]]; then
       echo -e "${CHIEF_COLOR_GREEN}User plugins: ${CHIEF_COLOR_CYAN}${user_plugin_list}${CHIEF_NO_COLOR}"
     fi
-    # Chief's prompt in its default (legacy) style: say there are others.
-    if __chief_true "${CHIEF_CFG_PROMPT}" && [[ "${CHIEF_CFG_PROMPT_STYLE:-legacy}" == legacy ]]; then
-      echo -e "${CHIEF_COLOR_CYAN}Prompt style:${CHIEF_NO_COLOR} legacy | try ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; back with legacy)"
-    fi
     # Show branch tracking status (only if not already shown in banner)
     if $show_tracking; then
       local update_branch
@@ -2635,7 +2885,8 @@ function __chief.hints_text() {
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt true${CHIEF_NO_COLOR} for git-aware prompt | ${CHIEF_COLOR_GREEN}${cmd_prefix}git_legend${CHIEF_NO_COLOR} for colors"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set multiline_prompt true${CHIEF_NO_COLOR} for multi-line prompt"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set short_path true${CHIEF_NO_COLOR} for compact directory paths"
-    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style lean${CHIEF_NO_COLOR} (or blocks, classic; Bash 4.4+; legacy is the default) | ${CHIEF_COLOR_GREEN}prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_right true${CHIEF_NO_COLOR} for status, time taken and clock (${CHIEF_COLOR_GREEN}prompt_clock 12${CHIEF_NO_COLOR} for 3:07p)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style legacy${CHIEF_NO_COLOR} for Chief's original prompt (${CHIEF_COLOR_GREEN}chief${CHIEF_NO_COLOR} is the default)"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
@@ -2685,13 +2936,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
   # Show banner by default unless --no-banner is specified
   if [[ $1 != "--no-banner" ]]; then
     __chief.banner
+    echo
     __chief.hints_text --verbose --no-tracking
   else
     __chief.hints_text --verbose
@@ -2706,7 +2958,7 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Display Chief help information, commands, and usage examples.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  category    Help category: commands, plugins, config, search (optional)
+  category    Help category: commands, plugins, plugin-dev, config, search (optional)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --compact, -c   Show compact command reference
@@ -2715,7 +2967,8 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_GREEN}Categories:${CHIEF_NO_COLOR}
   commands    Core Chief commands and usage
-  plugins     Plugin management and available plugins  
+  plugins     Plugin management and available plugins
+  plugin-dev  Writing a plugin: conventions, help, Tab completion, helpers
   config      Configuration options and setup
   search      Search through available functions
 
@@ -2723,13 +2976,14 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME                    # Show full help with banner
   $FUNCNAME commands          # Show only core commands
   $FUNCNAME plugins           # Show plugin information
+  $FUNCNAME plugin-dev        # How to write a plugin
   $FUNCNAME config            # Show configuration help
   $FUNCNAME --compact         # Compact command reference
   $FUNCNAME --search git      # Search for git-related commands
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -2739,6 +2993,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       ;;
     plugins|plug)
       __chief_show_plugin_help
+      ;;
+    plugin-dev|dev)
+      __chief_plugin_dev_help
       ;;
     config|cfg)
       __chief_show_configuration_help
@@ -2797,11 +3054,13 @@ function __chief_notes_url() {
   fi
 }
 
-# chief.ver: the banner, the repository, and a link to this version's release notes.
+# chief.ver: the banner, the repository, a link to this version's release notes, and where
+# to report a bug.
 function __chief.ver() {
   local url
   __chief.info
   url="$(__chief_notes_url)" && echo -e "Release notes: ${CHIEF_COLOR_CYAN}${url}${CHIEF_NO_COLOR}"
+  [[ -n "${CHIEF_REPO:-}" ]] && echo -e "Report a bug: ${CHIEF_COLOR_CYAN}${CHIEF_REPO}/issues${CHIEF_NO_COLOR} (include this version and your OS)"
 }
 
 # Show Chief status (banner + stats including enabled/disabled plugins)
@@ -2809,6 +3068,18 @@ function chief.status() {
   __chief.banner
   echo
   __chief_show_chief_stats
+  # Alias: on or off, always shown (the banner's alias indicator only shows when it's on).
+  if [[ -n ${CHIEF_CFG_ALIAS:-} ]]; then
+    local alias_name
+    alias_name="$(__chief_lower "${CHIEF_CFG_ALIAS}")"
+    if declare -F "${alias_name}.help" >/dev/null; then
+      echo -e "${CHIEF_COLOR_MAGENTA}Alias:${CHIEF_NO_COLOR} ${CHIEF_COLOR_GREEN}on${CHIEF_NO_COLOR}: ${CHIEF_COLOR_CYAN}${alias_name}.*${CHIEF_NO_COLOR} = chief.* (CHIEF_CFG_ALIAS=${CHIEF_CFG_ALIAS})"
+    else
+      echo -e "${CHIEF_COLOR_MAGENTA}Alias:${CHIEF_NO_COLOR} ${CHIEF_COLOR_YELLOW}set but not active${CHIEF_NO_COLOR}: CHIEF_CFG_ALIAS=${CHIEF_CFG_ALIAS} (open a new terminal, or chief.reload)"
+    fi
+  else
+    echo -e "${CHIEF_COLOR_MAGENTA}Alias:${CHIEF_NO_COLOR} off (only chief.*). Turn on with: chief.config set alias <name>"
+  fi
   # Shared repo: which settings/profile layers are in use, plus the user in a team repo.
   if __chief_team_mode; then
     local who="${CHIEF_CFG_USER:-}"
@@ -2828,7 +3099,7 @@ function chief.status() {
     echo -e "${CHIEF_COLOR_MAGENTA}Secrets:${CHIEF_NO_COLOR} secrets plugin is off (chief.plugin enable core.secrets)"
   fi
   case "$(__chief_dev_tools_state)" in
-    active)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} active (chief.release status, chief.release prepare, chief.release publish)" ;;
+    active)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} active (chief.release status, chief.release prepare, chief.release publish, chief.release retarget, chief.release notes)" ;;
     branch)  echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} on, but inactive: ${CHIEF_PATH} is not on the dev branch (they only load on dev)" ;;
     missing) echo -e "${CHIEF_COLOR_MAGENTA}Dev tools:${CHIEF_NO_COLOR} on, but this checkout has no libs/dev (release archive?)" ;;
   esac
@@ -2873,132 +3144,173 @@ function __chief_ssh_ensure_agent() {
   __chief_print "SSH agent started (PID: ${SSH_AGENT_PID})" "$1"
 }
 
+function __chief_ssh_key_fingerprint() {
+  # Public key fingerprint for <private-key>, or empty when it can't be read without a prompt.
+  local key="$1" pub="${1}.pub" out
+  if [[ -f "$pub" ]]; then
+    out="$(ssh-keygen -lf "$pub" 2>/dev/null)" && { echo "${out%% *}"; return 0; }
+  fi
+  # Empty passphrase only: a key that needs one would prompt.
+  out="$(ssh-keygen -lf -P "" "$key" 2>/dev/null)" && { echo "${out%% *}"; return 0; }
+  return 1
+}
+
+function __chief_ssh_agent_fingerprints() {
+  ssh-add -l 2>/dev/null | awk 'NF>=2 {print $2}'
+}
+
+# True when this key is already in the agent (fingerprint match).
+function __chief_ssh_key_in_agent() {
+  local fp agents
+  fp="$(__chief_ssh_key_fingerprint "$1")" || return 1
+  [[ -n "$fp" ]] || return 1
+  agents="$(__chief_ssh_agent_fingerprints)"
+  [[ " $agents " == *" $fp "* ]]
+}
+
+# 0 when the key has no passphrase (can be added without prompting).
+function __chief_ssh_key_no_passphrase() {
+  ssh-keygen -y -P "" -f "$1" >/dev/null 2>&1
+}
+
 function __chief_load_ssh_keys() {
-  local keys_path
+  local keys_path verbose_mode=false summary_mode=false
+  local added=0 already=0 needs_pass=0 failed=0 legacy=0
+  local -a added_names=() already_names=() pass_names=() fail_names=() legacy_names=()
   keys_path="$(__chief_ssh_keys_path)"
-  __chief_print "Loading SSH keys from: ${keys_path}..." "$1"
+  __CHIEF_SSH_LOAD_SUMMARY=""
+  for arg in "$@"; do
+    case "$arg" in
+      --verbose) verbose_mode=true ;;
+      --summary) summary_mode=true ;;
+    esac
+  done
+  if __chief_true "${CHIEF_CFG_VERBOSE}"; then verbose_mode=true; fi
 
-
-  # Platform-specific SSH setup
-  local load
+  local load="/usr/bin/ssh-add"
   if [[ ${PLATFORM} == "MacOS" ]]; then
     load="/usr/bin/ssh-add --apple-use-keychain"
   elif [[ $(uname) == "Linux" ]]; then
-    # Linux SSH agent setup
-    load="/usr/bin/ssh-add"
-
-    # The agent must already be running in the calling shell (callers run
-    # __chief_ssh_ensure_agent first, outside the spinner's subshell). Started here, in a
-    # subshell, its SSH_AUTH_SOCK would never reach your shell.
     __chief_ssh_ensure_agent "$1"
-  else
-    # Default for other platforms
-    load="/usr/bin/ssh-add"
   fi
 
-  # Validate that the keys directory exists
   if [[ ! -d "${keys_path}" ]]; then
-    __chief_print "SSH keys directory does not exist: ${keys_path}" "$1"
+    __CHIEF_SSH_LOAD_SUMMARY="keys directory missing: ${keys_path}"
+    $summary_mode || __chief_print "SSH keys directory does not exist: ${keys_path}" "$1"
     return 1
   fi
 
+  $summary_mode || __chief_print "Loading SSH keys from: ${keys_path}..." "$1"
 
-  # Load SSH keys with custom naming conventions
-  local key_count=0
-  local loaded_keys=()
-  local verbose_mode=false
-  
-  if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${1}" == '--verbose' ]]; then
-    verbose_mode=true
-  fi
-  
-  # 1. Load keys with .key extension (Chief's preferred naming)
-  for ssh_key in "${keys_path}"/*.key; do
-    # Check if glob matched actual files
-    if [[ -f "${ssh_key}" ]]; then
-      local key_name=$(basename "$ssh_key")
-      
-      # Skip if already loaded (avoid duplicates)
-      local already_loaded=false
-      for loaded_key in "${loaded_keys[@]}"; do
-        if [[ "$loaded_key" == "$key_name" ]]; then
-          already_loaded=true
-          break
-        fi
-      done
-      
-      if [[ "$already_loaded" == false ]]; then
-        # Show loading message (like macOS)
-        __chief_print "Loading key: ${ssh_key}" "$1"
-        
-        # Attempt to load the key
-        if ${load} "${ssh_key}" 2>/dev/null; then
-          loaded_keys+=("$key_name")
-          ((key_count++))
-        elif [[ "$verbose_mode" == true ]]; then
-          # Only show errors in verbose mode
-          local load_output
-          load_output=$(${load} "${ssh_key}" 2>&1)
-          __chief_print "Failed to load key: ${ssh_key}" "$1"
-          __chief_print "Error: ${load_output}" "$1"
-        fi
-      fi
-    fi
-  done
-  
-  # 2. Load keys with .private extension (legacy support)
-  for ssh_key in "${keys_path}"/*.private; do
-    # Check if glob matched actual files
-    if [[ -f "${ssh_key}" ]]; then
-      local key_name=$(basename "$ssh_key")
-      
-      # Skip if already loaded (avoid duplicates)
-      local already_loaded=false
-      for loaded_key in "${loaded_keys[@]}"; do
-        if [[ "$loaded_key" == "$key_name" ]]; then
-          already_loaded=true
-          break
-        fi
-      done
-      
-      if [[ "$already_loaded" == false ]]; then
-        # Show loading message (like macOS)
-        __chief_print "Loading key: ${ssh_key}" "$1"
-        
-        # Attempt to load the key
-        if ${load} "${ssh_key}" 2>/dev/null; then
-          loaded_keys+=("$key_name")
-          ((key_count++))
-        elif [[ "$verbose_mode" == true ]]; then
-          # Only show errors in verbose mode
-          local load_output
-          load_output=$(${load} "${ssh_key}" 2>&1)
-          __chief_print "Failed to load key: ${ssh_key}" "$1"
-          __chief_print "Error: ${load_output}" "$1"
-        fi
-      fi
-    fi
-  done
-  # Report results
-  if [[ ${key_count} -eq 0 ]]; then
-    if [[ "$verbose_mode" == true ]]; then
-      __chief_print "No SSH keys found in ${keys_path}" "$1"
-      __chief_print "Supported file patterns: *.key, *.private" "$1"
-    fi
-  else
-    if [[ "$verbose_mode" == true ]]; then
-      __chief_print "Loaded ${key_count} SSH key(s): ${loaded_keys[*]}" "$1"
-    fi
+  # macOS: keys already in the keychain, without prompting.
+  if [[ ${PLATFORM} == "MacOS" ]]; then
+    /usr/bin/ssh-add --apple-load-keychain >/dev/null 2>&1 || true
   fi
 
-  # Too many keys in the agent can exhaust the server's MaxAuthTries; explain the fix.
-  # Explicit loads (--verbose) always show it; start-up shows it once per machine.
-  if [[ "${1}" == '--verbose' ]]; then
-    __chief_ssh_key_limit_hint "$(__chief_ssh_agent_key_count)" --always
-  else
-    __chief_ssh_key_limit_hint "$(__chief_ssh_agent_key_count)"
+  local ssh_key key_name show tilde_key have_tty=false
+  [[ -t 0 && -t 2 ]] && have_tty=true
+  show="$keys_path"
+  [[ "$show" == "$HOME"/* ]] && show="~${show#"$HOME"}"
+
+  for ssh_key in "${keys_path}"/*.key "${keys_path}"/*.private; do
+    [[ -f "${ssh_key}" ]] || continue
+    key_name="${ssh_key##*/}"
+    tilde_key="$ssh_key"
+    [[ "$tilde_key" == "$HOME"/* ]] && tilde_key="~${tilde_key#"$HOME"}"
+    if [[ "$key_name" == *.private ]]; then
+      legacy=$((legacy + 1))
+      legacy_names+=("$key_name")
+    fi
+    if __chief_ssh_key_in_agent "$ssh_key"; then
+      already=$((already + 1))
+      already_names+=("$key_name")
+      $verbose_mode && ! $summary_mode && __chief_print "Already in agent: ${tilde_key}" --verbose
+      continue
+    fi
+    if ! __chief_ssh_key_no_passphrase "$ssh_key"; then
+      if ! $have_tty; then
+        needs_pass=$((needs_pass + 1))
+        pass_names+=("$key_name")
+        $verbose_mode && ! $summary_mode && __chief_print "Needs a passphrase (no terminal): ${tilde_key}" --verbose
+        continue
+      fi
+      # Terminal: ask once. Don't run ssh-add a second time on failure (that would prompt again).
+      $summary_mode && __chief_steps_clear_running 2>/dev/null
+      $verbose_mode || $summary_mode || __chief_print "Loading key: ${tilde_key}" "$1"
+      if $verbose_mode && ! $summary_mode; then __chief_print "Loading key: ${tilde_key}" --verbose; fi
+      if ${load} "${ssh_key}" </dev/tty 2>/dev/tty; then
+        added=$((added + 1))
+        added_names+=("$key_name")
+      else
+        failed=$((failed + 1))
+        fail_names+=("$key_name")
+        $verbose_mode && ! $summary_mode && __chief_print "Failed (wrong passphrase?): ${tilde_key}" --verbose
+      fi
+      continue
+    fi
+    $verbose_mode && ! $summary_mode && __chief_print "Loading key: ${tilde_key}" --verbose
+    if ${load} "${ssh_key}" 2>/dev/null; then
+      added=$((added + 1))
+      added_names+=("$key_name")
+    else
+      failed=$((failed + 1))
+      fail_names+=("$key_name")
+      $verbose_mode && ! $summary_mode && __chief_print "Failed to load key: ${tilde_key}" --verbose
+    fi
+  done
+
+  # Name the keys in the summary (reload/start-up only showed counts before).
+  local agent_n parts=() names
+  __chief_ssh_join_names() { local IFS=', '; echo "$*"; }
+  agent_n="$(__chief_ssh_agent_key_count)"
+  if (( added > 0 )); then
+    names="$(__chief_ssh_join_names "${added_names[@]}")"
+    parts+=("${added} added (${names})")
   fi
+  if (( already > 0 )); then
+    names="$(__chief_ssh_join_names "${already_names[@]}")"
+    parts+=("${already} already loaded (${names})")
+  fi
+  if (( needs_pass > 0 )); then
+    names="$(__chief_ssh_join_names "${pass_names[@]}")"
+    parts+=("${needs_pass} needs a passphrase (${names})")
+  fi
+  if (( failed > 0 )); then
+    names="$(__chief_ssh_join_names "${fail_names[@]}")"
+    parts+=("${failed} failed (${names})")
+  fi
+  (( ${#parts[@]} == 0 )) && parts+=("no *.key/*.private in ${show}")
+  parts+=("${agent_n} in the agent")
+  __CHIEF_SSH_LOAD_SUMMARY=""
+  local p
+  for p in "${parts[@]}"; do
+    __CHIEF_SSH_LOAD_SUMMARY+="${__CHIEF_SSH_LOAD_SUMMARY:+ · }${p}"
+  done
+  unset -f __chief_ssh_join_names
+
+  if $verbose_mode && ! $summary_mode; then
+    ((${#added_names[@]})) && __chief_print "Added: ${added_names[*]}" --verbose
+    ((${#already_names[@]})) && __chief_print "Already loaded: ${already_names[*]}" --verbose
+    ((${#pass_names[@]})) && __chief_print "Needs a passphrase: ${pass_names[*]} (run chief.ssh_load-keys)" --verbose
+    ((${#fail_names[@]})) && __chief_print "Failed: ${fail_names[*]}" --verbose
+  fi
+  if (( legacy > 0 )); then
+    local tip="Legacy *.private name(s): ${legacy_names[*]}. Rename to *.key (e.g. mv key.private key.key)."
+    if $summary_mode; then
+      __chief_steps_note "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${tip}" 2>/dev/null || __chief_print "$tip" --verbose
+    else
+      __chief_print "$tip" "$1"
+    fi
+  fi
+
+  if [[ "${1}" == '--verbose' ]] || $verbose_mode; then
+    __chief_ssh_key_limit_hint "$(__chief_ssh_offered_key_count)" --always
+  else
+    __chief_ssh_key_limit_hint "$(__chief_ssh_offered_key_count)"
+  fi
+  (( failed == 0 ))
 }
+
 
 # Build Git / VirtualEnv prompt
 # 0 when a prompt part set to auto|always|never should show. auto: over SSH, or as root.
@@ -3011,100 +3323,77 @@ function __chief_prompt_show() {
   esac
 }
 
-# 0 on Bash 4.4+, which the blocks, classic and lean styles need (PS0, ${var@P}-era features).
-function __chief_prompt_styles_ok() {
+# 0 on Bash 4.4+, which the right side and the command timer need (PS0, bind -x with
+# READLINE_LINE). The left side works on any Bash.
+function __chief_prompt_right_ok() {
   (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) ))
 }
 
-# The prompt style in use: CHIEF_CFG_PROMPT_STYLE, or legacy when it's unknown or this Bash
-# is older than 4.4 (chief.sh warns about that once, at start-up).
-function __chief_prompt_style() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
-    blocks|classic|lean) __chief_prompt_styles_ok && { echo "${CHIEF_CFG_PROMPT_STYLE}"; return; } ;;
-  esac
-  echo legacy
+# Runs before every prompt (PROMPT_COMMAND) and sets PS1.
+# One PROMPT_COMMAND string without Starship's hooks (starship_precmd, _pre, _post), and without
+# the empty commands and separators they leave behind.
+function __chief_prompt_strip_starship_cmd() {
+  local pc="$1" nl=$'\n' prev=""
+  pc="${pc//starship_precmd_post/}"
+  pc="${pc//starship_precmd_pre/}"
+  pc="${pc//starship_precmd/}"
+  while [[ "$pc" != "$prev" ]]; do
+    prev="$pc"
+    pc="${pc//"${nl}${nl}"/$nl}"
+    pc="${pc//"; ;"/;}"; pc="${pc//";;"/;}"
+    pc="${pc//";${nl}"/$nl}"; pc="${pc//"${nl};"/$nl}"
+    pc="${pc#[[:space:];]}"; pc="${pc%[[:space:];]}"
+  done
+  printf '%s' "$pc"
 }
 
-# 0 when a Powerline or Nerd font is installed on this computer. It can't tell which font
-# the terminal uses, only that one is there to pick.
-function __chief_prompt_font_installed() {
-  if [[ ${PLATFORM} == "MacOS" ]]; then
-    ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null | grep -Eqi 'nerd|powerline|[-_ ]NF[-_. ]|MesloLGS'
+# With CHIEF_CFG_PROMPT=true Chief draws the prompt. Starship's init (from a plugin,
+# chief.on_startup or ~/.bashrc) wraps all of PROMPT_COMMAND and sets PS1 after Chief, so
+# take the prompt back: drop Starship's hooks from PROMPT_COMMAND and PS0, put back the DEBUG
+# trap it replaced, and unset STARSHIP_SHELL. Its functions become no-ops, so a PROMPT_COMMAND
+# already running calls nothing. Run after start-up and before each prompt Chief builds.
+function __chief_prompt_take_from_starship() {
+  __chief_true "${CHIEF_CFG_PROMPT:-false}" || return 0
+  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* || -n "${STARSHIP_SHELL:-}" ]] || return 0
+  local i
+  if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+    local kept=() e
+    for e in "${PROMPT_COMMAND[@]}"; do
+      e="$(__chief_prompt_strip_starship_cmd "$e")"
+      [[ -n "$e" ]] && kept+=("$e")
+    done
+    PROMPT_COMMAND=("${kept[@]}")
   else
-    { fc-list 2>/dev/null; ls "$HOME/.local/share/fonts" "$HOME/.fonts" /usr/share/fonts 2>/dev/null; } \
-      | grep -Eqi 'nerd|powerline'
+    PROMPT_COMMAND="$(__chief_prompt_strip_starship_cmd "${PROMPT_COMMAND:-}")"
   fi
-}
-
-# How to pick a font in the terminal you're using (TERM_PROGRAM). Usage: __chief_prompt_font_steps <font>
-function __chief_prompt_font_steps() {
-  local font="$1"
-  case "${TERM_PROGRAM:-}" in
-    iTerm.app) echo "  iTerm2: Settings > Profiles > (your profile) > Text > Font, choose ${font}." ;;
-    Apple_Terminal) echo "  Terminal: Settings > Profiles > (your profile) > Text > Font > Change..., choose ${font}, then close the window." ;;
-    vscode) echo "  VS Code or Cursor: Settings, search \"terminal font family\", set Terminal > Integrated: Font Family to '${font}'." ;;
-    *)
-      if [[ -n "${GNOME_TERMINAL_SCREEN:-}${VTE_VERSION:-}" ]]; then
-        echo "  GNOME Terminal: Preferences > (your profile) > Text > Custom font, choose ${font}."
-      else
-        echo "  In your terminal's settings (usually Profile > Text or Appearance > Font), choose ${font}."
-      fi
-      ;;
-  esac
-  echo "  Then open a new terminal tab."
-}
-
-# After the prompt style is set to blocks or classic: they draw arrows from a Powerline or
-# Nerd font. If none is installed here, offer to install one with the package manager, and
-# say to pick it in the terminal's settings. Over SSH the font comes from the computer you
-# connect from, so only say that. Returns 2 when the font is still missing afterwards
-# (declined, couldn't ask, or the install failed). Usage: __chief_prompt_font_check [--no-ask]
-function __chief_prompt_font_check() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in blocks|classic) ;; *) return 0 ;; esac
-  local style="${CHIEF_CFG_PROMPT_STYLE}" ask=true
-  [[ "${1:-}" == --no-ask ]] && ask=false
-  if [[ -n "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ]]; then
-    echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font. Over SSH that font comes from the computer you connect from: install one there and pick it in its terminal. Or use: chief.config set prompt_style lean"
-    return 0
+  # PS0: Starship puts its command timer in front of whatever was there.
+  if [[ "${PS0:-}" == *starship_preexec_ps0* ]]; then
+    local t='${STARSHIP_START_TIME:$((STARSHIP_START_TIME="$(starship_preexec_ps0)",STARSHIP_PREEXEC_READY=0,0)):0}'
+    PS0="${PS0/"$t"/}"
+    [[ "$PS0" == *starship_preexec_ps0* ]] && PS0="${PS0/\$\{STARSHIP_START_TIME:*\)\):0\}/}"
   fi
-  __chief_prompt_font_installed && return 0
-  local cmd="" font=""
-  if [[ ${PLATFORM} == "MacOS" ]] && command -v brew >/dev/null 2>&1; then
-    cmd="brew install --cask font-meslo-lg-nerd-font"; font="MesloLGM Nerd Font"
-  elif command -v apt-get >/dev/null 2>&1; then
-    cmd="sudo apt-get install -y fonts-powerline"; font="DejaVu Sans Mono for Powerline"
-  elif command -v dnf >/dev/null 2>&1; then
-    cmd="sudo dnf install -y powerline-fonts"; font="DejaVu Sans Mono for Powerline"
-  fi
-  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} the ${style} style draws arrows from a Powerline or Nerd font, and none is installed on this computer. Without one the arrows show as boxes."
-  if [[ -z "$cmd" ]]; then
-    echo "  Install one from https://www.nerdfonts.com, pick it in your terminal's settings, or use: chief.config set prompt_style lean"
-    return 2
-  fi
-  local answer=""
-  $ask && [[ -t 0 ]] && read -r -p "Install it now (${cmd})? [y/N] " answer
-  if [[ "$answer" =~ ^[Yy] ]]; then
-    if $cmd; then
-      echo -e "${CHIEF_COLOR_GREEN}Installed.${CHIEF_NO_COLOR} Now set it as your terminal's font:"
-      __chief_prompt_font_steps "$font"
+  # DEBUG trap: Starship's, layered over the one it saved in STARSHIP_DEBUG_TRAP, if any.
+  if [[ "$(trap -p DEBUG)" == *starship_preexec* ]]; then
+    if [[ "$(declare -p STARSHIP_DEBUG_TRAP 2>/dev/null)" == "declare -a"* ]] && (( ${#STARSHIP_DEBUG_TRAP[@]} >= 4 )); then
+      trap -- "${STARSHIP_DEBUG_TRAP[2]}" DEBUG
     else
-      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} the install failed. Run it yourself: ${cmd}"
-      return 2
+      trap - DEBUG
     fi
-  else
-    echo "  To install it: ${cmd}"
-    echo "  Then set it as your terminal's font:"
-    __chief_prompt_font_steps "$font"
-    echo "  Or use a style that needs no font: chief.config set prompt_style lean"
-    return 2
   fi
+  for i in starship_precmd starship_precmd_pre starship_precmd_post starship_preexec starship_preexec_all; do
+    declare -F "$i" >/dev/null 2>&1 && eval "function $i() { :; }"
+  done
+  unset STARSHIP_SHELL STARSHIP_SESSION_KEY
+  __chief_print "Chief's prompt is on (CHIEF_CFG_PROMPT=true): it replaced Starship's in this shell."
+  return 0
 }
 
-# Runs before every prompt (PROMPT_COMMAND) and sets PS1 for CHIEF_CFG_PROMPT_STYLE.
 function __chief_build_git_prompt() {
   # First: keep the exit status of your last command, and give it back at the end, so other
   # PROMPT_COMMAND hooks (before or after this one) and $? in the prompt still see it.
   local __chief_prompt_rc=$?
+  # Starship started after Chief (a plugin, ~/.bashrc): take the prompt back.
+  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* ]] && __chief_prompt_take_from_starship
   # How long the last command ran: PS0 (Bash 4.4+) records when it started.
   __CHIEF_PROMPT_SECS=""
   if [[ -n "${__CHIEF_CMD_T0:-}" ]]; then
@@ -3112,10 +3401,28 @@ function __chief_build_git_prompt() {
     unset __CHIEF_CMD_T0
   fi
   case "$(__chief_prompt_style)" in
-    blocks|classic|lean) __chief_prompt_styled "${CHIEF_CFG_PROMPT_STYLE}" "$__chief_prompt_rc" ;;
-    *) __chief_prompt_legacy ;;
+    legacy) __chief_prompt_legacy ;;
+    *) __chief_prompt_draw "$__chief_prompt_rc" ;;
   esac
   return $__chief_prompt_rc
+}
+
+# The prompt style in use: legacy, or chief (the default, and for a name Chief doesn't know;
+# chief.sh warns about that once, at start-up).
+function __chief_prompt_style() {
+  case "${CHIEF_CFG_PROMPT_STYLE:-chief}" in
+    legacy) echo legacy ;;
+    *) echo chief ;;
+  esac
+}
+
+# A warning when CHIEF_CFG_PROMPT_STYLE names a style Chief doesn't have (the blocks, classic
+# and lean styles were removed); nothing otherwise. Usage: __chief_prompt_style_note
+function __chief_prompt_style_note() {
+  case "${CHIEF_CFG_PROMPT_STYLE:-chief}" in
+    chief|legacy) return 0 ;;
+  esac
+  echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} CHIEF_CFG_PROMPT_STYLE=${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (chief or legacy); using chief. Set it with: chief.config set prompt_style chief"
 }
 
 # The legacy style: Chief's original prompt.
@@ -3169,19 +3476,26 @@ function __chief_prompt_legacy() {
   else
     PS1="${info}${end}"
   fi
+  # No right side here: put back readline's own settings if the chief style had set one.
+  __CHIEF_RP_RAW=""
+  __chief_prompt_right_set
 }
 
-# The blocks, classic and lean styles (see CHIEF_CFG_PROMPT_STYLE).
+
+# The chief style (the default): plain colored text in [ ] brackets, no background blocks and no special
+# font (in the spirit of oh-my-bash's Brainy). Without color it is the same text:
+#   [user@host][~/path][main *] ❯        or, two lines:  ┌─[user@host][~/path][main *]
+#                                                         └─❯
 # Every text that comes from outside (path, branch, venv name) goes in __CHIEF_PS and PS1
 # refers to it, so a folder or branch name is shown as-is, never run.
-# Usage: __chief_prompt_styled <blocks|classic|lean> <last exit status>
-function __chief_prompt_styled() {
-  local style="$1" rc="$2" e=$'\e'
+# Usage: __chief_prompt_draw <last exit status>
+function __chief_prompt_draw() {
+  local rc="$1" e=$'\e'
   local color=false utf8=false
   __chief_true "${CHIEF_CFG_COLORED_PROMPT}" && [[ -n "${CHIEF_NO_COLOR}" ]] && color=true
   [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" == *[Uu][Tt][Ff]-8* || "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" == *[Uu][Tt][Ff]8* ]] && utf8=true
   local right=false multi=false
-  __chief_true "${CHIEF_CFG_PROMPT_RIGHT:-false}" && right=true
+  __chief_true "${CHIEF_CFG_PROMPT_RIGHT:-false}" && __chief_prompt_right_ok && right=true
   __chief_true "${CHIEF_CFG_MULTILINE_PROMPT:-false}" && multi=true
 
   # The parts: user@host, path, git, then the right side.
@@ -3203,17 +3517,19 @@ function __chief_prompt_styled() {
     path="$PWD"
   fi
   if __chief_true "${CHIEF_CFG_GIT_PROMPT}" && declare -F __git_ps1 >/dev/null; then
-    # Without git's color hints: the styles color the segment themselves, and the hints'
-    # escape codes would count as text (the right side then lands short or is dropped).
+    # Without git's color hints: the prompt colors the block itself, and the hints' escape
+    # codes would count as text (the right side then lands short or is dropped).
     git="$(GIT_PS1_SHOWCOLORHINTS= __git_ps1 '%s' 2>/dev/null)"
     branch="${git%%[| ]*}"
     flags="${git#"$branch"}"; flags="${flags#[| ]}"
+    # States (MERGING, REBASE 1/3, SPARSE) after a space too, as the first separator is.
+    flags="${flags//|/ }"
     [[ "$flags" == *[*+%]* ]] && dirty=true
     git="$branch${flags:+ $flags}"
   fi
-  # Powerline arrows (U+E0B0-E0B3, in Powerline and Nerd fonts), as UTF-8 bytes.
-  local ok="✓" bad="✘" char="❯" sepl=$'\xee\x82\xb0' thinl=$'\xee\x82\xb1' sepr=$'\xee\x82\xb2' thinr=$'\xee\x82\xb3'
-  if ! $utf8; then ok="ok"; bad="x"; char=">"; sepl=""; sepr=""; thinl="|"; thinr="|"; fi
+  # The marks fall back to ASCII without UTF-8.
+  local ok="✓" bad="✘" char="❯" top="┌─" bottom="└─"
+  if ! $utf8; then ok="ok"; bad="x"; char="\$"; top=""; bottom=""; fi
   local status="" venv="${VIRTUAL_ENV:+${VIRTUAL_ENV##*/}}" took=""
   ((rc != 0)) && status="${bad} ${rc}"
   if [[ -n "$__CHIEF_PROMPT_SECS" ]] && ((__CHIEF_PROMPT_SECS > 2)); then
@@ -3223,10 +3539,11 @@ function __chief_prompt_styled() {
     else took="$((t / 3600))h$((t % 3600 / 60))m"; fi
   fi
 
-  # Segments: "fg bg text" (256 colors). Left, then right.
+  # Parts: "color text" (256 colors). Left, then right. Without the right side, the status
+  # and venv lead the left side instead.
   local L=() R=()
-  local gitbg=70 gitfg=76
-  $dirty && { gitbg=178; gitfg=178; }
+  local gitc=76
+  $dirty && gitc=214
   # The clock: 24-hour (\A, Bash's own) or 12-hour with a or p ("3:07p").
   local clock="\\A"
   if $right && [[ "${CHIEF_CFG_PROMPT_CLOCK:-24}" == 12 ]]; then
@@ -3236,121 +3553,180 @@ function __chief_prompt_styled() {
     _h=$((_h % 12)); ((_h == 0)) && _h=12
     clock="${_h}:${_m}${_ap}"
   fi
-  case $style in
-    blocks)
-      $right || { [[ -n "$status" ]] && L+=("231 160 $status"); }
-      $right || { [[ -n "$venv" ]] && L+=("231 97 $venv"); }
-      [[ -n "$who" ]] && L+=("231 24 $who")
-      L+=("231 31 $path")
-      [[ -n "$git" ]] && L+=("16 $gitbg $git")
-      if $right; then
-        if [[ -n "$status" ]]; then R+=("231 160 $status"); else R+=("16 70 $ok"); fi
-        [[ -n "$venv" ]] && R+=("231 97 $venv")
-        [[ -n "$took" ]] && R+=("16 178 $took")
-        R+=("16 250 $clock")
-      fi
-      ;;
-    classic|lean)
-      $right || { [[ -n "$status" ]] && L+=("160 236 $status"); }
-      $right || { [[ -n "$venv" ]] && L+=("140 236 $venv"); }
-      [[ -n "$who" ]] && L+=("250 236 $who")
-      L+=("39 236 $path")
-      [[ -n "$git" ]] && L+=("$gitfg 236 $git")
-      if $right; then
-        if [[ -n "$status" ]]; then R+=("160 236 $status"); else R+=("76 236 $ok"); fi
-        [[ -n "$venv" ]] && R+=("140 236 $venv")
-        [[ -n "$took" ]] && R+=("178 236 $took")
-        R+=("244 236 $clock")
-      fi
-      ;;
-  esac
+  $right || { [[ -n "$status" ]] && L+=("160 $status"); }
+  $right || { [[ -n "$venv" ]] && L+=("140 $venv"); }
+  [[ -n "$who" ]] && L+=("75 $who")
+  L+=("220 $path")
+  [[ -n "$git" ]] && L+=("$gitc $git")
+  if $right; then
+    if [[ -n "$status" ]]; then R+=("160 $status"); else R+=("76 $ok"); fi
+    [[ -n "$venv" ]] && R+=("140 $venv")
+    [[ -n "$took" ]] && R+=("178 $took")
+    R+=("141 $clock")
+  fi
 
-  # Draw. fg/bg/reset are empty without color; widths count only what is shown.
+  # Draw: each part as [text], the brackets dim. Colors are empty without color; widths
+  # count only what is shown.
   __CHIEF_PS=()
-  local fg="" bg="" rst="" i n txt f b ref w_l=0 w_r=0 left="" rside=""
+  local rst="" i n txt c ref w w_l=0 w_r=0 left="" rside="" lb="[" rb="]"
   _cp_fg() { $color && printf '\\[%s[38;5;%sm\\]' "$e" "$1"; }
-  _cp_bg() { $color && printf '\\[%s[48;5;%sm\\]' "$e" "$1"; }
-  $color && rst="\\[${e}[0m\\]"
+  $color && { rst="\\[${e}[0m\\]"; lb="$(_cp_fg 244)[${rst}"; rb="$(_cp_fg 244)]${rst}"; }
   # A text: \A (the clock) stays as is; anything else is referenced through __CHIEF_PS.
   _cp_txt() {
     if [[ "$1" == "\\A" ]]; then ref="\\A"; w=5
     else __CHIEF_PS+=("$1"); ref="\${__CHIEF_PS[$(( ${#__CHIEF_PS[@]} - 1 ))]}"; w=${#1}; fi
   }
-  local w
-  n=${#L[@]}
-  for ((i = 0; i < n; i++)); do
-    read -r f b txt <<< "${L[i]}"
+  for ((i = 0; i < ${#L[@]}; i++)); do
+    read -r c txt <<< "${L[i]}"
     _cp_txt "$txt"
-    if [[ $style == lean ]]; then
-      ((i > 0)) && { left+=" "; ((w_l += 1)); }
-      left+="$(_cp_fg "$f")${ref}${rst}"; ((w_l += w))
-    elif $color || [[ $style == classic ]] || ((i == 0)); then
-      if ((i > 0)) && [[ $style == classic ]]; then
-        left+="$(_cp_bg 236)$(_cp_fg 240)${thinl}"; ((w_l += ${#thinl}))
-      fi
-      left+="$(_cp_bg "$b")$(_cp_fg "$f") ${ref} "; ((w_l += w + 2))
-      if [[ $style == blocks ]] && $color; then
-        if ((i + 1 < n)); then
-          local nb; nb="${L[i+1]#* }"; nb="${nb%% *}"
-          left+="$(_cp_bg "$nb")$(_cp_fg "$b")${sepl}"
-        else
-          left+="${rst}$(_cp_fg "$b")${sepl}"
-        fi
-        ((w_l += ${#sepl}))
-      fi
-    else
-      left+="| ${ref} "; ((w_l += w + 3))
-    fi
+    left+="${lb}$(_cp_fg "$c")${ref}${rst}${rb}"; ((w_l += w + 2))
   done
-  if [[ $style == classic ]] && $color; then left+="${rst}$(_cp_fg 236)${sepl}"; ((w_l += ${#sepl})); fi
-  left+="$rst"
-
   n=${#R[@]}
   for ((i = 0; i < n; i++)); do
-    read -r f b txt <<< "${R[i]}"
+    read -r c txt <<< "${R[i]}"
     _cp_txt "$txt"
-    if [[ $style == lean ]]; then
-      ((i > 0)) && { rside+=" "; ((w_r += 1)); }
-      rside+="$(_cp_fg "$f")${ref}${rst}"; ((w_r += w))
-    elif $color; then
-      if [[ $style == blocks ]]; then
-        if ((i == 0)); then rside+="$(_cp_fg "$b")${sepr}"
-        else local pb; pb="${R[i-1]#* }"; pb="${pb%% *}"; rside+="$(_cp_bg "$pb")$(_cp_fg "$b")${sepr}"; fi
-        ((w_r += ${#sepr}))
-      else
-        if ((i == 0)); then rside+="$(_cp_fg 236)${sepr}"; ((w_r += ${#sepr}))
-        else rside+="$(_cp_bg 236)$(_cp_fg 240)${thinr}"; ((w_r += ${#thinr})); fi
-      fi
-      rside+="$(_cp_bg "$b")$(_cp_fg "$f") ${ref} "; ((w_r += w + 2))
-    else
-      rside+=" ${ref} |"; ((w_r += w + 3))
-    fi
+    rside+="${lb}$(_cp_fg "$c")${ref}${rst}${rb}"; ((w_r += w + 2))
   done
-  rside+="$rst"
-  unset -f _cp_fg _cp_bg _cp_txt
+  unset -f _cp_fg _cp_txt
 
   local charc="" cols="${COLUMNS:-80}"
   if $color; then
     if ((rc == 0)); then charc="\\[${e}[38;5;76m\\]"; else charc="\\[${e}[38;5;160m\\]"; fi
   fi
   local prompt_char="${charc}${char}${rst} "
+  __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=0
   if $multi; then
+    local tc="" bc=""
+    [[ -n "$top" ]] && { tc="$(printf '\\[%s[38;5;244m\\]' "$e")${top}${rst}"; bc="$(printf '\\[%s[38;5;244m\\]' "$e")${bottom}${rst}"; }
+    $color || { tc="$top"; bc="$bottom"; }
+    ((w_l += ${#top}))
     if ((n > 0)) && ((w_l + w_r + 1 <= cols)); then
-      PS1="${left}$(printf '%*s' $((cols - w_l - w_r)) '')${rside}\n${prompt_char}"
+      PS1="${tc}${left}$(printf '%*s' $((cols - w_l - w_r)) '')${rside}\n${bc}${prompt_char}"
     else
-      PS1="${left}\n${prompt_char}"
+      PS1="${tc}${left}\n${bc}${prompt_char}"
     fi
   else
-    # The right side is drawn at the right edge, then the cursor goes back; typing over it
-    # hides it until the next prompt.
-    local at=""
-    if ((n > 0)) && ((w_l + 2 + w_r + 2 < cols)); then
-      # One zero-width block: the right side's own \[ \] markers can't nest inside it.
-      local lb='\[' rb='\]' raw; raw="${rside//"$lb"/}"; raw="${raw//"$rb"/}"
-      at="\\[${e}7${e}[${cols}G${e}[$((w_r - 1))D${raw}${e}8\\]"
+    # The right side is not part of PS1. Readline never reprints PS1 when it swaps in a
+    # history line, and clears to the end of the line when the new one is shorter, so a right
+    # side inside PS1 vanished (or left pieces) on up-arrow. It goes in readline's mode string
+    # instead (show-mode-in-prompt), which readline prints in front of the prompt on every full
+    # redraw (completion lists, C-l) and which a key binding can change: after each history
+    # key it is set again for the recalled line, and left empty when that line would reach it
+    # (__chief_prompt_right_keys). Typing over it hides it until the next prompt or history key.
+    __CHIEF_RP_LW=$((w_l + 1 + ${#char} + 1))
+    if ((n > 0)); then
+      # Text only: the \[ \] markers are PS1's, and the mode string has its own.
+      local lb='\[' rb='\]' raw ix; raw="${rside//"$lb"/}"; raw="${raw//"$rb"/}"
+      for ((ix = ${#__CHIEF_PS[@]} - 1; ix >= 0; ix--)); do
+        raw="${raw//"\${__CHIEF_PS[$ix]}"/"${__CHIEF_PS[ix]}"}"
+      done
+      if [[ "$raw" == *'\A'* ]]; then local now; printf -v now '%(%H:%M)T' -1; raw="${raw//'\A'/"$now"}"; fi
+      __CHIEF_RP_RAW="$raw" __CHIEF_RP_W=$w_r
+      [[ "${__CHIEF_RP_KEYS:-}" == 2 ]] || __chief_prompt_right_keys
     fi
-    PS1="${at}${left} ${prompt_char}"
+    PS1="${left} ${prompt_char}"
   fi
+  __chief_prompt_right_set
+}
+
+# A value for "bind 'set <name> <value>'", in __CHIEF_RL_Q: quoted, with \ and " escaped.
+function __chief_rl_quote() {
+  local s="${1//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  __CHIEF_RL_Q="\"${s//$'\n'/ }\""
+}
+
+# Sets readline's mode strings to the single-line prompt's right side: drawn at the right
+# edge, then the cursor goes back. Only when it fits beside the prompt and READLINE_LINE (the
+# line on screen, when a key binding calls this), with a space between. With no right side
+# (another style, the two-line layout, or it is off) the user's own settings are put back.
+function __chief_prompt_right_set() {
+  [[ -n "${__CHIEF_RP_KEYS:-}" ]] || return 0
+  local km show="${__CHIEF_RP_ORIG[show]}" block=""
+  if [[ -n "${__CHIEF_RP_RAW:-}" ]]; then
+    show=on
+    local cols="${COLUMNS:-80}" line="${READLINE_LINE:-}"
+    line="${line%%$'\n'*}"
+    if ((__CHIEF_RP_LW + ${#line} + 1 + __CHIEF_RP_W < cols)); then
+      block=$'\1\e7\e['"${cols}G"$'\e['"$((__CHIEF_RP_W - 1))D${__CHIEF_RP_RAW}"$'\e8\2'
+    fi
+  fi
+  for km in emacs vi-ins vi-cmd; do
+    if [[ -n "${__CHIEF_RP_RAW:-}" && "${__CHIEF_RP_ORIG[show]}" != on ]]; then
+      __chief_rl_quote "${block:-$'\1\2'}"
+    else
+      __chief_rl_quote "${block}${__CHIEF_RP_ORIG[$km]}"
+    fi
+    bind "set ${km}-mode-string ${__CHIEF_RL_Q}"
+  done
+  bind "set show-mode-in-prompt ${show}"
+}
+
+# Runs after a history key (see __chief_prompt_right_keys): the right side for the new line.
+function __chief_prompt_right_hook() {
+  __chief_prompt_right_set
+}
+
+# Keeps the right side through keys that swap in a history line (up and down arrows, C-p,
+# C-n, vi's j and k, history search, and whatever else is bound to a history command) and keys
+# that shorten the line (Backspace, C-u, C-k): readline clears to the end of the line after
+# those, which erased it. Word kills (C-w, M-Backspace) are left alone so that repeated ones
+# still collect into one yank. Each such key becomes a macro: the same command, then __chief_prompt_right_hook (bind -x, which
+# sees the new line), then a command that makes readline read the mode string again, then a
+# redraw. Runs from the prompt the first time there is a right side (again after an upgrade); it
+# first records the user's show-mode-in-prompt and mode strings, which __chief_prompt_right_set
+# keeps (after the right side) or puts back.
+function __chief_prompt_right_keys() {
+  [[ $- == *i* ]] || return 0
+  local km line seq fn priv reset name val hook='\e[9100~' redraw='\e[9109~'
+  # The user's own settings, once per shell (on chief.reload these are already Chief's).
+  if ! declare -p __CHIEF_RP_ORIG &>/dev/null; then
+    declare -gA __CHIEF_RP_ORIG=([show]=off [emacs]='' [vi-ins]='' [vi-cmd]='')
+    while read -r _ name val; do
+      case "$name" in
+        show-mode-in-prompt) __CHIEF_RP_ORIG[show]="$val" ;;
+        emacs-mode-string|vi-ins-mode-string|vi-cmd-mode-string) __CHIEF_RP_ORIG[${name%-mode-string}]="$val" ;;
+      esac
+    done < <(bind -v 2>/dev/null)
+  fi
+  for km in emacs vi-insert vi-command; do
+    case "$km" in
+      emacs) reset='\e[9110~'; bind -m "$km" "\"${reset}\": emacs-editing-mode" ;;
+      vi-insert) reset='\e[9111~'; bind -m "$km" "\"${reset}\": vi-insertion-mode" ;;
+      vi-command) reset='\e[9112~'; bind -m "$km" "\"${reset}\": vi-movement-mode" ;;
+    esac
+    bind -m "$km" "\"${redraw}\": redraw-current-line"
+    bind -m "$km" -x "\"${hook}\": __chief_prompt_right_hook"
+    while IFS= read -r line; do
+      [[ "$line" =~ ^\"(.+)\":\ ([a-z-]+)$ ]] || continue
+      seq="${BASH_REMATCH[1]}" fn="${BASH_REMATCH[2]}"
+      case "$fn" in
+        previous-history) priv='\e[9101~' ;;
+        next-history) priv='\e[9102~' ;;
+        history-search-backward) priv='\e[9103~' ;;
+        history-search-forward) priv='\e[9104~' ;;
+        history-substring-search-backward) priv='\e[9105~' ;;
+        history-substring-search-forward) priv='\e[9106~' ;;
+        beginning-of-history) priv='\e[9107~' ;;
+        end-of-history) priv='\e[9108~' ;;
+        backward-delete-char) priv='\e[9120~' ;;
+        unix-line-discard) priv='\e[9121~' ;;
+        kill-whole-line) priv='\e[9122~' ;;
+        kill-line) priv='\e[9123~' ;;
+        backward-kill-line) priv='\e[9124~' ;;
+        *) continue ;;
+      esac
+      [[ "$seq" == '\e[91'[0-9][0-9]'~' ]] && continue
+      bind -m "$km" "\"${priv}\": ${fn}"
+      bind -m "$km" "\"${seq}\": \"${priv}${hook}${reset}${redraw}\""
+    done < <(bind -m "$km" -p 2>/dev/null)
+    # A key wrapped by an earlier Chief (before chief.reload) gets the whole chain too.
+    while IFS= read -r line; do
+      [[ "$line" =~ ^\"(.+)\":\ \"(\\e\[91[0-9][0-9]~)\\e\[9100~\"$ ]] || continue
+      bind -m "$km" "\"${BASH_REMATCH[1]}\": \"${BASH_REMATCH[2]}${hook}${reset}${redraw}\""
+    done < <(bind -m "$km" -s 2>/dev/null)
+  done
+  __CHIEF_RP_KEYS=2
 }
 
 function __chief_check_for_updates (){
@@ -3456,6 +3832,20 @@ fi
 export CHIEF_FRAMEWORK_MSG_PREFIX="${CHIEF_COLOR_CYAN}│${CHIEF_NO_COLOR} "
 
 function __chief_framework_print() {
+  # chief.reload collects these into step details instead of the │ frame.
+  if [[ -n ${__CHIEF_LOAD_COLLECT:-} ]]; then
+    local msg="$1"
+    case "$msg" in
+      core:*) __CHIEF_LOAD_CORE="${msg#core: }" ;;
+      contrib:*) __CHIEF_LOAD_CONTRIB="${msg#contrib: }" ;;
+      user:*) __CHIEF_LOAD_USER="${msg#user: }" ;;
+      dev:*) __CHIEF_LOAD_DEV="${msg#dev: }" ;;
+      *"secrets"*|*"vault"*) __CHIEF_LOAD_SECRETS="$msg" ;;
+      library*|aliased*) ;;
+      *) __CHIEF_LOAD_NOTES+=("$msg") ;;
+    esac
+    return 0
+  fi
   if __chief_true "${CHIEF_CFG_VERBOSE}" || [[ "${2}" == '--verbose' ]]; then
     echo -e "${CHIEF_FRAMEWORK_MSG_PREFIX}${1}"
   fi
@@ -3914,6 +4304,10 @@ function __chief_spin() {
   local __cs_msg="$1" __cs_cmd="$2" __cs_var="${3:-}" __cs_out __cs_rc __cs_pid __cs_f=0 __cs_monitor=false
   local -a __cs_frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   local -a __cs_classic=('|' '/' '-' '\')
+  # Monitor off before any external command (mktemp, stty, backgrounded work). Doing
+  # mktemp first with job control on is enough for macOS bash to print setpgid.
+  [[ $- == *m* ]] && __cs_monitor=true && set +m
+  __CHIEF_SPIN_MONITOR=$__cs_monitor
   # Name-only temp: shell > creates it (noclobber-safe on macOS/Linux/WSL). mktemp alone
   # creates an empty file first, and > into that fails when noclobber is on.
   __cs_out="$(mktemp -u "${TMPDIR:-/tmp}/chief-spin.XXXXXX" 2>/dev/null)" \
@@ -3928,10 +4322,6 @@ function __chief_spin() {
   __CHIEF_SPIN_INTR=false
   trap '__chief_spin_interrupted' INT
   if __chief_steps_live_ok; then
-    # Same window as __chief_steps_exec: monitor mode off before the background command
-    # and the spinner's sleep, or macOS bash prints "child setpgid (N to N)".
-    [[ $- == *m* ]] && __cs_monitor=true && set +m
-    __CHIEF_SPIN_MONITOR=$__cs_monitor
     __chief_steps_width
     __cs_msg="$(__chief_steps_fit "$__cs_msg" $((__CHIEF_STEPS_COLS - 6)))"
     __cs_pid="$(
@@ -3955,11 +4345,15 @@ function __chief_spin() {
     __cs_rc="$(cat "${__cs_out}.rc" 2>/dev/null)"
     rm -f "${__cs_out}.rc"
     [[ "$__cs_rc" =~ ^[0-9]+$ ]] || __cs_rc=1
-    if $__cs_monitor; then set -m || true; fi
   else
     # A subshell, as in terminal mode: an "exit" in the command must not end the caller.
     ( set +m; eval "$__cs_cmd" ) >"$__cs_out" 2>&1
     __cs_rc=$?
+  fi
+  # Do not put job control back mid start-up (chief.sh owns that). chief.reload and
+  # other callers that had monitor on get it back here.
+  if $__cs_monitor && [[ -z ${__CHIEF_STARTUP_RESTORE_MONITOR:-} ]]; then
+    set -m || true
   fi
   # Interrupted: the handler already stopped the command, removed the temp files and put the
   # old Ctrl+C handling back (once). Don't touch the trap again; stop here with 130.
@@ -4029,12 +4423,14 @@ function __chief_steps_ask() {
         rows=$((rows + 1))
       done < <(printf '%b\n' "$preview")
     fi
-    read -r -p "  ? $(__chief_steps_fit "$question" $((__CHIEF_STEPS_COLS - 13))) [y/N] " answer
+    printf '  ? '; __chief_yn_prompt "$(__chief_steps_fit "$question" $((__CHIEF_STEPS_COLS - 23)))"
+    read -r answer
     rows=$((rows + 1))
     printf '\033[%dA\r\033[J' "$rows"
   else
     [[ -n "$preview" ]] && printf '%b\n' "$preview"
-    read -r -p "  ? ${question} [y/N] " answer
+    printf '  ? '; __chief_yn_prompt "$question"
+    read -r answer
   fi
   __chief_steps_show_running
   [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]
@@ -4065,7 +4461,7 @@ function chief.root() {
 Change directory (cd) into the Chief utility root installation directory."
 
   if [[ $1 == "-?" ]]; then
-    echo "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4084,14 +4480,16 @@ Supported key file patterns:
 This supports RSA, ed25519, and other key types. Symlinks are allowed for selective loading.
 Note: Standard SSH keys (id_rsa, id_ed25519, etc.) are automatically used by SSH clients and don't need to be loaded.
 
-Many keys: SSH servers count every key offered and disconnect after MaxAuthTries (often 3-6), so with
-${CHIEF_SSH_KEYS_WARN_AT}+ keys loaded the right one may never be tried (\"Too many authentication failures\").
+Many keys: SSH servers count every key offered (ssh-agent keys plus ~/.ssh/id_*) and may disconnect
+after their own limit (MaxAuthTries, often 3-6), so with ${CHIEF_SSH_KEYS_WARN_AT}+ keys the right one may never be
+tried (\"Too many authentication failures\"). The warning is quiet when \"Host *\" sets IdentitiesOnly yes,
+and off with: chief.config set ssh_key_limit_warn false
 Pin a key to each host so ssh offers only that key: chief.ssh_host-key <host> <key>
 Check which hosts are pinned: chief.ssh_status
 "
 
   if [[ $1 == "-?" ]]; then
-    echo "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4119,7 +4517,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4167,13 +4565,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Key-limit check: many agent keys + hosts that don't pin a key
   local agent_keys cfg missing
-  agent_keys=$(__chief_ssh_agent_key_count)
+  agent_keys=$(__chief_ssh_offered_key_count)
   cfg="${CHIEF_SSH_CONFIG:-$HOME/.ssh/config}"
   echo
   echo -e "${CHIEF_COLOR_BLUE}Key pinning (${cfg}):${CHIEF_NO_COLOR}"
-  # Only matters when many keys are in the agent; stay quiet otherwise.
+  # Only matters when ssh would offer many keys (agent plus ~/.ssh/id_*); quiet otherwise.
   if [[ "$agent_keys" -lt "${CHIEF_SSH_KEYS_WARN_AT}" ]]; then
-    echo -e "${CHIEF_COLOR_GREEN}${agent_keys} key(s) in ssh-agent: under the limit, nothing to pin.${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_GREEN}ssh offers ${agent_keys} key(s) (ssh-agent plus ~/.ssh/id_*): few enough, nothing to pin.${CHIEF_NO_COLOR}"
     return 0
   fi
   if [[ ! -f "$cfg" ]]; then
@@ -4185,7 +4583,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     elif [[ -z "$missing" ]]; then
       echo -e "${CHIEF_COLOR_GREEN}Every named host pins its key (IdentitiesOnly yes).${CHIEF_NO_COLOR}"
     else
-      echo -e "Hosts without ${CHIEF_COLOR_CYAN}IdentitiesOnly yes${CHIEF_NO_COLOR} (ssh may offer every agent key):"
+      echo -e "Hosts without ${CHIEF_COLOR_CYAN}IdentitiesOnly yes${CHIEF_NO_COLOR} (ssh may offer them every key):"
       echo "$missing" | sed 's/^/  • /'
       echo -e "Fix one with: ${CHIEF_COLOR_GREEN}chief.ssh_host-key <host> <key>${CHIEF_NO_COLOR}   (preview with --dry-run)"
       __chief_ssh_key_names_line
@@ -4206,22 +4604,49 @@ function __chief_ssh_agent_key_count() {
   echo "$out" | grep -c .
 }
 
-# Explain the key-limit problem and the fix when many keys are loaded.
+# How many keys ssh offers a host that doesn't pin one: every key in ssh-agent, plus each
+# default identity file (~/.ssh/id_rsa, id_ed25519, ...) whose key isn't already in the agent
+# (ssh tries those too). A default file without a .pub next to it counts as one more.
+function __chief_ssh_offered_key_count() {
+  local count fps="" f fp
+  count=$(__chief_ssh_agent_key_count)
+  if (( count > 0 )); then
+    fps=" $(ssh-add -l 2>/dev/null | awk '{print $2}' | tr '\n' ' ')"
+  fi
+  for f in "$HOME"/.ssh/id_rsa "$HOME"/.ssh/id_ecdsa "$HOME"/.ssh/id_ecdsa_sk "$HOME"/.ssh/id_ed25519 \
+           "$HOME"/.ssh/id_ed25519_sk "$HOME"/.ssh/id_xmss "$HOME"/.ssh/id_dsa; do
+    [[ -f "$f" ]] || continue
+    if [[ -f "$f.pub" ]]; then
+      fp=$(ssh-keygen -lf "$f.pub" 2>/dev/null | awk '{print $2}')
+      [[ -n "$fp" && "$fps" == *" $fp "* ]] && continue
+    fi
+    count=$((count + 1))
+  done
+  echo "$count"
+}
+
+# Explain the key-limit problem and the fix when ssh would offer many keys.
 # Usage: __chief_ssh_key_limit_hint <key_count> [--always]
-#   Without --always the hint is shown once per machine (marker under XDG state dir).
+#   Without --always the hint is shown once per machine (marker under XDG state dir), and not
+#   at all with CHIEF_CFG_SSH_KEY_LIMIT_WARN=false. Quiet when "Host *" sets IdentitiesOnly yes:
+#   then ssh offers each host only the keys named for it.
 function __chief_ssh_key_limit_hint() {
   local count="${1:-0}"
   [[ "$count" -ge "${CHIEF_SSH_KEYS_WARN_AT}" ]] || return 0
+  [[ "$(__chief_ssh_hosts_without_identitiesonly 2>/dev/null)" == "__ALL__" ]] && return 0
   local marker="${XDG_STATE_HOME:-$HOME/.local/state}/chief/ssh-key-limit-hint-shown"
   if [[ "$2" != "--always" ]]; then
+    __chief_true "${CHIEF_CFG_SSH_KEY_LIMIT_WARN:-true}" || return 0
     [[ -f "$marker" ]] && return 0
     mkdir -p "$(dirname "$marker")" 2>/dev/null && touch "$marker" 2>/dev/null
   fi
-  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${count} keys are loaded in ssh-agent. Servers may stop before the right one is tried"
-  echo -e "(\"Too many authentication failures\"). Pin one key per host:"
+  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ssh may offer ${count} keys (ssh-agent plus ~/.ssh/id_*) to a host that doesn't pin one."
+  echo -e "Each counts as a try, and the server decides how many it allows (often 3 to 6), so it may"
+  echo -e "disconnect before the right one (\"Too many authentication failures\"). Pin one key per host:"
   echo -e "  ${CHIEF_COLOR_GREEN}chief.ssh_status${CHIEF_NO_COLOR}                  list hosts that don't pin a key"
   echo -e "  ${CHIEF_COLOR_GREEN}chief.ssh_host-key <host> <key>${CHIEF_NO_COLOR}   pin one (add --dry-run to preview)"
   __chief_ssh_key_names_line
+  echo -e "  Once they're pinned: ${CHIEF_COLOR_GREEN}chief.config set ssh_key_limit_warn false${CHIEF_NO_COLOR}"
 }
 
 # Print the key names chief.ssh_host-key accepts (from the keys directory), if any.
@@ -4315,7 +4740,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local host="" key="" dry_run=false assume_yes=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --dry-run) dry_run=true ;;
       --yes|-y) assume_yes=true ;;
       -*) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2; return 1 ;;
@@ -4325,7 +4750,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     shift
   done
   if [[ -z "$host" || -z "$key" ]]; then
-    echo -e "${USAGE}"; return 1
+    __chief_help_print "${USAGE}"; return 1
   fi
   if [[ "$host" =~ [[:space:],] ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} host must be a single name: $host" >&2; return 1
@@ -4422,9 +4847,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   if ! $assume_yes; then
     local confirm
-    echo -en "${CHIEF_COLOR_YELLOW}Write this to ${cfg}? (y/n [n]): ${CHIEF_NO_COLOR}"
+    __chief_yn_prompt "Write this to ${cfg}?"
     read -r confirm
-    [[ "$confirm" == "y" || "$confirm" == "Y" ]] || { echo "Cancelled."; return 0; }
+    [[ "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]] || { echo "Cancelled."; return 0; }
   fi
 
   mkdir -p "$(dirname "$cfg")" && chmod 700 "$(dirname "$cfg")" 2>/dev/null
@@ -4475,11 +4900,23 @@ Set CHIEF_CFG_PLUGINS_TYPE='remote' and CHIEF_CFG_PLUGINS_GIT_REPO in chief.conf
 "
 
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   
   if [[ ${CHIEF_CFG_PLUGINS_TYPE} == "remote" ]]; then
+    # Configured URL vs what this folder actually clones — catch an old shared repo still in place.
+    local __cpu_origin="" __cpu_want="${CHIEF_CFG_PLUGINS_GIT_REPO:-}"
+    if [[ -n "$__cpu_want" && -d "${CHIEF_CFG_PLUGINS_PATH:-}/.git" ]]; then
+      __cpu_origin="$(git -C "$CHIEF_CFG_PLUGINS_PATH" remote get-url origin 2>/dev/null)"
+      if [[ -n "$__cpu_origin" && "$__cpu_origin" != "$__cpu_want" ]]; then
+        echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugins folder $(__chief_tilde "$CHIEF_CFG_PLUGINS_PATH") clones ${CHIEF_COLOR_CYAN}${__cpu_origin}${CHIEF_NO_COLOR},"
+        echo -e "  but CHIEF_CFG_PLUGINS_GIT_REPO is ${CHIEF_COLOR_CYAN}${__cpu_want}${CHIEF_NO_COLOR}."
+        echo -e "  Updating would pull the old remote. Point this host at the right repo:"
+        echo -e "  ${CHIEF_COLOR_GREEN}chief.plugin repo ${__cpu_want}${CHIEF_NO_COLOR}"
+        return 1
+      fi
+    fi
     # Check for local changes before updating (unless --force is used)
     if [[ "$1" != "--force" ]] && __chief_check_plugins_local_changes; then
       echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Local changes detected in plugins directory: ${CHIEF_CFG_PLUGINS_PATH}"
@@ -4532,6 +4969,73 @@ function chief.update() {
   return $__chief_update_rc
 }
 
+# Quiet probe for the chief.update follow-up. Prints one line: plugins=<yes|no|unknown|skip> config=<yes|no|unknown|asked>
+# plugins: remote tip differs (yes), current or ahead (no), check failed (unknown), no remote repo (skip).
+# config: host config differs from the template (yes/no), check failed (unknown), already asked this run (asked).
+# Usage: __chief_update_followup_probe [config-asked:true|false]
+function __chief_update_followup_probe() {
+  local p=skip c=skip rc
+  if [[ ${CHIEF_CFG_PLUGINS_TYPE:-} == remote && -n ${CHIEF_CFG_PLUGINS_GIT_REPO:-} ]]; then
+    if [[ ! -d ${CHIEF_CFG_PLUGINS_PATH:-}/.git ]]; then
+      p=yes
+    else
+      __chief_plugins_remote_current
+      rc=$?
+      case $rc in
+        1) p=yes ;;
+        0) p=no ;;
+        *) p=unknown ;;
+      esac
+    fi
+  fi
+  if [[ "${1:-}" == true ]]; then
+    c=asked
+  else
+    __chief_config_update_cmd --check >/dev/null 2>&1
+    rc=$?
+    case $rc in
+      0) c=no ;;
+      1) c=yes ;;
+      *) c=unknown ;;
+    esac
+  fi
+  echo "plugins=$p config=$c"
+}
+
+# After an explicit chief.update: check plugins and this host's config in the background.
+# Offer to apply only what is pending. Say when nothing is, so those commands are not
+# needed just to look. Skip config when this run already asked (the template changed).
+# Not used for the silent start-up check. Usage: __chief_update_offer_followups [config-asked]
+function __chief_update_offer_followups() {
+  local config_asked="${1:-false}" line plugins="" config="" tmp=""
+  [[ -t 0 ]] || return 0
+  __chief_spin "Checking shared plugins and config..." "__chief_update_followup_probe ${config_asked}" tmp
+  line="${tmp##*$'\n'}"
+  [[ "$line" =~ plugins=([a-z]+) ]] && plugins="${BASH_REMATCH[1]}"
+  [[ "$line" =~ config=([a-z]+) ]] && config="${BASH_REMATCH[1]}"
+  echo ""
+  case "$plugins" in
+    yes) ;;
+    no) echo -e "${CHIEF_COLOR_GREEN}Plugins:${CHIEF_NO_COLOR} no updates." ;;
+    unknown) echo -e "${CHIEF_COLOR_YELLOW}Plugins:${CHIEF_NO_COLOR} could not check (offline, or the repo could not be read)." ;;
+  esac
+  case "$config" in
+    yes) ;;
+    no) echo -e "${CHIEF_COLOR_GREEN}Config:${CHIEF_NO_COLOR} matches the template." ;;
+    unknown) echo -e "${CHIEF_COLOR_YELLOW}Config:${CHIEF_NO_COLOR} could not check." ;;
+  esac
+  if [[ "$plugins" == yes ]]; then
+    if chief.etc_ask-yes-or-no "${CHIEF_COLOR_GREEN}Shared plugin updates found${CHIEF_NO_COLOR}. Apply them (chief.plugin update)?"; then
+      chief.plugin update || true
+    fi
+  fi
+  if [[ "$config" == yes ]]; then
+    if chief.etc_ask-yes-or-no "${CHIEF_COLOR_GREEN}Config updates found${CHIEF_NO_COLOR}. Apply them (chief.config update)?"; then
+      chief.config update || true
+    fi
+  fi
+}
+
 function __chief_update_run() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.update
 
@@ -4552,7 +5056,8 @@ ${CHIEF_COLOR_BLUE}Update Process:${CHIEF_NO_COLOR}
 3. Switch to target branch if needed (main/dev)
 4. Pull latest Chief version from target branch
 5. Reload Chief environment
-6. Return to original directory
+6. Check shared plugins and this host's config in the background; offer to apply only when something is pending
+7. Return to original directory
 
 ${CHIEF_COLOR_MAGENTA}Safety Features:${CHIEF_NO_COLOR}
 - Only updates Chief core files
@@ -4576,7 +5081,7 @@ You can also manually update by running git pull in the Chief directory.
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4695,12 +5200,17 @@ You can also manually update by running git pull in the Chief directory.
       echo -e "${CHIEF_COLOR_BLUE}Reloading Chief to reflect branch change and updates...${CHIEF_NO_COLOR}"
       chief.reload
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
+      # Template first (new and renamed settings), then the migrate suite (files, commands, …).
       if $template_changed; then
         echo ""
         echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
         if chief.etc_ask-yes-or-no "Run chief.config update now?"; then
           chief.config update
         fi
+      fi
+      __chief_migrations_run --quiet
+      if ! $startup; then
+        __chief_update_offer_followups "$template_changed"
       fi
       return 0
     else
@@ -4804,6 +5314,7 @@ You can also manually update by running git pull in the Chief directory.
 
       chief.reload
       echo -e "${CHIEF_COLOR_GREEN}Updated Chief to [${CHIEF_VERSION}] from ${TARGET_BRANCH} branch.${CHIEF_NO_COLOR}"
+      # Template first (new and renamed settings), then the migrate suite (files, commands, …).
       if $template_changed; then
         echo ""
         echo -e "${CHIEF_COLOR_CYAN}Config template changed. Run ${CHIEF_COLOR_GREEN}chief.config update${CHIEF_COLOR_CYAN} to add new options to your config.${CHIEF_NO_COLOR}"
@@ -4811,12 +5322,28 @@ You can also manually update by running git pull in the Chief directory.
           chief.config update
         fi
       fi
+      __chief_migrations_run --quiet
+      if ! $startup; then
+        __chief_update_offer_followups "$template_changed"
+      fi
     else
       echo -e "${CHIEF_COLOR_YELLOW}Update skipped.${CHIEF_NO_COLOR}"
+      if ! $startup; then
+        __chief_update_offer_followups
+      fi
     fi
   else
     if ! $startup; then
-      echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
+      # Up to date on disk, but this shell may have loaded an older version (updated
+      # from another terminal): name the installed version, not the loaded one.
+      local on_disk
+      on_disk="$(__chief_version_on_disk)"
+      if [[ -n "$on_disk" && "$on_disk" != "${CHIEF_VERSION:-}" ]]; then
+        echo -e "${CHIEF_COLOR_YELLOW}Chief is up to date [${on_disk}], but this shell still runs ${CHIEF_VERSION}. Run: ${CHIEF_COLOR_GREEN}chief.reload${CHIEF_NO_COLOR}"
+      else
+        echo -e "${CHIEF_COLOR_YELLOW}You're running the latest version [${CHIEF_VERSION}] of Chief.${CHIEF_NO_COLOR}"
+      fi
+      __chief_update_offer_followups
     fi
   fi
 }
@@ -4856,7 +5383,7 @@ Run the install script again to reinstall Chief with your backed up configuratio
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
@@ -4868,16 +5395,33 @@ Run the install script again to reinstall Chief with your backed up configuratio
 # (~/.chief_config.sh), shared, personal, or default (the template's, when no layer sets it).
 # When a higher layer overrides a lower one, the lower value is shown too. The layers are
 # read in a subshell, the same way start-up applies them, so if-blocks count as they do on
-# this host. Used by chief.config list and chief.config set --list.
+# this host. Sorted A-Z; --file-order keeps the config template's order (grouped by topic).
+# Used by chief.config list and chief.config set --list.
 function __chief_config_list() {
+  local file_order=false
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --file-order) file_order=true ;;
+      -\?|--help)
+        echo -e "${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config list [--file-order]
+
+Every setting, its value in effect and the layer it comes from (host, shared, personal or
+default), sorted A-Z.
+  --file-order   In config-file order instead (the template's, grouped by topic)"
+        return 0 ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option '$1'. See: chief.config list -?" >&2; return 1 ;;
+    esac
+    shift
+  done
   __chief_require_bash4 "chief.config list" || return 1
-  local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" dir user_dir var layer val
+  local tpl="${CHIEF_PATH}/templates/chief_config_template.sh" dir user_dir var layer val sorter=cat
   local -a vars=()
   local -A seen=() host=() shared=() personal=()
+  $file_order || sorter="env LC_ALL=C sort"
   while IFS= read -r var; do
     [[ -n "${seen[$var]:-}" ]] && continue
     seen[$var]=1; vars+=("$var")
-  done < <(grep -oE '^#?[[:space:]]*CHIEF_CFG_[A-Z0-9_]+=' "$tpl" | sed -E 's/^#?[[:space:]]*//; s/=$//')
+  done < <($sorter < <(grep -oE '^#?[[:space:]]*CHIEF_CFG_[A-Z0-9_]+=' "$tpl" | sed -E 's/^#?[[:space:]]*//; s/=$//'))
   dir="$(__chief_shared_dir 2>/dev/null)"
   user_dir="$(__chief_user_dir 2>/dev/null)"
   # One line per layer and setting: layer<TAB>VAR<TAB>value (only the ones that are set).
@@ -4915,6 +5459,11 @@ function __chief_config_list() {
   echo -e "${CHIEF_COLOR_BLUE}host${CHIEF_NO_COLOR} $(__chief_tilde "${CHIEF_CONFIG}")"
   [[ -n "$dir" && -f "$dir/.chief_shared-config.sh" ]] && echo -e "${CHIEF_COLOR_BLUE}shared${CHIEF_NO_COLOR} $(__chief_tilde "$dir/.chief_shared-config.sh")"
   [[ -n "$dir" && -n "$user_dir" && -f "$user_dir/config.sh" ]] && echo -e "${CHIEF_COLOR_BLUE}personal${CHIEF_NO_COLOR} $(__chief_tilde "$user_dir/config.sh")"
+  if $file_order; then
+    echo -e "In config-file order. Sorted A-Z: ${CHIEF_COLOR_GREEN}chief.config list${CHIEF_NO_COLOR}"
+  else
+    echo -e "Sorted A-Z. In config-file order: ${CHIEF_COLOR_GREEN}chief.config list --file-order${CHIEF_NO_COLOR}"
+  fi
   echo
   for var in "${vars[@]}"; do
     from=default under=""
@@ -4941,7 +5490,7 @@ function __chief_config_list() {
 
 function chief.config() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--code]
-       $FUNCNAME <set|update|list|shared|profile> [options]
+       $FUNCNAME <set|update|migrate|list|shared|profile> [options]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 With no command, edit this host's config (\$CHIEF_CONFIG); Chief reloads after a
@@ -4953,7 +5502,9 @@ ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   (none)                 Edit this host's config
   set <name> <value>     Change one setting
   update                 Add new settings from the template
-  list                   Every setting, its value and the layer it comes from
+  migrate                Carry renamed settings, files and commands forward after an update
+  list [--file-order]    Every setting, its value and the layer it comes from (A-Z;
+                         --file-order: in config-file order)
   shared [--personal]    .chief_shared-config.sh: Chief settings for every host
   profile [--personal]   .chief_shared-profile.sh: start-up code for every host
                          (--personal: your copy under users/\$CHIEF_CFG_USER/)
@@ -4973,12 +5524,13 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   case "${1:-}" in
     set) shift; __chief_config_set_cmd "$@"; return ;;
     update) shift; __chief_config_update_cmd "$@"; return ;;
+    migrate) shift; __chief_config_migrate_cmd "$@"; return ;;
     list) shift; __chief_config_list "$@"; return ;;
     shared) shift; __chief_shared_config_command "$@"; return ;;
     profile) shift; __chief_shared_profile_edit "$@"; return ;;
   esac
   if __chief_shared_wants_help "$@"; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   for arg in "$@"; do
@@ -4997,13 +5549,20 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   # Keep a private copy to see which settings the edit changed.
-  local before rc=0
-  before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && cp "${CHIEF_CONFIG}" "$before" 2>/dev/null
+  local before rc=0 edit_rc=0
+  # command cp -f: see __chief_shared_config_edit. A cp -i alias hangs here the same way.
+  before="$(umask 077; mktemp "${TMPDIR:-/tmp}/chief-config.XXXXXX")" && command cp -f "${CHIEF_CONFIG}" "$before" 2>/dev/null
   # Third parameter is to reload entire library if config is modified.
-  if __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload"; then
+  # 2: the file changed but does not parse. Put the previous copy back; don't load it.
+  __chief_edit_file ${CHIEF_CONFIG} "Chief Configuration" "reload"
+  edit_rc=$?
+  if [[ $edit_rc -eq 0 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Terminal/session restart is required for some changes to take effect.${CHIEF_NO_COLOR}"
     [[ -n "$before" ]] && __chief_config_override_warn local "${CHIEF_CONFIG}" "$before"
-    [[ -n "$before" ]] && __chief_config_changed_vars "$before" "${CHIEF_CONFIG}" | grep -qx CHIEF_CFG_PROMPT_STYLE && __chief_prompt_style_note
+  elif [[ $edit_rc -eq 2 && -n "$before" && -f "$before" ]]; then
+    command cp -f "$before" "${CHIEF_CONFIG}"
+    echo -e "${CHIEF_COLOR_BLUE}Put back${CHIEF_NO_COLOR} the copy from before this edit. It was not loaded." >&2
+    rc=1
   else
     rc=1
   fi
@@ -5022,7 +5581,8 @@ By default, prompts for confirmation before modifying config file. Use --yes to 
 
 ${CHIEF_COLOR_GREEN}Options:${CHIEF_NO_COLOR}
   --list, -l     Every setting with the value in effect and the layer it came from
-                 (host, shared, personal or default); same as chief.config list
+                 (host, shared, personal or default), sorted A-Z; same as chief.config list
+                 (add --file-order for config-file order)
   --yes, -y      Skip confirmation prompt (non-interactive mode for scripting)
                  Can be placed anywhere in the argument list
   --shared       Set it in the shared settings (chief.config shared): every host using the
@@ -5041,10 +5601,12 @@ ${CHIEF_COLOR_GREEN}Input Formats:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   BANNER                    Show/hide startup banner (true/false)
   BANNER_INDICATORS         Banner status items, in order (e.g. \"alias plugins tracking secrets\"; \"\" for none)
+  BANNER_ICONS              Apple/penguin icon for the platform in the banner: true, nerd (Nerd Font glyphs) or false ([MacOS] text)
   BANNER_STYLE              Banner logo: full or compact (smaller, for narrow screens)
   BASH_WARN                 Warn at start-up if Bash is older than 4.0 (true/false)
   HINTS                     Show/hide startup hints (true/false)
   VERBOSE                   Enable verbose output (true/false)
+  STARTUP_STEPS             Show secrets and SSH keys as step lines at start-up (true/false)
   CHECK_UPDATES         Check for Chief updates at start-up and ask before updating (true/false)
   UPDATE_BRANCH             Branch to track for updates (any valid Git branch) 
   CONFIG_SET_INTERACTIVE    Enable/disable confirmation prompts (true/false)
@@ -5057,14 +5619,14 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   PLUGINS_GIT_PATH          [Remote only] Relative path within repo (empty = repo root)
   PLUGINS_CHECK_UPDATES    Check remote plugins at start-up and ask before updating (true/false)
   PLUGINS_DISABLED_CORE     Space-separated list of core plugins to skip (e.g. \"ssl secrets vault\");
-  PLUGINS_DISABLED_USER     Space-separated list of user plugins to skip (e.g. \"lab workmac\");
+  PLUGINS_DISABLED_USER     Space-separated list of user plugins to skip (e.g. \"mytools team\");
   PLUGINS_ENABLED_CONTRIB   Space-separated list of contrib plugins to load (e.g. \"ddc\"); use chief.plugin enable contrib.<name>
   PROMPT                    Enable/disable Chief prompt (true/false)
   COLORED_PROMPT            Enable colored prompts (true/false)
   GIT_PROMPT                Show git status in prompt (true/false)
   MULTILINE_PROMPT          Use multi-line prompt layout (true/false)
-  PROMPT_STYLE              Prompt style: legacy, blocks, classic or lean (Bash 4.4+)
-  PROMPT_RIGHT              Right side: status, venv, last command's time, clock (true/false)
+  PROMPT_STYLE              Prompt style: chief (default) or legacy (Chief's original)
+  PROMPT_RIGHT              Right side: status, venv, last command's time, clock (true/false, Bash 4.4+)
   PROMPT_CLOCK              The right side's clock: 24 (15:07) or 12 (3:07p)
   PROMPT_HOST               Show the host: always, never or auto (only over SSH or as root)
   PROMPT_USER               Show the user: always, never or auto (only over SSH or as root)
@@ -5072,6 +5634,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   COLORED_LS                Enable colored ls output (true/false)
   COMPLETION                Tab completion for chief.* commands (true/false, Bash 4+)
   SSH_KEYS_PATH             Path to SSH keys directory (keys must end in .key)
+  SSH_KEY_LIMIT_WARN        Warn when ssh would offer more keys than a server may accept (true/false)
   ALIAS                     Custom alias for chief commands
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
@@ -5086,7 +5649,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.config set --yes update_branch main    # Track stable main branch (no prompt)
   chief.config set update_branch=staging       # Track custom staging branch (with prompt)
   chief.config set config_set_interactive=false # Disable prompts globally
-  chief.config set --shared prompt_style lean  # Every host using the shared repo (then commit/push)
+  chief.config set --shared prompt_right true  # Every host using the shared repo (then commit/push)
   chief.config set --personal prompt_host auto # Only you, on every host
   chief.config set config_update_backup=false  # Disable backups during config updates
 
@@ -5104,13 +5667,13 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 "
 
   if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
-  # Handle --list option
+  # Handle --list option (--file-order may follow)
   if [[ $1 == "--list" || $1 == "-l" ]]; then
-    __chief_config_list
+    __chief_config_list "${@:2}"
     return
   fi
 
@@ -5149,7 +5712,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   else
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Missing required arguments"
     echo -e "Usage: config_name value OR config_name=value"
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   # A setting name is letters, digits and _ only: it goes into grep patterns below.
@@ -5157,7 +5720,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Not a configuration option name: ${config_name}" >&2
     return 1
   fi
-  local config_var="CHIEF_CFG_${config_name}"
+  local config_var="CHIEF_CFG_${config_name}" typed_value="${config_value}"
   
   # Validate config name exists in user config or template
   local config_template="${CHIEF_PATH}/templates/chief_config_template.sh"
@@ -5217,21 +5780,8 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   if [[ "${previous_value}" == "${config_value}" && "${was_commented}" == false ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Configuration ${CHIEF_COLOR_CYAN}${config_var}${CHIEF_NO_COLOR} is already set to ${CHIEF_COLOR_YELLOW}${config_value}${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_BLUE}No changes made.${CHIEF_NO_COLOR}"
-    [[ -z "$layer" ]] && __chief_config_layer_note "${config_var}"
+    [[ -z "$layer" ]] && __chief_config_layer_note "${config_var}" "${typed_value}"
     return 0
-  fi
-
-  # A prompt style: check it first (Bash version, and the font blocks and classic need). With
-  # no font afterwards (declined, couldn't ask, install failed), don't change it: it would
-  # only show boxes.
-  if [[ "${config_var}" == CHIEF_CFG_PROMPT_STYLE ]]; then
-    local new_style="${config_value#\"}"; new_style="${new_style%\"}"
-    CHIEF_CFG_PROMPT_STYLE="$new_style" __chief_prompt_style_note $($skip_confirmation && echo --no-ask)
-    if (( $? == 2 )); then
-      echo -e "${CHIEF_COLOR_RED}Not changed:${CHIEF_NO_COLOR} the ${new_style} style needs a Powerline or Nerd font, so ${config_var} stays ${CHIEF_COLOR_CYAN}${previous_value}${CHIEF_NO_COLOR}. Install the font and set it again, or use lean (any font)."
-      [[ -n "$made" ]] && rm -rf -- "$made"
-      return 1
-    fi
   fi
 
   # Interactive confirmation prompt (unless --yes flag used or global setting disabled)
@@ -5241,9 +5791,14 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "  ${CHIEF_COLOR_CYAN}Variable:${CHIEF_NO_COLOR} ${config_var}"
     echo -e "  ${CHIEF_COLOR_CYAN}Change:${CHIEF_NO_COLOR}   ${previous_value} → ${config_value}"
     echo
-    echo -en "${CHIEF_COLOR_YELLOW}Overwrite ${target_cfg}? (y/n [n]): ${CHIEF_NO_COLOR}"
+    if [[ ! -t 0 ]]; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} no terminal to confirm the change. Run it again with --yes, or from a terminal." >&2
+      [[ -n "$made" ]] && rm -rf -- "$made"
+      return 1
+    fi
+    __chief_yn_prompt "Overwrite ${target_cfg}?"
     read -r confirm
-    if [[ "${confirm}" != "y" && "${confirm}" != "Y" ]]; then
+    if [[ ! "${confirm}" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_BLUE}Configuration change cancelled.${CHIEF_NO_COLOR}"
       # A settings file made just now for this change isn't kept.
       [[ -n "$made" ]] && rm -rf -- "$made"
@@ -5266,7 +5821,15 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   # Update or add the configuration
   echo -e "${CHIEF_COLOR_BLUE}Updating configuration file...${CHIEF_NO_COLOR}"
-  
+
+  # Don't write into a file that already doesn't parse: the new line would be saved on top
+  # of the error, and a shared file would be one commit away from breaking every host.
+  if [[ -f "${target_cfg}" ]] && ! __chief_shell_syntax "${target_cfg}"; then
+    echo -e "${CHIEF_COLOR_BLUE}Not changed.${CHIEF_NO_COLOR} Fix the syntax, then set it again." >&2
+    [[ -n "$made" ]] && rm -rf -- "$made"
+    return 1
+  fi
+
   if [[ -n "$layer" ]]; then
     # Replace the line in effect, or add one; the refresh then puts it in the template's place.
     local tmp_l
@@ -5352,7 +5915,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
 
   __chief_config_restart_note "${config_var}"
   if [[ -z "$layer" ]]; then
-    __chief_config_layer_note "${config_var}"
+    __chief_config_layer_note "${config_var}" "${typed_value}"
     return 0
   fi
   # Your personal settings win over the shared ones: say so if they set it too.
@@ -5373,23 +5936,6 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   fi
   return 0
 }
-
-# After the prompt style changes (chief.config set, chief.config): warn when this Bash can't
-# draw it, and check for the font blocks and classic need. Usage: __chief_prompt_style_note [--no-ask]
-function __chief_prompt_style_note() {
-  case "${CHIEF_CFG_PROMPT_STYLE:-legacy}" in
-    legacy) return 0 ;;
-    blocks|classic|lean) ;;
-    *) echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${CHIEF_CFG_PROMPT_STYLE} isn't a prompt style (legacy, blocks, classic or lean); the legacy prompt is used."; return 0 ;;
-  esac
-  if ! __chief_prompt_styles_ok; then
-    echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} the ${CHIEF_CFG_PROMPT_STYLE} style needs Bash 4.4 or newer (this is ${BASH_VERSION%%(*}), so the legacy prompt is used."
-    return 0
-  fi
-  __chief_true "${CHIEF_CFG_PROMPT}" || echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} Chief's prompt is off. Turn it on with: chief.config set prompt true (then open a new terminal)"
-  __chief_prompt_font_check "$@"
-}
-
 
 # CHIEF_CFG_ settings whose assignment lines differ between two versions of a config file,
 # one name per line. Usage: __chief_config_changed_vars <before-file> <after-file>
@@ -5439,17 +5985,29 @@ function __chief_config_override_warn() {
 }
 
 # After chief.config set: if the shared or personal settings in the shared repo also set this
-# variable, they take precedence over this host's config, so say where to change it instead.
+# variable, they take precedence over this host's config, so say where to change it instead,
+# with the command that does it.
+# Usage: __chief_config_layer_note <CHIEF_CFG_NAME> [value typed]
 function __chief_config_layer_note() {
-  local var="$1" dir user_dir where=()
+  local var="$1" value="${2:-<value>}" dir user_dir where=() cmds=() name
   [[ " ${CHIEF_LOCAL_ONLY_SETTINGS} " == *" ${var} "* ]] && return 0
   dir="$(__chief_shared_dir)"
   [[ -n "$dir" ]] || return 0
   user_dir="$(__chief_user_dir)"
-  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null && where+=("shared settings (chief.config shared)")
-  [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null && where+=("your settings (chief.config shared --personal)")
+  name="${var#CHIEF_CFG_}"; name="${name,,}"
+  [[ "$value" == '<value>' ]] || printf -v value '%q' "$value"
+  if grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$dir/.chief_shared-config.sh" 2>/dev/null; then
+    where+=("shared settings (chief.config shared)")
+    cmds+=("chief.config set --shared ${name} ${value}")
+  fi
+  if [[ -n "$user_dir" ]] && grep -Eq "^[[:space:]]*(export[[:space:]]+)?${var}=" "$user_dir/config.sh" 2>/dev/null; then
+    where+=("your settings (chief.config shared --personal)")
+    cmds+=("chief.config set --personal ${name} ${value}")
+  fi
   (( ${#where[@]} > 0 )) || return 0
-  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${var} is also set in the shared repo's $(IFS=';'; echo "${where[*]}" | sed 's/;/ and /'), which take precedence over this host's config. Change it there to change it everywhere."
+  echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${var} is also set in the shared repo's $(IFS=';'; echo "${where[*]}" | sed 's/;/ and /'), which take precedence over this host's config. Change it there to change it everywhere:"
+  local c
+  for c in "${cmds[@]}"; do echo -e "  ${CHIEF_COLOR_GREEN}${c}${CHIEF_NO_COLOR}"; done
 }
 
 # Settings the shared repo's settings files set (shared, and personal in a team repo), one name
@@ -5477,7 +6035,7 @@ function __chief_config_layer_vars() {
 function __chief_config_reload_cant_apply() {
   case "$1" in
     CHIEF_CFG_PROMPT|CHIEF_CFG_COLORED_PROMPT|CHIEF_CFG_GIT_PROMPT|CHIEF_CFG_SHORT_PATH|CHIEF_CFG_COLORED_LS) return 0 ;;
-    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN) return 0 ;;
+    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN|CHIEF_CFG_STARTUP_STEPS) return 0 ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
   esac
@@ -5493,7 +6051,7 @@ function __chief_config_restart_note() {
       note="$1 is applied when a terminal starts, so Chief didn't reload (it can't change this terminal; neither can chief.reload). Open a new terminal to see the change." ;;
     CHIEF_CFG_ALIAS)
       note="The new alias works now, but commands from a previous alias stay in this terminal. Open a new terminal for a clean set." ;;
-    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN)
+    CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN|CHIEF_CFG_STARTUP_STEPS)
       note="$1 only matters when a terminal starts, so no reload was needed. You'll see the change in the next new terminal." ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH)
       note="$1 is used when a terminal starts and by chief.reload, so no reload was done now. To load keys now, run: chief.ssh_load-keys" ;;
@@ -5502,6 +6060,13 @@ function __chief_config_restart_note() {
   esac
   [[ -n "$note" ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${note}"
   return 0
+}
+
+# Settings Chief no longer uses, one per line. chief.config update leaves out every setting
+# the template doesn't have; shared and personal settings files keep unknown CHIEF_CFG_ lines
+# as your own code, so these are named to be dropped there too. None at the moment.
+function __chief_get_config_retired() {
+  :
 }
 
 function __chief_get_config_renames() {
@@ -5521,6 +6086,507 @@ function __chief_get_config_renames() {
   for old_key in "${!renames[@]}"; do
     echo "${old_key}:${renames[$old_key]}"
   done
+}
+
+# Upgrade migrations: breaking changes Chief carries forward after an update (renamed settings,
+# renamed or moved files, renamed commands in start-up files). The list is append-only and runs
+# in order; its length is the migration level, saved in CHIEF_MIGRATIONS_STATE when a run
+# finishes, so a migration added later runs once on every host. Each id has
+# __chief_migrate_<id>_check (prints one line per change, returns 0 when there is something to
+# do) and __chief_migrate_<id>_apply.
+CHIEF_MIGRATIONS=(settings banner secrets tmpbak commands symlinks k8s)
+CHIEF_MIGRATIONS_STATE="${HOME}/.config/chief/migrations"
+CHIEF_MIGRATIONS_BACKUPS="${HOME}/.config/chief/backups"
+
+# Old command names (v3.1 to v3.3.1) and what replaced them, longest first.
+CHIEF_MIGRATIONS_COMMANDS=(
+  "chief.secrets_password-status|chief.secrets status"
+  "chief.secrets_password-remove|chief.secrets forget"
+  "chief.secrets_password-save|chief.secrets save"
+  "chief.etc_shared-term_connect|chief.etc_shared-term-connect"
+  "chief.etc_shared-term_create|chief.etc_shared-term-create"
+  "chief.secrets_file-edit|chief.secrets edit"
+  "chief.secrets_file-load|chief.secrets load"
+  "chief.config-update|chief.config update"
+  "chief.vault_file-edit|chief.secrets edit"
+  "chief.vault_file-load|chief.secrets load"
+  "chief.shared profile|chief.config profile"
+  "chief.shared config|chief.config shared"
+  "chief.plugins-update|chief.plugin update"
+  "chief.plugins_update|chief.plugin update"
+  "chief.config --list|chief.config list"
+  "chief.plugins-repo|chief.plugin repo"
+  "chief.plugins-root|chief.plugin root"
+  "chief.ssh_load_keys|chief.ssh_load-keys"
+  "chief.config-set|chief.config set"
+  "chief.config_set|chief.config set"
+)
+
+# Settings files: this host's config, the shared settings and yours.
+function __chief_migrate_settings_files() {
+  local dir udir
+  [[ -f "${CHIEF_CONFIG:-}" ]] && printf '%s\n' "$CHIEF_CONFIG"
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$dir/.chief_shared-config.sh" ]] && printf '%s\n' "$dir/.chief_shared-config.sh"
+  udir="$(__chief_user_dir)" && [[ -f "$udir/config.sh" ]] && printf '%s\n' "$udir/config.sh"
+  return 0
+}
+
+# Start-up files that may call Chief commands by name.
+function __chief_migrate_startup_files() {
+  local dir udir f
+  for f in "$HOME/.bash_profile" "$HOME/.bashrc"; do
+    [[ -f "$f" ]] && printf '%s\n' "$f"
+  done
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$dir/.chief_shared-profile.sh" ]] && printf '%s\n' "$dir/.chief_shared-profile.sh"
+  udir="$(__chief_user_dir)" && [[ -f "$udir/profile.sh" ]] && printf '%s\n' "$udir/profile.sh"
+  return 0
+}
+
+# True when a path is in the shared repo, where git keeps the history (no backup copy) and the
+# change is committed at the end of the run.
+function __chief_migrate_in_repo() {
+  local dir
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && "$1" == "$dir"/* ]] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1
+}
+
+function __chief_migrate_backup() {
+  local name="${1##*/}"
+  mkdir -p "$CHIEF_MIGRATIONS_BACKUPS" || return 1
+  command cp -p "$1" "${CHIEF_MIGRATIONS_BACKUPS}/${name#.}.$(date +%Y%m%d-%H%M%S)" || return 1
+}
+
+# Replace a file's contents in place (a symlinked dotfile stays a symlink).
+# Usage: __chief_migrate_write <file> <content>
+function __chief_migrate_write() {
+  local file="$1"
+  if __chief_migrate_in_repo "$file"; then
+    __CHIEF_MIG_REPO_PATHS+=("$file")
+  else
+    __chief_migrate_backup "$file" || return 1
+  fi
+  printf '%s' "$2" >| "$file"
+}
+
+# Per-file migrations share one shape: <plan> <file> sets __CHIEF_MIG_NOTES (one per change)
+# and __CHIEF_MIG_OUT (the new contents).
+function __chief_migrate_files_check() {
+  local plan="$1" files="$2" f n found=1
+  while IFS= read -r f; do
+    "$plan" "$f"
+    for n in "${__CHIEF_MIG_NOTES[@]}"; do
+      printf '  %s: %s\n' "$(__chief_tilde "$f")" "$n"
+      found=0
+    done
+  done < <("$files")
+  return $found
+}
+
+function __chief_migrate_files_apply() {
+  local plan="$1" files="$2" f
+  while IFS= read -r f; do
+    "$plan" "$f"
+    (( ${#__CHIEF_MIG_NOTES[@]} )) || continue
+    __chief_migrate_write "$f" "$__CHIEF_MIG_OUT" || return 1
+    echo -e "  ${CHIEF_COLOR_GREEN}Updated${CHIEF_NO_COLOR} $(__chief_tilde "$f")"
+  done < <("$files")
+}
+
+# Renamed settings. Only lines that set a value (indented ones inside an if too); a file that
+# already sets the new name gets the old line commented out.
+function __chief_migrate_settings_plan() {
+  local file="$1" line out="" content pair old new nl=$'\n'
+  local -a pairs
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  mapfile -t pairs < <(__chief_get_config_renames)
+  content="$(<"$file")"
+  local indent value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    for pair in "${pairs[@]}"; do
+      old="${pair%%:*}"; new="${pair#*:}"
+      [[ "$line" =~ ^([[:space:]]*)${old}=(.*)$ ]] || continue
+      # Save the match before the next =~, which overwrites BASH_REMATCH.
+      indent="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+      if [[ "$content" =~ (^|${nl})[[:space:]]*${new}= ]]; then
+        line="${indent}#${old}=${value}"
+        __CHIEF_MIG_NOTES+=("${old} commented out (${new} is set in this file)")
+      else
+        line="${indent}${new}=${value}"
+        __CHIEF_MIG_NOTES+=("${old} → ${new}")
+      fi
+      break
+    done
+    out+="${line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_settings_check() { __chief_migrate_files_check __chief_migrate_settings_plan __chief_migrate_settings_files; }
+function __chief_migrate_settings_apply() { __chief_migrate_files_apply __chief_migrate_settings_plan __chief_migrate_settings_files; }
+
+# CHIEF_CFG_BANNER_SHOW_<X>=false lines (dropped by chief.config update) become
+# CHIEF_CFG_BANNER_INDICATORS without <x>. Only unindented lines: removing a line inside an if
+# could leave an empty branch.
+function __chief_migrate_banner_plan() {
+  local file="$1" line out="" list="alias plugins tracking secrets" hidden=" " has_ind=false
+  local show=false written=false nl=$'\n' x
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^CHIEF_CFG_BANNER_SHOW_([A-Z]+)=[\"\']?([a-z]*)[\"\']?[[:space:]]*(#.*)?$ ]]; then
+      show=true
+      [[ "${BASH_REMATCH[2]}" == false ]] && hidden+="$(__chief_lower "${BASH_REMATCH[1]}") "
+    elif [[ "$line" =~ ^CHIEF_CFG_BANNER_INDICATORS= ]]; then
+      [[ "$line" =~ ^CHIEF_CFG_BANNER_INDICATORS=[\"\']?([a-z ]*)[\"\']?[[:space:]]*(#.*)?$ ]] || return 0
+      has_ind=true
+      list="${BASH_REMATCH[1]}"
+    fi
+  done <"$file"
+  $show || return 0
+  local -a words
+  read -r -a words <<<"$list"
+  list=""
+  for x in "${words[@]}"; do
+    [[ "$hidden" == *" $x "* ]] || list+="${list:+ }$x"
+  done
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^CHIEF_CFG_BANNER_SHOW_ ]]; then
+      if ! $has_ind && ! $written; then
+        out+="CHIEF_CFG_BANNER_INDICATORS=\"${list}\"${nl}"
+        written=true
+      fi
+      continue
+    elif $has_ind && [[ "$line" =~ ^CHIEF_CFG_BANNER_INDICATORS= ]]; then
+      line="CHIEF_CFG_BANNER_INDICATORS=\"${list}\""
+    fi
+    out+="${line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_NOTES+=("CHIEF_CFG_BANNER_SHOW_* → CHIEF_CFG_BANNER_INDICATORS=\"${list}\"")
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_banner_check() { __chief_migrate_files_check __chief_migrate_banner_plan __chief_migrate_settings_files; }
+function __chief_migrate_banner_apply() { __chief_migrate_files_apply __chief_migrate_banner_plan __chief_migrate_settings_files; }
+
+# Secrets files under their pre-v3.3 names, when the new name isn't taken. old|new per line.
+function __chief_migrate_secrets_pairs() {
+  local dir
+  [[ -f "$HOME/.chief_user-vault" && ! -e "$HOME/.chief_user-secrets" ]] \
+    && printf '%s|%s\n' "$HOME/.chief_user-vault" "$HOME/.chief_user-secrets"
+  dir="$(__chief_shared_dir)"
+  [[ -n "$dir" && -f "$dir/.chief_shared-vault" && ! -e "$dir/.chief_shared-secrets" ]] \
+    && printf '%s|%s\n' "$dir/.chief_shared-vault" "$dir/.chief_shared-secrets"
+  return 0
+}
+function __chief_migrate_secrets_check() {
+  local p found=1
+  while IFS= read -r p; do
+    printf '  %s → %s\n' "$(__chief_tilde "${p%%|*}")" "${p##*/}"
+    found=0
+  done < <(__chief_migrate_secrets_pairs)
+  return $found
+}
+function __chief_migrate_secrets_apply() {
+  local p old new dir
+  dir="$(__chief_shared_dir)"
+  while IFS= read -r p; do
+    old="${p%%|*}"; new="${p#*|}"
+    if __chief_migrate_in_repo "$old" && git -C "$dir" ls-files --error-unmatch -- "$old" >/dev/null 2>&1; then
+      git -C "$dir" mv -- "$old" "$new" || return 1
+      __CHIEF_MIG_REPO_PATHS+=("$old" "$new")
+    else
+      command mv -- "$old" "$new" || return 1
+    fi
+    echo -e "  ${CHIEF_COLOR_GREEN}Renamed${CHIEF_NO_COLOR} $(__chief_tilde "$old") → ${new##*/}"
+  done < <(__chief_migrate_secrets_pairs)
+}
+
+# Copies of Chief files that CHIEF_CFG_ALIAS left in /tmp before v3.3.1.
+function __chief_migrate_tmpbak_files() {
+  local f
+  local -a mine=()
+  for f in /tmp/._*.bak; do
+    [[ -f "$f" && -O "$f" ]] && mine+=("$f")
+  done
+  (( ${#mine[@]} )) || return 0
+  grep -l -s -m1 'CHIEF_' -- "${mine[@]}"
+  return 0
+}
+function __chief_migrate_tmpbak_check() {
+  local n
+  n="$(__chief_migrate_tmpbak_files | grep -c .)"
+  (( n > 0 )) || return 1
+  printf '  /tmp: %s leftover copies of Chief files (._*.bak) to delete\n' "$n"
+}
+function __chief_migrate_tmpbak_apply() {
+  local f n=0
+  while IFS= read -r f; do
+    rm -f -- "$f" && (( n++ ))
+  done < <(__chief_migrate_tmpbak_files)
+  echo -e "  ${CHIEF_COLOR_GREEN}Deleted${CHIEF_NO_COLOR} ${n} files from /tmp"
+}
+
+# Old command names (and the old secrets file names) in start-up files. Each note shows the
+# line and its replacement.
+function __chief_migrate_commands_plan() {
+  local file="$1" line new_line out="" n=0 pair old new pat nl=$'\n'
+  local -a pairs=()
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  for pair in "${CHIEF_MIGRATIONS_COMMANDS[@]}"; do
+    new="${pair#*|}"
+    declare -F "${new%% *}" >/dev/null && pairs+=("$pair")
+  done
+  [[ -e "$HOME/.chief_user-vault" && -e "$HOME/.chief_user-secrets" ]] || pairs+=(".chief_user-vault|.chief_user-secrets")
+  [[ -e "$(__chief_shared_dir)/.chief_shared-vault" && -e "$(__chief_shared_dir)/.chief_shared-secrets" ]] \
+    || pairs+=(".chief_shared-vault|.chief_shared-secrets")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    (( n++ ))
+    new_line="$line"
+    for pair in "${pairs[@]}"; do
+      old="${pair%%|*}"; new="${pair#*|}"
+      [[ "$new_line" == *"$old"* ]] || continue
+      pat="${old//./\\.}"
+      while [[ "$new_line" =~ (^|[^A-Za-z0-9_.])(${pat})([^A-Za-z0-9_-]|$) ]]; do
+        new_line="${new_line/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}${new}${BASH_REMATCH[3]}"}"
+      done
+    done
+    if [[ "$new_line" != "$line" ]]; then
+      __CHIEF_MIG_NOTES+=("line ${n}${nl}      ${line#"${line%%[![:space:]]*}"}${nl}    → ${new_line#"${new_line%%[![:space:]]*}"}")
+    fi
+    out+="${new_line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_commands_check() { __chief_migrate_files_check __chief_migrate_commands_plan __chief_migrate_startup_files; }
+function __chief_migrate_commands_apply() { __chief_migrate_files_apply __chief_migrate_commands_plan __chief_migrate_startup_files; }
+
+# Symlinked plugins in the plugins directory (not loaded since v3.3.1) whose target is on this
+# host: the target goes on CHIEF_CFG_PLUGINS_EXTRA_PATHS and the symlink is removed. A symlink
+# whose target is missing is left alone. Prints link|target per line.
+# openshift → k8s in CHIEF_CFG_PLUGINS_DISABLED_CORE / ENABLED lists, and chief.oc_* → chief.k8s_*
+# in start-up files. The k8s plugin still defines chief.oc_* wrappers that warn once.
+function __chief_migrate_k8s_plan() {
+  local file="$1" line out="" n=0 nl=$'\n' new_line
+  __CHIEF_MIG_NOTES=()
+  __CHIEF_MIG_OUT=""
+  [[ -f "$file" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    (( n++ ))
+    new_line="$line"
+    if [[ "$new_line" =~ ^(.*CHIEF_CFG_PLUGINS_(DISABLED_CORE|ENABLED_CONTRIB|DISABLED_USER)=)(.*) ]]; then
+      local pre="${BASH_REMATCH[1]}" rest="${BASH_REMATCH[3]}"
+      if [[ "$rest" == *openshift* ]]; then
+        rest="${rest//openshift/k8s}"
+        new_line="${pre}${rest}"
+        __CHIEF_MIG_NOTES+=("line ${n}: openshift → k8s in the plugins list")
+      fi
+    fi
+    if [[ "$new_line" == *chief.oc_* ]]; then
+      new_line="${new_line//chief.oc_/chief.k8s_}"
+      __CHIEF_MIG_NOTES+=("line ${n}: chief.oc_* → chief.k8s_*")
+    fi
+    out+="${new_line}${nl}"
+  done <"$file"
+  __CHIEF_MIG_OUT="$out"
+}
+function __chief_migrate_k8s_files() {
+  __chief_migrate_settings_files
+  __chief_migrate_startup_files
+}
+function __chief_migrate_k8s_check() { __chief_migrate_files_check __chief_migrate_k8s_plan __chief_migrate_k8s_files; }
+function __chief_migrate_k8s_apply() { __chief_migrate_files_apply __chief_migrate_k8s_plan __chief_migrate_k8s_files; }
+
+function __chief_migrate_symlinks_pairs() {
+  local row name state origin where note file clash link
+  while IFS=$'\037' read -r name state origin where note file clash; do
+    [[ "$state" == symlink && -n "$note" && -n "$file" ]] || continue
+    [[ "$note" == *[[:space:]:]* ]] && continue
+    link="$file"
+    [[ -L "$link" ]] || link="${file%/*}"
+    [[ -L "$link" ]] && printf '%s|%s\n' "$link" "$note"
+  done < <(__chief_user_plugin_inventory 2>/dev/null)
+  return 0
+}
+function __chief_migrate_symlinks_check() {
+  local p found=1
+  while IFS= read -r p; do
+    printf '  %s: symlink → chief.plugin link %s\n' "$(__chief_tilde "${p%%|*}")" "$(__chief_tilde "${p#*|}")"
+    found=0
+  done < <(__chief_migrate_symlinks_pairs)
+  return $found
+}
+function __chief_migrate_symlinks_apply() {
+  local p link target entry current="" dir
+  local -a pairs
+  mapfile -t pairs < <(__chief_migrate_symlinks_pairs)
+  (( ${#pairs[@]} )) || return 0
+  if [[ ! -f "${CHIEF_CONFIG:-}" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} No host config to add CHIEF_CFG_PLUGINS_EXTRA_PATHS to." >&2
+    return 1
+  fi
+  while IFS= read -r entry; do
+    [[ -n "$entry" ]] && current+="${current:+ }$(__chief_plugin_entry_abs "$entry")"
+  done < <(__chief_plugin_extra_paths)
+  for p in "${pairs[@]}"; do
+    target="${p#*|}"
+    [[ " ${current} " == *" ${target} "* ]] || current+="${current:+ }${target}"
+  done
+  __chief_migrate_backup "$CHIEF_CONFIG" || return 1
+  __chief_config_write "$CHIEF_CONFIG" CHIEF_CFG_PLUGINS_EXTRA_PATHS "$current" || return 1
+  CHIEF_CFG_PLUGINS_EXTRA_PATHS="$current"
+  dir="$(__chief_shared_dir)"
+  for p in "${pairs[@]}"; do
+    link="${p%%|*}"
+    if __chief_migrate_in_repo "$link" && git -C "$dir" ls-files --error-unmatch -- "$link" >/dev/null 2>&1; then
+      git -C "$dir" rm -q -- "$link" || return 1
+      __CHIEF_MIG_REPO_PATHS+=("$link")
+    else
+      command rm -f -- "$link" || return 1
+    fi
+    echo -e "  ${CHIEF_COLOR_GREEN}Linked${CHIEF_NO_COLOR} $(__chief_tilde "${p#*|}") and removed the symlink $(__chief_tilde "$link")"
+  done
+}
+
+function __chief_migrations_mark() {
+  mkdir -p "${CHIEF_MIGRATIONS_STATE%/*}" 2>/dev/null \
+    && printf 'level=%s\n' "${#CHIEF_MIGRATIONS[@]}" >| "$CHIEF_MIGRATIONS_STATE" 2>/dev/null
+  return 0
+}
+
+# Commit what the run changed in the shared repo, then ask before pushing.
+function __chief_migrations_commit() {
+  (( ${#__CHIEF_MIG_REPO_PATHS[@]} )) || return 0
+  local dir top
+  dir="$(__chief_shared_dir)"
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  git -C "$top" add -A -- "${__CHIEF_MIG_REPO_PATHS[@]}" 2>/dev/null
+  if ! git -C "$top" commit -q -m "Migrate Chief settings and files for Chief ${CHIEF_VERSION}" -- "${__CHIEF_MIG_REPO_PATHS[@]}"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Commit failed in $(__chief_tilde "$top") (see git's message above). The changes are there, not committed." >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Committed${CHIEF_NO_COLOR} the shared repo changes in $(__chief_tilde "$top")."
+  if __chief_confirm "Push the shared repo now so your other hosts get it?"; then
+    if git -C "$top" push -q; then
+      echo -e "${CHIEF_COLOR_GREEN}Pushed.${CHIEF_NO_COLOR} Other hosts get it with chief.plugin update."
+    else
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Push failed (see git's message above). To retry: git -C $(__chief_tilde "$top") push" >&2
+      return 1
+    fi
+  else
+    echo -e "${CHIEF_COLOR_BLUE}Not pushed.${CHIEF_NO_COLOR} To share it: ${CHIEF_COLOR_CYAN}git -C $(__chief_tilde "$top") push${CHIEF_NO_COLOR}"
+  fi
+}
+
+# Usage: __chief_migrations_run [--dry-run] [--yes] [--quiet] [--startup]
+# --quiet says nothing when there is nothing to do. --startup is --quiet, and a shell without a
+# terminal only prints a reminder.
+function __chief_migrations_run() {
+  local dry=false yes=false quiet=false startup=false id out list="" rc=0
+  local -a pending=()
+  while (( $# )); do
+    case $1 in
+      --dry-run) dry=true ;;
+      --yes) yes=true ;;
+      --quiet) quiet=true ;;
+      --startup) startup=true; quiet=true ;;
+    esac
+    shift
+  done
+  for id in "${CHIEF_MIGRATIONS[@]}"; do
+    if out="$(__chief_migrate_${id}_check 2>/dev/null)"; then
+      pending+=("$id")
+      list+="${out}"$'\n'
+    fi
+  done
+  if (( ${#pending[@]} == 0 )); then
+    $dry || __chief_migrations_mark
+    $quiet || echo -e "${CHIEF_COLOR_GREEN}Nothing to migrate.${CHIEF_NO_COLOR} Your settings and files already use this version's names."
+    return 0
+  fi
+  if $startup && ! $yes && { [[ $- != *i* ]] || ! { : </dev/tty; } 2>/dev/null; }; then
+    echo -e "${CHIEF_COLOR_YELLOW}Chief:${CHIEF_NO_COLOR} settings or files from an older version need updating. Run chief.config migrate in a terminal." >&2
+    return 0
+  fi
+  echo -e "${CHIEF_COLOR_YELLOW}Chief renamed some settings, files or commands that your setup still uses.${CHIEF_NO_COLOR} Migrating changes:"
+  printf '%s' "$list"
+  if $dry; then
+    echo -e "${CHIEF_COLOR_BLUE}Dry run: nothing changed.${CHIEF_NO_COLOR}"
+    return 0
+  fi
+  echo -e "Files outside the shared repo are copied to $(__chief_tilde "$CHIEF_MIGRATIONS_BACKUPS") first."
+  if ! $yes && ! __chief_confirm "Apply these changes now?"; then
+    echo -e "${CHIEF_COLOR_BLUE}Nothing changed.${CHIEF_NO_COLOR} Run ${CHIEF_COLOR_GREEN}chief.config migrate${CHIEF_NO_COLOR} when you're ready."
+    return 0
+  fi
+  __CHIEF_MIG_REPO_PATHS=()
+  for id in "${pending[@]}"; do
+    if ! __chief_migrate_${id}_apply; then
+      echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} The ${id} migration stopped part way (see above). Run chief.config migrate again after fixing it." >&2
+      rc=1
+    fi
+  done
+  __chief_migrations_commit || rc=1
+  unset __CHIEF_MIG_REPO_PATHS __CHIEF_MIG_NOTES __CHIEF_MIG_OUT
+  (( rc == 0 )) && __chief_migrations_mark
+  chief.reload
+  return $rc
+}
+
+# Start-up: one read of the level file; the checks run only when Chief has migrations this host
+# hasn't run (a git pull or reinstall instead of chief.update, or a first start).
+function __chief_migrations_startup() {
+  (( BASH_VERSINFO[0] >= 4 )) || return 0
+  local level=""
+  [[ -r "$CHIEF_MIGRATIONS_STATE" ]] && read -r level <"$CHIEF_MIGRATIONS_STATE"
+  level="${level#level=}"
+  [[ "$level" =~ ^[0-9]+$ ]] && (( level >= ${#CHIEF_MIGRATIONS[@]} )) && return 0
+  __chief_migrations_run --startup
+}
+
+function __chief_config_migrate_cmd() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.config migrate [--dry-run] [--yes]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Carry your setup forward after an update that renamed settings, files or commands. Chief checks this host's config, the shared settings and yours, the secrets files, the plugins directory and your start-up files (~/.bash_profile, ~/.bashrc, and the shared and personal profiles), lists every change (each start-up line with its replacement), and asks once.
+Files outside the shared repo are copied to ~/.config/chief/backups first. Changes in the shared repo are committed there, and Chief asks before pushing.
+Chief runs this after chief.update, and at the first start-up after Chief was updated another way (git pull, a reinstall). A shell without a terminal only prints a reminder.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --dry-run   List the changes and stop
+  --yes       Don't ask before changing files (a push still asks)
+  -?, --help  Show this help
+
+${CHIEF_COLOR_GREEN}Migrations:${CHIEF_NO_COLOR}
+  settings    Renamed settings, for example CHIEF_CFG_AUTOCHECK_UPDATES → CHIEF_CFG_CHECK_UPDATES
+  banner      CHIEF_CFG_BANNER_SHOW_* lines → CHIEF_CFG_BANNER_INDICATORS
+  secrets     ~/.chief_user-vault and .chief_shared-vault → the -secrets names
+  tmpbak      Leftover copies of Chief files in /tmp (._*.bak) from before v3.3.1
+  commands    Renamed commands in start-up files, for example chief.secrets_file-load → chief.secrets load
+  symlinks    Symlinked plugins in the plugins directory → CHIEF_CFG_PLUGINS_EXTRA_PATHS
+  k8s         openshift → k8s in plugin lists; chief.oc_* → chief.k8s_* in start-up files
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  chief.config migrate --dry-run
+  chief.config migrate"
+  local -a args=()
+  while (( $# )); do
+    case $1 in
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+      --dry-run|--yes) args+=("$1") ;;
+      *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $1 (see chief.config migrate -?)" >&2; return 1 ;;
+    esac
+    shift
+  done
+  if (( BASH_VERSINFO[0] < 4 )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} chief.config migrate needs Bash 4 or newer." >&2
+    return 1
+  fi
+  __chief_migrations_run "${args[@]}"
 }
 
 function __chief_parse_config_template() {
@@ -5724,13 +6790,16 @@ ${CHIEF_COLOR_GREEN}What This Does:${CHIEF_NO_COLOR}
 - Handles renamed configuration options automatically
 - Maintains all comments and documentation from template
 - Writes settings in the template's order
-- Then, as the last step, does the same for the shared repo's settings files
-  (.chief_shared-config.sh and yours, users/<you>/config.sh): every setting in that order,
-  unset ones commented, and offers to commit and push. Skipped if you cancel
 - Reloads Chief with the updated configuration
+
+Shared settings (.chief_shared-config.sh) are not rewritten here. Those live in the plugins
+repo: update them with chief.config shared (that keeps template order and can commit/push),
+or pull them with chief.plugin update. Rewriting them on every host's config update made
+Chief ask to commit a file that host had only just pulled.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --dry-run         Show what would be changed without making changes
+  --check           Say nothing; exit 1 when the config differs from the template, 0 when it matches
   --no-backup       Skip creating backup (not recommended)
   --force           Update even if no changes detected
   -?, --help        Show this help message
@@ -5749,6 +6818,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   # Parse arguments
   local dry_run=false
+  local check_only=false
   local no_backup=false  
   local force_update=false
   
@@ -5756,6 +6826,10 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     case $1 in
       --dry-run)
         dry_run=true
+        shift
+        ;;
+      --check)
+        check_only=true
         shift
         ;;
       --no-backup)
@@ -5767,12 +6841,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         shift
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -5795,15 +6869,15 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
 
-  echo -e "${CHIEF_COLOR_CYAN}Chief Configuration Update${CHIEF_NO_COLOR}"
-  echo -e "${CHIEF_COLOR_CYAN}=========================${CHIEF_NO_COLOR}"
-  echo
-  echo -e "${CHIEF_COLOR_BLUE}Current config:${CHIEF_NO_COLOR} $CHIEF_CONFIG"
-  echo -e "${CHIEF_COLOR_BLUE}Template:${CHIEF_NO_COLOR} $template_file"
-  echo
-
-  # Parse template and user config first to determine if changes are needed
-  echo -e "${CHIEF_COLOR_BLUE}Analyzing configuration files...${CHIEF_NO_COLOR}"
+  if ! $check_only; then
+    echo -e "${CHIEF_COLOR_CYAN}Chief Configuration Update${CHIEF_NO_COLOR}"
+    echo -e "${CHIEF_COLOR_CYAN}=========================${CHIEF_NO_COLOR}"
+    echo
+    echo -e "${CHIEF_COLOR_BLUE}Current config:${CHIEF_NO_COLOR} $CHIEF_CONFIG"
+    echo -e "${CHIEF_COLOR_BLUE}Template:${CHIEF_NO_COLOR} $template_file"
+    echo
+    echo -e "${CHIEF_COLOR_BLUE}Analyzing configuration files...${CHIEF_NO_COLOR}"
+  fi
   
   local template_options user_options
   template_options=$(__chief_parse_config_template "$template_file") || {
@@ -6029,6 +7103,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     changes_needed=true
   fi
 
+  # chief.update probes with --check: no listing, no rewrite, no migrate prompt.
+  if $check_only; then
+    $changes_needed && return 1
+    return 0
+  fi
+
   # Display what will be changed
   if [[ ${#new_options[@]} -gt 0 ]]; then
     echo -e "\n${CHIEF_COLOR_GREEN}New options to be added:${CHIEF_NO_COLOR}"
@@ -6052,8 +7132,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   if ! $changes_needed && ! $force_update; then
     echo -e "\n${CHIEF_COLOR_GREEN}✓ Your configuration is already up-to-date!${CHIEF_NO_COLOR}"
-    # Your config first, then the shared repo's settings files.
-    __chief_shared_settings_update_all false
+    # Renamed files or commands from an older Chief may still need migrating.
+    __chief_migrations_run --quiet
     return 0
   fi
 
@@ -6092,7 +7172,6 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
 
   if $dry_run; then
-    __chief_shared_settings_update_all true
     echo -e "\n${CHIEF_COLOR_CYAN}Dry run completed. Use without --dry-run to apply changes.${CHIEF_NO_COLOR}"
     return 0
   fi
@@ -6113,8 +7192,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   if ! $force_update; then
     echo
-    read -p "Apply these changes to your configuration? [y/N]: " -r
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    __chief_yn_prompt "Apply these changes to your configuration?"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Configuration update cancelled.${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -6283,8 +7363,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ${#own_idx[@]} -gt 0 ]]; then
     echo -e "${CHIEF_COLOR_BLUE}Kept your own lines: ${own_in_place} where they were, ${own_at_end} at the end of the file (listed above)${CHIEF_NO_COLOR}"
   fi
-  # Last, the shared repo's settings files (after your config, so the commit offer comes last).
-  __chief_shared_settings_update_all false
+  # Breaking renames this rewrite doesn't cover (vault→secrets files, old commands in
+  # ~/.bash_profile, symlink plugins → EXTRA_PATHS). Quiet when there is nothing to do.
+  __chief_migrations_run --quiet
 }
 
 function __chief_plugin_root() {
@@ -6311,7 +7392,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
 
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
 
@@ -6474,15 +7555,21 @@ function __chief_user_plugin_inventory() {
   local dir="${1:-}" plugin name file parent state note clash
   local extra xname xfile i n s o w nt f c owner
   local -a rows=()
+  local row
   local names=" "
+  # Start-up builds this once (__chief_load_user_plugins) and the banner reuses it.
+  if [[ -n ${__CHIEF_INVENTORY_CACHE+x} ]] && [[ -z "$dir" || "$dir" == "${__CHIEF_INVENTORY_DIR:-}" ]]; then
+    [[ -n "${__CHIEF_INVENTORY_CACHE}" ]] && printf '%s\n' "${__CHIEF_INVENTORY_CACHE}"
+    return 0
+  fi
   [[ -n "$dir" ]] || dir="$(__chief_user_plugins_dir)"
   if [[ -n "$dir" && -d "$dir" ]]; then
     while IFS= read -r plugin; do
       [[ -n "$plugin" ]] || continue
       file="$plugin"
-      name="$(basename "$file")"
+      name="${file##*/}"
       name="${name%%_*}"
-      parent="$(dirname "$file")"
+      parent="${file%/*}"
       note=""
       clash=""
       if __chief_plugin_disabled user "$name"; then
@@ -6497,14 +7584,15 @@ function __chief_user_plugin_inventory() {
       else
         state="enabled"
       fi
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$file" "$clash")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$file" "$clash"
+      rows+=("$row")
       names+="${name} "
     done < <(__chief_plugin_files "$dir")
     local ent base
     for ent in "$dir"/*; do
       [[ -e "$ent" || -L "$ent" ]] || continue
       [[ -L "$ent" && ! -e "$ent" ]] || continue
-      base="$(basename "$ent")"
+      base="${ent##*/}"
       [[ "$base" == *"*"* ]] && continue
       if [[ "$base" == *"${CHIEF_PLUGIN_SUFFIX}" ]]; then
         name="${base%%_*}"
@@ -6520,7 +7608,8 @@ function __chief_user_plugin_inventory() {
         state="skipped"
         note="link target missing"
       fi
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$ent" "")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$name" "$state" "plugins" "plugins dir" "$note" "$ent" ""
+      rows+=("$row")
       names+="${name} "
     done
   fi
@@ -6529,22 +7618,26 @@ function __chief_user_plugin_inventory() {
     xname="$(__chief_plugin_entry_id "$extra" 2>/dev/null || __chief_plugin_dir_name "$extra")"
     xfile=""
     if [[ -L "$extra" && ! -e "$extra" ]]; then
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "link target missing" "" "")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "link target missing" "" ""
+      rows+=("$row")
       continue
     fi
     if [[ -d "$extra" ]]; then
       if ! xfile="$(__chief_plugin_in_package "$extra")"; then
-        rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "no plugin file" "" "")")
+        printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "no plugin file" "" ""
+        rows+=("$row")
         continue
       fi
     elif [[ -f "$extra" ]]; then
       if ! xname="$(__chief_plugin_file_id "$extra")"; then
-        rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(basename "$extra")" "skipped" "extra" "$extra" "no plugin file" "" "")")
+        printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$(basename "$extra")" "skipped" "extra" "$extra" "no plugin file" "" ""
+        rows+=("$row")
         continue
       fi
       xfile="$(__chief_plugin_entry_abs "$extra")"
     else
-      rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "not on this host" "" "")")
+      printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "${xname:-?}" "skipped" "extra" "$extra" "not on this host" "" ""
+      rows+=("$row")
       continue
     fi
     if [[ " ${names} " == *" ${xname} "* ]]; then
@@ -6560,7 +7653,7 @@ function __chief_user_plugin_inventory() {
           continue
         fi
         if [[ "$o" == "plugins" ]]; then
-          rows[$i]="$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$n" "$s" "$o" "$w" "$nt" "$f" "$extra")"
+          printf -v "rows[$i]" '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$n" "$s" "$o" "$w" "$nt" "$f" "$extra"
           owner="plugins"
         else
           owner="extra:${w}"
@@ -6570,7 +7663,8 @@ function __chief_user_plugin_inventory() {
       case "$owner" in
         plugins) continue ;;
         extra:*)
-          rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "skipped" "extra" "$(__chief_plugin_entry_abs "$extra")" "same name as ${owner#extra:}" "" "")")
+          printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "skipped" "extra" "$(__chief_plugin_entry_abs "$extra")" "same name as ${owner#extra:}" "" ""
+          rows+=("$row")
           continue
           ;;
       esac
@@ -6586,7 +7680,8 @@ function __chief_user_plugin_inventory() {
       note=""
     fi
     w="$(__chief_plugin_entry_abs "$extra")"
-    rows+=("$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "$state" "extra" "$w" "$note" "$xfile" "")")
+    printf -v row '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$xname" "$state" "extra" "$w" "$note" "$xfile" ""
+    rows+=("$row")
     names+="${xname} "
   done < <(__chief_plugin_extra_paths)
   if (( ${#rows[@]} > 0 )); then
@@ -6620,6 +7715,12 @@ function __chief_load_user_plugins() {
   if [[ ! -d ${dir} && -z ${CHIEF_CFG_PLUGINS_EXTRA_PATHS:-} ]]; then
     __chief_framework_print "user plugins directory does not exist." "$verbose"
     return 0
+  fi
+  local inventory
+  inventory="$(__chief_user_plugin_inventory "$dir")"
+  if [[ -n ${__CHIEF_STARTUP:-} ]]; then
+    __CHIEF_INVENTORY_CACHE="$inventory"
+    __CHIEF_INVENTORY_DIR="$dir"
   fi
   while IFS=$'\037' read -r name state origin where note file clash; do
     [[ -n "$name" ]] || continue
@@ -6668,7 +7769,7 @@ function __chief_load_user_plugins() {
         echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} plugin '${name}' is in the plugins directory (${file}) and also at ${clash}. The plugins directory wins; not loading both." >&2
       fi
     fi
-  done < <(__chief_user_plugin_inventory "$dir")
+  done <<<"$inventory"
   if (( ${#skip_names[@]} > 0 )); then
     local joined
     joined="$(printf '%s, ' "${skip_names[@]}")"
@@ -6892,6 +7993,22 @@ Chief user plugin \`${name}\`.
 The directory layout is optional. The simple form is one file, \`${name}_chief-plugin.sh\`, in the plugins directory. Chief sources that file. Nothing else is required.
 
 When you use a directory, \`${name}_chief-plugin.sh\` is the plugin file. It is sourced. It is not run as a script. \`files/\`, \`scripts/\`, and \`templates/\` are optional places for extra files, helper scripts, and files copied for the user. Chief does not load plugins from those three directories.
+
+## Install
+
+**With Chief (the best experience).** Chief loads the plugin in every shell, and turns it on and off (\`chief.plugin enable|disable ${name}\`), reloads it (\`chief.reload\`), completes its commands with Tab, and packs it for sharing (\`chief.plugin pack ${name}\`). Install Chief (https://chief.randyo.dev):
+
+\`\`\`bash
+bash -c "\$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/refs/heads/main/tools/install.sh)"
+\`\`\`
+
+Then add the plugin: \`chief.plugin install ${name}-chief-plugin.tgz\` for a packed plugin, or \`chief.plugin link /path/to/${name}\` for this folder.
+
+**Without Chief.** The plugin also works on its own. Source the plugin file from \`~/.bashrc\`:
+
+\`\`\`bash
+source /path/to/${name}/${name}_chief-plugin.sh
+\`\`\`
 EOF
   fi
   echo -e "${CHIEF_COLOR_GREEN}Created${CHIEF_NO_COLOR} ${pkg}"
@@ -7053,7 +8170,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -o|--output)
@@ -7068,7 +8185,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7080,7 +8197,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $name ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} pack requires a plugin name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   name="$(__chief_lower "$name")"
@@ -7217,7 +8334,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --path)
@@ -7236,7 +8353,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7248,7 +8365,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $src ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} install requires a .tgz file or a GitHub URL." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ -n $path_opt && ( $path_opt == /* || $path_opt == *".."* ) ]]; then
@@ -7434,7 +8551,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --yes)
@@ -7443,7 +8560,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7455,7 +8572,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $name ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete requires a plugin name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   name="$(__chief_lower "$name")"
@@ -7522,7 +8639,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
       echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} delete asks before it removes anything. Re-run in a terminal, or pass --yes." >&2
       return 1
     fi
-    echo -ne "${CHIEF_COLOR_YELLOW}Delete ${name}?${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
+    local shown=""
+    for target in "${targets[@]}"; do shown+="${shown:+, }${target/#$HOME/\~}"; done
+    echo -ne "${CHIEF_COLOR_YELLOW}Delete the user plugin ${CHIEF_COLOR_CYAN}${name}${CHIEF_COLOR_YELLOW} (${shown})?${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
     read -r reply
     case "$(printf '%s' "$reply" | tr '[:upper:]' '[:lower:]')" in
       y|yes) ;;
@@ -7576,12 +8695,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7593,7 +8712,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $name ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} init requires a plugin name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   __chief_plugin_write_skeleton "$name"
@@ -7619,17 +8738,17 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.plugin link ~/code/chief-bb
-  chief.plugin link ~/code/lab/lab_chief-plugin.sh
-  chief.plugin link ~/code/chief-bb --yes"
+  chief.plugin link ~/code/mytools
+  chief.plugin link ~/code/team_chief-plugin.sh
+  chief.plugin link ~/code/mytools --yes"
   local dir="" yes=false phys name root root_phys entry current="" seen=false
   while [[ $# -gt 0 ]]; do
     case $1 in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --yes) yes=true; shift ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7641,7 +8760,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $dir ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} link requires a package folder or a plugin file." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ "$dir" == "~" ]]; then
@@ -7717,15 +8836,15 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   chief.plugin unlink chiefbb
-  chief.plugin unlink ~/code/lab/lab_chief-plugin.sh --yes"
+  chief.plugin unlink ~/code/team_chief-plugin.sh --yes"
   local arg="" yes=false entry match="" current="" removed=false
   while [[ $# -gt 0 ]]; do
     case $1 in
-      -\?|--help) echo -e "${USAGE}"; return 0 ;;
+      -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
       --yes) yes=true; shift ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -7737,7 +8856,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   done
   if [[ -z $arg ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unlink requires a plugin name or a folder." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if [[ "$arg" == "~" ]]; then
@@ -7774,9 +8893,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
 function chief.plugin() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [OPTIONS] [plugin_name] [existing_file_path]
-       $FUNCNAME enable <name>         Enable a user plugin (e.g. bc, lab)
+       $FUNCNAME enable <name>         Enable a user plugin (e.g. mytools, team)
        $FUNCNAME enable core.<name>    Enable a core plugin (e.g. core.ssl)
-       $FUNCNAME disable <name>        Disable a user plugin (e.g. bc, lab)
+       $FUNCNAME disable <name>        Disable a user plugin (e.g. mytools, team)
        $FUNCNAME disable core.<name>   Disable a core plugin (e.g. core.ssl)
        $FUNCNAME enable contrib.<name> Enable a contrib plugin (off by default; e.g. contrib.ddc)
        $FUNCNAME disable contrib.<name> Disable a contrib plugin
@@ -7791,6 +8910,7 @@ function chief.plugin() {
        $FUNCNAME repo <git-url>        Adopt a shared plugins repo on this host
        $FUNCNAME update [--force]      Update and reload remote plugins
        $FUNCNAME root                  Change to the plugins directory
+       $FUNCNAME dev-help              Alias of chief.help plugin-dev
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Edit a Chief plugin file with automatic reload on changes.
@@ -7822,15 +8942,15 @@ ${CHIEF_COLOR_MAGENTA}Plugin Naming Convention:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   $FUNCNAME                    # Edit the df plugin
-  $FUNCNAME enable bc          # Enable user plugin bc
+  $FUNCNAME enable team        # Enable user plugin team
   $FUNCNAME disable core.ssl   # Disable core plugin ssl
   $FUNCNAME status             # List enabled/disabled plugins
   $FUNCNAME mytools            # Edit mytools_chief-plugin.sh
   $FUNCNAME --code df          # Edit df/df_chief-plugin.sh with Cursor/VSCode
   $FUNCNAME init weather       # Create weather/weather_chief-plugin.sh and README.md
   $FUNCNAME delete weather     # Ask, then delete the weather package or flat file
-  $FUNCNAME link ~/code/chief-bb              # Load that package without copying it
-  $FUNCNAME link ~/code/lab/lab_chief-plugin.sh   # Load a bare plugin file the same way
+  $FUNCNAME link ~/code/mytools               # Load that package without copying it
+  $FUNCNAME link ~/code/team_chief-plugin.sh  # Load a bare plugin file the same way
   $FUNCNAME unlink chiefbb                    # Stop loading the linked plugin
   $FUNCNAME pack weather       # Pack the weather package
   $FUNCNAME install ./weather-chief-plugin.tgz
@@ -7857,7 +8977,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
       enable)
         shift
         if [[ -z "$1" ]]; then
-          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin enable requires a plugin name (e.g. bc or core.ssl)"
+          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin enable requires a plugin name (e.g. team or core.ssl)"
           return 1
         fi
         local name="$1"
@@ -7875,7 +8995,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
       disable)
         shift
         if [[ -z "$1" ]]; then
-          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin disable requires a plugin name (e.g. bc or core.ssl)"
+          echo -e "${CHIEF_COLOR_RED}Error: ${CHIEF_NO_COLOR}chief.plugin disable requires a plugin name (e.g. team or core.ssl)"
           return 1
         fi
         local name="$1"
@@ -7888,6 +9008,10 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
           name="${name#contrib.}"
         fi
         __chief_plugin_enable_disable "$module" "$name" "disable"
+        return
+        ;;
+      dev-help)   # the same guide as chief.help plugin-dev
+        __chief_plugin_dev_help
         return
         ;;
       init)
@@ -7983,7 +9107,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
   while [[ $# -gt 0 ]]; do
     case $1 in
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --code|--vscode)
@@ -7992,7 +9116,7 @@ ${CHIEF_COLOR_BLUE}Features:${CHIEF_NO_COLOR}
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
@@ -8066,17 +9190,17 @@ ${CHIEF_COLOR_YELLOW}File Location:${CHIEF_NO_COLOR}
         return
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unexpected argument: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -8141,17 +9265,17 @@ Use chief.bash_profile for most Chief and personal configurations.
         return
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unexpected argument: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -8217,17 +9341,17 @@ Use ~/.profile for cross-shell environment settings and ~/.bash_profile for bash
         return
         ;;
       -\?|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return
         ;;
       -*)
         echo -e "${CHIEF_COLOR_RED}Error: Unknown option: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error: Unexpected argument: $1${CHIEF_NO_COLOR}"
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -8321,6 +9445,129 @@ function __chief_complete_options() {
   echo "${!key}"
 }
 
+# The words a command's help lists under Categories:, Commands: or Subcommands: (the first
+# Next patch, minor and major after the version in VERSION (or $1). No network.
+function __chief_complete_versions() {
+  local ver ma mi pa
+  ver="${1:-}"
+  [[ -n "$ver" ]] || ver="$(grep -o 'CHIEF_VERSION="[^"]*"' "${CHIEF_PATH}/VERSION" 2>/dev/null | head -1 | cut -d'"' -f2)"
+  ver="${ver%-dev}"
+  [[ "$ver" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 0
+  ma="${BASH_REMATCH[1]}" mi="${BASH_REMATCH[2]}" pa="${BASH_REMATCH[3]}"
+  echo "v${ma}.${mi}.$((pa + 1)) v${ma}.$((mi + 1)).0 v$((ma + 1)).0.0"
+}
+
+# Host names from ~/.ssh/config (Host lines) and known_hosts. No network.
+function __chief_complete_ssh_hosts() {
+  local f h out="" known="${HOME}/.ssh/known_hosts"
+  f="${HOME}/.ssh/config"
+  if [[ -r "$f" ]]; then
+    while read -r h; do
+      [[ -n "$h" && "$h" != "*" && "$h" != *"?"* && "$h" != *"*"* ]] || continue
+      [[ " $out " == *" $h "* ]] || out+="${out:+ }$h"
+    done < <(awk 'BEGIN{IGNORECASE=1} /^[[:space:]]*Host[[:space:]]+/ {
+      for (i = 2; i <= NF; i++) {
+        if ($i ~ /^#/) break
+        if ($i != "*" && $i !~ /[?*]/) print $i
+      }
+    }' "$f" 2>/dev/null)
+  fi
+  if [[ -r "$known" ]]; then
+    while read -r h; do
+      [[ -n "$h" ]] || continue
+      [[ " $out " == *" $h "* ]] || out+="${out:+ }$h"
+    done < <(awk -F'[, ]' '/^[^#|]/{print $1}' "$known" 2>/dev/null | sed 's/^\[//;s/\]:[0-9]*$//' | head -200)
+  fi
+  echo "$out"
+}
+
+# Key names chief.ssh_load-keys / chief.ssh_host-key would use (*.key in the keys dir).
+function __chief_complete_ssh_keys() {
+  local dir f name out=""
+  dir="$(__chief_ssh_keys_path 2>/dev/null)" || return 0
+  [[ -d "$dir" ]] || return 0
+  for f in "$dir"/*.key; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    name="${f##*/}"
+    out+="${out:+ }${name} ${name%.key}"
+  done
+  echo "$out"
+}
+
+# Local branches, or tags, or remotes. Quiet outside a git checkout. No network.
+# Usage: __chief_complete_git <branches|tags|remotes>
+function __chief_complete_git() {
+  local kind="${1:-branches}" out=""
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0
+  case "$kind" in
+    branches) out="$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)" ;;
+    tags) out="$(git for-each-ref --format='%(refname:short)' refs/tags 2>/dev/null)" ;;
+    remotes) out="$(git remote 2>/dev/null)" ;;
+  esac
+  echo "$out" | tr '\n' ' '
+}
+
+# kubeconfig context names (kubectl, else oc). No network beyond local config read.
+function __chief_complete_k8s_contexts() {
+  local cli out=""
+  if command -v kubectl >/dev/null 2>&1; then
+    cli=kubectl
+  elif command -v oc >/dev/null 2>&1; then
+    cli=oc
+  else
+    return 0
+  fi
+  out="$("$cli" config get-contexts -o name 2>/dev/null)" || return 0
+  echo "$out" | tr '\n' ' '
+}
+
+# Namespaces in the current context. Needs a reachable API; quiet on failure.
+function __chief_complete_k8s_namespaces() {
+  local cli out=""
+  if command -v kubectl >/dev/null 2>&1; then
+    cli=kubectl
+  elif command -v oc >/dev/null 2>&1; then
+    cli=oc
+  else
+    return 0
+  fi
+  # An unreachable API used to make Tab wait with no limit. Two seconds, then no names.
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(timeout 2 "$cli" get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || return 0
+  else
+    out="$("$cli" get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)" || return 0
+  fi
+  echo "$out" | tr '\n' ' '
+}
+
+# word of each indented line), read once per session. For the command's first argument.
+function __chief_complete_help_words() {
+  local cmd="$1" key
+  key="__CHIEF_COMPLETE_HELPW_${cmd//[^a-zA-Z0-9_]/_}"
+  if [[ -z "${!key+x}" ]]; then
+    printf -v "$key" '%s' "$("$cmd" -? 2>/dev/null </dev/null | awk '
+      { gsub(/\033\[[0-9;]*m/, "") }
+      /^(Categories|Commands|Subcommands):/ { inl = 1; next }
+      inl && /^  [a-z][a-z0-9_-]*( |$)/ { printf "%s ", $1; next }
+      inl && !/^  / { inl = 0 }')"
+  fi
+  echo "${!key}"
+}
+
+# Command-name completion for chief.* (and the alias prefix). Bash's own command
+# completion runs compgen -c, which stats every directory on PATH. On WSL that
+# includes /mnt/c (Windows), and one Tab takes tens of seconds. Function names
+# are already in this shell. Other command names still use Bash's completion.
+function __chief_complete_initial() {
+  local cur="${COMP_WORDS[COMP_CWORD]}" prefix
+  COMPREPLY=()
+  prefix="$(__chief_get_command_prefix)"
+  if [[ "$cur" != chief.* && ( -z "$prefix" || "$prefix" == chief. || "$cur" != "$prefix"* ) ]]; then
+    return 0
+  fi
+  COMPREPLY=($(compgen -A function -- "$cur"))
+}
+
 function __chief_complete() {
   local cmd="${COMP_WORDS[0]}" cur="${COMP_WORDS[COMP_CWORD]}" base key words="" pre="" i w
   local -a args=()
@@ -8346,28 +9593,57 @@ function __chief_complete() {
   local optsrc="$base"
   if [[ "$base" == chief.config ]]; then
     case "${args[0]:-}" in
-      set) optsrc=__chief_config_set_cmd ;;
+      set)
+        # set --list hands its options to chief.config list.
+        if [[ " ${COMP_WORDS[*]} " == *" --list "* || " ${COMP_WORDS[*]} " == *" -l "* ]]; then
+          optsrc=__chief_config_list
+        else
+          optsrc=__chief_config_set_cmd
+        fi ;;
       update) optsrc=__chief_config_update_cmd ;;
+      migrate) optsrc=__chief_config_migrate_cmd ;;
       shared) optsrc=__chief_shared_config_command ;;
       profile) optsrc=__chief_shared_profile_edit ;;
-      list) optsrc="" ;;
+      list) optsrc=__chief_config_list ;;
     esac
   elif [[ ( "$base" == chief.secrets || "$base" == chief.release ) && -n "${args[0]:-}" ]]; then
     optsrc="__chief_${base#chief.}_cmd_${args[0]}"
     declare -F "$optsrc" >/dev/null || optsrc=""
   fi
 
-  if [[ "$cur" == -* ]]; then
+  # Value after --next (release versions): the previous word is --next.
+  # Subcommands that take only options (no file, name or version): a plain Tab offers them
+  # too, since there's nothing else to complete. Ones that take a file keep path completion.
+  local opts_only=" chief.config:list chief.config:update chief.config:migrate chief.config:shared chief.config:profile chief.release:prepare chief.release:publish chief.release:pages "
+  if [[ "${COMP_WORDS[COMP_CWORD-1]:-}" == --next ]]; then
+    words="$(__chief_complete_versions)"
+  elif [[ "$base" == chief.release && "${COMP_WORDS[COMP_CWORD-1]:-}" == --track ]]; then
+    words="main dev"
+  elif [[ "$cur" != -* && -n "$optsrc" && -n "${args[0]:-}" && "$opts_only" == *" $base:${args[0]} "* ]]; then
+    # Not ones already on the line, nor --help (it's on -? anyway).
+    for w in $(__chief_complete_options "$optsrc"); do
+      [[ "$w" == --help || " ${COMP_WORDS[*]} " == *" $w "* ]] || words+=" $w"
+    done
+  elif [[ "$cur" == -* ]]; then
     [[ -n "$optsrc" ]] && words="$(__chief_complete_options "$optsrc")"
     # chief.secrets edit/load parse their options in __chief_secrets_file_<command>.
     if [[ -z "$words" && "$base" == chief.secrets ]] && declare -F "__chief_secrets_file_${args[0]:-}" >/dev/null; then
       words="$(__chief_complete_options "__chief_secrets_file_${args[0]}")"
     fi
+    # Options given to chief.complete count too (a command that hands its options to a helper).
+    key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
+    [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
+    for w in ${!key:-}; do [[ "$w" == -* && " $words " != *" $w "* ]] && words+=" $w"; done
   else
     case "$base" in
       chief.config)
         if (( ${#args[@]} == 0 )); then
-          words="set update list shared profile"
+          words="set update migrate list shared profile"
+        elif [[ "${args[0]}" == set && ( " ${COMP_WORDS[*]} " == *" --list "* || " ${COMP_WORDS[*]} " == *" -l "* ) ]]; then
+          # set --list hands its options to chief.config list: offer them on a plain Tab too.
+          for w in $(__chief_complete_options __chief_config_list); do
+            [[ " ${COMP_WORDS[*]} " == *" $w "* ]] || words+=" $w"
+          done
         elif [[ "${args[0]}" == set ]]; then
           case ${#args[@]} in
           1)
@@ -8382,10 +9658,31 @@ function __chief_complete() {
       chief.secrets)
         (( ${#args[@]} == 0 )) && words="edit load save status forget" ;;
       chief.release)
-        (( ${#args[@]} == 0 )) && words="status prepare publish pages" ;;
+        if (( ${#args[@]} == 0 )); then
+          words="status prepare publish retarget pages notes"
+        elif [[ "${args[0]}" == retarget && ${#args[@]} -eq 1 ]]; then
+          words="$(__chief_complete_versions)"
+        fi ;;
+      chief.ssh_host-key)
+        case ${#args[@]} in
+          0) words="$(__chief_complete_ssh_hosts)" ;;
+          1) words="$(__chief_complete_ssh_keys)" ;;
+        esac ;;
+      chief.git_delete-branch|chief.git_rename-branch)
+        (( ${#args[@]} < 2 )) && words="$(__chief_complete_git branches)" ;;
+      chief.git_delete-tag)
+        (( ${#args[@]} == 0 )) && words="$(__chief_complete_git tags)" ;;
+      chief.k8s_use|chief.k8s_ctx)
+        if [[ "${COMP_WORDS[COMP_CWORD-1]:-}" == -n || "${COMP_WORDS[COMP_CWORD-1]:-}" == --namespace ]]; then
+          words="$(__chief_complete_k8s_namespaces)"
+        elif (( ${#args[@]} == 0 )); then
+          words="$(__chief_complete_k8s_contexts)"
+        fi ;;
+      chief.k8s_ns)
+        (( ${#args[@]} == 0 )) && words="list $(__chief_complete_k8s_namespaces)" ;;
       chief.plugin)
         case ${#args[@]} in
-          0) words="enable disable status list init delete link unlink pack install repo update root $(__chief_complete_user_plugins)" ;;
+          0) words="enable disable status list init delete link unlink pack install repo update root dev-help $(__chief_complete_user_plugins)" ;;
           1)
             case "${args[0]}" in
               enable|disable)
@@ -8396,7 +9693,18 @@ function __chief_complete() {
       *)
         key="__CHIEF_COMPLETE_WORDS_${cmd//[^a-zA-Z0-9_]/_}"
         [[ -z "${!key:-}" ]] && key="__CHIEF_COMPLETE_WORDS_${base//[^a-zA-Z0-9_]/_}"
-        words="${!key:-}" ;;
+        words="${!key:-}"
+        # A word already typed after the command isn't offered again (cg.term help<Tab> stays put).
+        if [[ -n "$words" && ${#args[@]} -gt 0 ]]; then
+          local kept="" seen
+          for w in $words; do
+            for seen in "${args[@]}"; do [[ "$w" == "$seen" ]] && continue 2; done
+            kept+=" $w"
+          done
+          words="${kept# }"
+        fi
+        # The first word: the list the command's own help names (Categories:, Commands:), e.g. chief.help.
+        [[ -z "$words" && ${#args[@]} -eq 0 && "$base" == chief.* ]] && words="$(__chief_complete_help_words "$base")" ;;
     esac
   fi
   [[ -z "$words" ]] && return 0
@@ -8417,31 +9725,48 @@ function __chief_complete_register() {
     while read -r spec; do
       [[ "$spec" == *" -F __chief_complete "* ]] && complete -r "${spec##* }" 2>/dev/null
     done < <(complete -p 2>/dev/null)
+    [[ "$(complete -p -I 2>/dev/null)" == *"__chief_complete_initial"* ]] && complete -r -I 2>/dev/null
     return 0
   fi
   # Options are read again after a reload, in case a command changed.
-  unset "${!__CHIEF_COMPLETE_OPTS_@}" 2>/dev/null
+  unset "${!__CHIEF_COMPLETE_OPTS_@}" "${!__CHIEF_COMPLETE_HELPW_@}" 2>/dev/null
   prefix="$(__chief_get_command_prefix)"
+  # Every existing completion in one read, not one "complete -p" per command.
+  local -A others=()
+  while read -r spec; do
+    [[ "$spec" == *" __chief_complete "* ]] || others["${spec##* }"]=1
+  done < <(complete -p 2>/dev/null)
   for f in $(compgen -A function chief.) $([[ "$prefix" != chief. ]] && compgen -A function "$prefix"); do
-    spec="$(complete -p "$f" 2>/dev/null)"
-    [[ -n "$spec" && "$spec" != *" __chief_complete "* ]] && continue
+    [[ -n "${others[$f]:-}" ]] && continue
     complete -o default -F __chief_complete "$f"
   done
   # Plugin commands registered with chief.complete.
   for f in "${!__CHIEF_COMPLETE_CMD_@}"; do
     [[ -n "${!f}" ]] && complete -o default -F __chief_complete "${!f}"
   done
+  # WSL only: complete the command name from this shell's functions, not PATH.
+  # Leave a completion someone else set for the initial word alone.
+  if __chief_is_wsl; then
+    spec="$(complete -p -I 2>/dev/null || true)"
+    if [[ -z "$spec" || "$spec" == *"__chief_complete_initial"* ]]; then
+      complete -I -o bashdefault -F __chief_complete_initial
+    fi
+  fi
   return 0
 }
 
 function chief.complete() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <command> <word>...
 
+${CHIEF_COLOR_RED}Not for the prompt:${CHIEF_NO_COLOR} a helper for plugin files. Call it in your plugin file
+(<name>_chief-plugin.sh, opened with chief.plugin <name>), on its own line right after the function
+it completes. At the prompt it works only until this shell closes.
+
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Add tab completion for a command, usually one of your plugin's. Pressing Tab after the
 command offers these words. Options (--name) the command shows in its help, or matches
-in a case statement, complete too. Needs Bash 4 or later.
-A config/profile helper for plugin files: call it after the function, not at the prompt.
+in a case statement, complete too; so do the words you give that start with -, when you
+type a -. Needs Bash 4 or later.
 It still applies after chief.reload.
 Completion is off until you turn it on: chief.config set completion true
 
@@ -8449,11 +9774,11 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help    Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.complete lab.vm start stop status
+  chief.complete mytools.vm start stop status
   chief.complete chief.mytool list show --verbose
 "
   if [[ $# -lt 2 || "$1" == "-?" || "$1" == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     [[ "$1" == "-?" || "$1" == "--help" ]] && return 0
     return 1
   fi
@@ -8471,26 +9796,8 @@ function chief.reload() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Reload the entire Chief utility library and environment with verbose output.
-
-${CHIEF_COLOR_GREEN}Features:${CHIEF_NO_COLOR}
-- Reloads all Chief core libraries and plugins
-- Refreshes environment variables and functions
-- Updates configuration changes
-- Reloads SSH keys if configured
-- Provides verbose feedback during reload
-
-${CHIEF_COLOR_BLUE}Use Cases:${CHIEF_NO_COLOR}
-- After modifying Chief configuration
-- When plugins are added or updated
-- After updating Chief installation
-- Troubleshooting environment issues
-
-${CHIEF_COLOR_MAGENTA}What Gets Reloaded:${CHIEF_NO_COLOR}
-- Chief core library functions
-- All configured plugins
-- Environment variables
-- SSH key configurations
+Reload Chief's library and plugins, then SSH keys when configured. One short line per part
+(the same step progress UI as chief.release), instead of the old │ frame.
 
 ${CHIEF_COLOR_YELLOW}Not reloaded (open a new terminal instead):${CHIEF_NO_COLOR}
 - The prompt: CHIEF_CFG_PROMPT, COLORED_PROMPT, GIT_PROMPT, SHORT_PATH
@@ -8498,29 +9805,114 @@ ${CHIEF_COLOR_YELLOW}Not reloaded (open a new terminal instead):${CHIEF_NO_COLOR
 - Start-up only: CHIEF_CFG_BANNER, HINTS, CHECK_UPDATES, BASH_WARN
 - Commands from a previous CHIEF_CFG_ALIAS stay until a new terminal
 
-${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  $FUNCNAME                    # Reload Chief environment
-  chief.config && $FUNCNAME   # Edit config then reload
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help    Show this help
 
-${CHIEF_COLOR_BLUE}Alternative:${CHIEF_NO_COLOR}
-Open a new terminal for a complete reset.
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME
+  chief.config && $FUNCNAME
 "
 
-  if [[ $1 == "-?" ]]; then
-    echo -e "${USAGE}"
+  if [[ $1 == "-?" || $1 == "--help" ]]; then
+    __chief_help_print "${USAGE}"
     return
   fi
 
-  echo -e "${CHIEF_COLOR_CYAN}Chief${CHIEF_NO_COLOR} — ${CHIEF_COLOR_BLUE}reloading…${CHIEF_NO_COLOR}"
-  __chief_load_library --verbose
-  
-  # Reload SSH keys if configured
-  if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
-    echo -e "${CHIEF_FRAMEWORK_MSG_PREFIX}${CHIEF_COLOR_BLUE}reloading SSH keys…${CHIEF_NO_COLOR}"
-    __chief_load_ssh_keys --verbose
+  local t0=$SECONDS alias_bit="" title plain
+  [[ -n ${CHIEF_CFG_ALIAS:-} ]] && alias_bit=" ($(__chief_lower "${CHIEF_CFG_ALIAS}"))"
+  title="Chief${alias_bit} — reloading…"
+
+  # Load first (re-sourcing the library resets the steps state), collecting the │ lines.
+  __CHIEF_LOAD_COLLECT=1
+  __CHIEF_LOAD_CORE="" __CHIEF_LOAD_CONTRIB="" __CHIEF_LOAD_USER="" __CHIEF_LOAD_DEV="" __CHIEF_LOAD_SECRETS=""
+  __CHIEF_LOAD_NOTES=()
+  __chief_load_library
+  unset __CHIEF_LOAD_COLLECT
+  # Strip color codes from collected lines for the step detail.
+  plain() { printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g'; }
+
+  local -a step_names=(library core contrib)
+  [[ -n ${__CHIEF_LOAD_DEV:-} ]] && step_names+=(dev)
+  step_names+=(user)
+  [[ -n ${__CHIEF_LOAD_SECRETS:-} ]] && step_names+=(secrets)
+  step_names+=(ssh)
+  __chief_steps_begin "$title" "${step_names[@]}"
+  __chief_steps_start "library"
+  __chief_steps_done "reloaded"
+  __chief_steps_start "core"
+  __chief_steps_done "$(plain "${__CHIEF_LOAD_CORE:-none}")"
+  __chief_steps_start "contrib"
+  __chief_steps_done "$(plain "${__CHIEF_LOAD_CONTRIB:-none}")"
+  if [[ -n ${__CHIEF_LOAD_DEV:-} ]]; then
+    __chief_steps_start "dev"
+    __chief_steps_done "$(plain "${__CHIEF_LOAD_DEV}")"
   fi
-  
-  echo -e "${CHIEF_COLOR_CYAN}Chief${CHIEF_NO_COLOR} — ${CHIEF_COLOR_GREEN}ready.${CHIEF_NO_COLOR}"
+  __chief_steps_start "user"
+  __chief_steps_done "$(plain "${__CHIEF_LOAD_USER:-none}")"
+  if [[ -n ${__CHIEF_LOAD_SECRETS:-} ]]; then
+    __chief_steps_start "secrets"
+    if declare -F __chief_secrets_step_desc >/dev/null && [[ -n "${CHIEF_SECRETS_FILE:-}" ]]; then
+      if [[ -n "${CHIEF_SECRETS_LOADED[${CHIEF_SECRETS_FILE}]:-}" ]]; then
+        __chief_steps_done "$(__chief_secrets_step_desc "${CHIEF_SECRETS_FILE}")"
+      else
+        __chief_steps_skip "$(__chief_secrets_step_desc "${CHIEF_SECRETS_FILE}") (run $(__chief_get_command_prefix)secrets load)"
+      fi
+    else
+      __chief_steps_done "$(plain "${__CHIEF_LOAD_SECRETS}")"
+    fi
+    # The legacy-name note, if any, is its own line.
+    [[ "${__CHIEF_LOAD_SECRETS}" == *"rename .chief_shared-vault"* ]] && \
+      __chief_steps_note "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} rename .chief_shared-vault → .chief_shared-secrets when you can."
+  fi
+  local note
+  for note in "${__CHIEF_LOAD_NOTES[@]:-}"; do
+    [[ -n "$note" ]] && __chief_steps_note "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} $(plain "$note")"
+  done
+
+  if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+    __chief_steps_ssh
+  else
+    __chief_steps_start "ssh"
+    __chief_steps_skip "off"
+  fi
+  __chief_steps_end "Chief — ready ($((SECONDS - t0))s)."
+}
+
+# The "ssh" step (chief.reload, and start-up with CHIEF_CFG_STARTUP_STEPS): add the keys and
+# show the summary ("1 added (work.key) · 1 in the agent").
+function __chief_steps_ssh() {
+  __chief_steps_start "ssh" "adding keys"
+  __chief_ssh_ensure_agent >/dev/null 2>&1
+  __CHIEF_SSH_LOAD_SUMMARY=""
+  if __chief_load_ssh_keys --summary; then
+    __chief_steps_done "${__CHIEF_SSH_LOAD_SUMMARY:-keys loaded}"
+  else
+    __chief_steps_fail "${__CHIEF_SSH_LOAD_SUMMARY:-SSH key load failed}" "Run: chief.ssh_load-keys"
+  fi
+}
+
+# Start-up with CHIEF_CFG_STARTUP_STEPS=true: the slow parts as step lines, no title or footer.
+# Secrets were already loaded (quietly, before the banner); this shows what was loaded.
+# Returns 1 when there is nothing to show (no secrets loaded, SSH key loading off).
+function __chief_startup_steps() {
+  local -a names=()
+  local sec=false ssh=false
+  if [[ -n "${CHIEF_SECRETS_FILE:-}" ]] && declare -F __chief_secrets_step_desc >/dev/null \
+    && [[ -n "${CHIEF_SECRETS_LOADED[${CHIEF_SECRETS_FILE}]:-}" ]]; then
+    sec=true; names+=(secrets)
+  fi
+  if __chief_ssh_autoload_on && ([[ ${PLATFORM} == "MacOS" ]] || [[ $(uname) == "Linux" ]]); then
+    ssh=true; names+=(ssh)
+  fi
+  (( ${#names[@]} )) || return 1
+  __chief_steps_begin "" "${names[@]}"
+  if $sec; then
+    __chief_steps_start "secrets"
+    __chief_steps_done "$(__chief_secrets_step_desc "${CHIEF_SECRETS_FILE}")"
+  fi
+  $ssh && __chief_steps_ssh
+  __chief_steps_end ""
+  return 0
 }
 
 # Show Chief statistics and status
@@ -8606,6 +9998,24 @@ function __chief_show_core_commands() {
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}hints${CHIEF_NO_COLOR}          Show quick tips and workflow"
   echo
   echo -e "${CHIEF_COLOR_BLUE}Usage tip:${CHIEF_NO_COLOR} All commands support ${CHIEF_COLOR_GREEN}-?${CHIEF_NO_COLOR} or ${CHIEF_COLOR_GREEN}--help${CHIEF_NO_COLOR} for detailed help"
+}
+
+# chief.help plugin-dev (and chief.plugin dev-help): how to write a plugin, short. The same rules head docs/plugin-development.md;
+# AGENTS.md in Chief has the full ones. Keep the three in step.
+function __chief_plugin_dev_help() {
+  local cmd_prefix
+  cmd_prefix=$(__chief_get_command_prefix)
+  echo -e "${CHIEF_COLOR_YELLOW}Writing a Chief plugin:${CHIEF_NO_COLOR}"
+  echo -e "• Start one: ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin <name>${CHIEF_NO_COLOR} (from the template); ${CHIEF_COLOR_GREEN}${cmd_prefix}reload${CHIEF_NO_COLOR} after a change"
+  echo -e "• Commands are ${CHIEF_COLOR_CYAN}<name>.<verb>${CHIEF_NO_COLOR}; helpers are ${CHIEF_COLOR_CYAN}__<name>_*${CHIEF_NO_COLOR} (not commands); ${CHIEF_COLOR_CYAN}<name>.help${CHIEF_NO_COLOR} lists them"
+  echo -e "• Nothing prints while the file loads, no ${CHIEF_COLOR_CYAN}set -e${CHIEF_NO_COLOR}/${CHIEF_COLOR_CYAN}shopt${CHIEF_NO_COLOR} at the top, no secrets or personal paths (secrets: ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets${CHIEF_NO_COLOR})"
+  echo -e "• Help: a ${CHIEF_COLOR_CYAN}local USAGE${CHIEF_NO_COLOR} in each command, printed on ${CHIEF_COLOR_CYAN}-?${CHIEF_NO_COLOR}/${CHIEF_COLOR_CYAN}--help${CHIEF_NO_COLOR} with __chief_help_print; errors: red Error: on stderr, return 1"
+  echo -e "• Tab completion: ${CHIEF_COLOR_GREEN}chief.complete <command> <word>...${CHIEF_NO_COLOR} right after the function (Chief's setting turns it on: ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR})"
+  echo -e "• In a plugin file: ${CHIEF_COLOR_GREEN}chief.on_startup <command>${CHIEF_NO_COLOR} runs it once after all plugins load; ${CHIEF_COLOR_GREEN}chief.host_is <pattern>${CHIEF_NO_COLOR} for per-host blocks"
+  echo -e "• Share it: ${CHIEF_COLOR_GREEN}${cmd_prefix}plugin pack <name>${CHIEF_NO_COLOR} (needs a README.md); each command above has ${CHIEF_COLOR_CYAN}-?${CHIEF_NO_COLOR} for details"
+  echo -e "• Works without Chief: sourced from ~/.bashrc it still loads and runs; the template's stand-ins cover ${CHIEF_COLOR_CYAN}__chief_help_print${CHIEF_NO_COLOR} and ${CHIEF_COLOR_CYAN}chief.complete${CHIEF_NO_COLOR}. Chief is the best experience"
+  echo
+  echo -e "The full guide: ${CHIEF_COLOR_CYAN}https://chief.randyo.dev/plugin-development${CHIEF_NO_COLOR}"
 }
 
 # Show plugin-related help
@@ -8747,6 +10157,7 @@ function __chief_show_plugin_help() {
   echo -e "• User plugin location: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_PATH:-~/.chief_plugins}${CHIEF_NO_COLOR}"
   echo -e "• Template: ${CHIEF_COLOR_CYAN}${CHIEF_DEFAULT_PLUGIN_TEMPLATE}${CHIEF_NO_COLOR}"
   echo -e "• Edit config: ${CHIEF_COLOR_GREEN}${cmd_prefix}config${CHIEF_NO_COLOR} to set CHIEF_CFG_PLUGINS_PATH"
+  echo -e "• Writing one: ${CHIEF_COLOR_GREEN}${cmd_prefix}help plugin-dev${CHIEF_NO_COLOR} (conventions, help, completion, helpers)"
 }
 
 # Show configuration help
@@ -8764,6 +10175,7 @@ function __chief_show_configuration_help() {
   echo -e "${CHIEF_COLOR_CYAN}Display & Interface:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}BANNER${CHIEF_NO_COLOR}                 Show/hide startup banner (true/false)"
   echo -e "    ${CHIEF_COLOR_GREEN}BANNER_INDICATORS${CHIEF_NO_COLOR}    Banner status items, in order: alias plugins tracking secrets (\"\" for none)"
+  echo -e "    ${CHIEF_COLOR_GREEN}BANNER_ICONS${CHIEF_NO_COLOR}         Apple/penguin icon for the platform: true, nerd (Nerd Font glyphs) or false ([MacOS] text)"
   echo -e "    ${CHIEF_COLOR_GREEN}BANNER_STYLE${CHIEF_NO_COLOR}         Banner logo: full or compact (smaller, for narrow screens)"
   echo -e "  ${CHIEF_COLOR_GREEN}BASH_WARN${CHIEF_NO_COLOR}              Warn at start-up if Bash is older than 4.0 (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}HINTS${CHIEF_NO_COLOR}                  Show/hide startup hints (true/false)"
@@ -8777,8 +10189,8 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}COLORED_PROMPT${CHIEF_NO_COLOR}       Enable colored prompts (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}GIT_PROMPT${CHIEF_NO_COLOR}           Show git status in prompt (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}MULTILINE_PROMPT${CHIEF_NO_COLOR}     Use multi-line prompt layout (true/false)"
-  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: legacy, blocks, classic or lean (Bash 4.4+)"
-  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_RIGHT${CHIEF_NO_COLOR}         Right side: status, venv, last command's time, clock (true/false)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_STYLE${CHIEF_NO_COLOR}         Prompt style: chief (default) or legacy (Chief's original)"
+  echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_RIGHT${CHIEF_NO_COLOR}         Right side: status, venv, last command's time, clock (true/false, Bash 4.4+)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_CLOCK${CHIEF_NO_COLOR}         The right side's clock: 24 (15:07) or 12 (3:07p)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_HOST${CHIEF_NO_COLOR}          Show the host: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_USER${CHIEF_NO_COLOR}          Show the user: always, never or auto (only over SSH or as root)"
@@ -8810,7 +10222,7 @@ function __chief_show_configuration_help() {
   echo
   
   echo -e "${CHIEF_COLOR_CYAN}Current Settings:${CHIEF_NO_COLOR}"
-  echo -e "  Prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT:-false}${CHIEF_NO_COLOR} | Git prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_GIT_PROMPT:-true}${CHIEF_NO_COLOR} | Multi-line: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_MULTILINE_PROMPT:-false}${CHIEF_NO_COLOR} | Style: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT_STYLE:-legacy}${CHIEF_NO_COLOR}"
+  echo -e "  Prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT:-false}${CHIEF_NO_COLOR} | Git prompt: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_GIT_PROMPT:-true}${CHIEF_NO_COLOR} | Multi-line: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_MULTILINE_PROMPT:-false}${CHIEF_NO_COLOR} | Style: ${CHIEF_COLOR_CYAN}$(__chief_prompt_style)${CHIEF_NO_COLOR} | Right side: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PROMPT_RIGHT:-false}${CHIEF_NO_COLOR}"
   echo -e "  Short path: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_SHORT_PATH:-false}${CHIEF_NO_COLOR} | Hints: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_HINTS:-true}${CHIEF_NO_COLOR} | Banner: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_BANNER:-true}${CHIEF_NO_COLOR}"
   echo -e "  Plugins type: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_PLUGINS_TYPE:-local}${CHIEF_NO_COLOR} | Update check: ${CHIEF_COLOR_CYAN}${CHIEF_CFG_CHECK_UPDATES:-false}${CHIEF_NO_COLOR}"
   if [[ -n "$CHIEF_CFG_ALIAS" ]]; then
@@ -8947,6 +10359,207 @@ function __chief_search_help() {
   fi
 }
 
+# The first file:line in the given files that defines an alias or variable (Bash doesn't
+# record where those came from, only functions). Same rule as chief.whereis: the definition
+# starts a statement. Prints nothing when none is found (set at the prompt, or elsewhere).
+# Variables chief.whereis reports: environment variables (exported) and Chief's own CHIEF_*
+# settings, which are shell variables. Other shell variables are a script's internals.
+function __chief_whereis_is_envvar() {
+  [[ "$1" == CHIEF_* ]] && return 0
+  [[ "$(declare -p "$1" 2>/dev/null)" =~ ^declare\ -[a-zA-Z]*x ]]
+}
+
+# Definitions of <name> in <file>, as "line:text". kind: var, alias or any (var, alias, function);
+# eval lists the eval statements that run when the file loads (outside functions; name unused).
+# A definition starts a shell statement: at the start of a line, or after ; & | ( or then/do/else;
+# text in strings and comments doesn't count. Inside a function body (from "name() {" or
+# "function name" at the start of a line to the "}" at the start of a line), a variable counts
+# only when it's exported (export, declare -g/-x): plain and local assignments there are the
+# function's working code, not definitions. Quotes are read the way Bash reads them, so text in
+# "..." or '...' strings (one line or many) and heredoc bodies is skipped.
+# A variable that isn't CHIEF_* or exported in this shell counts only where a line exports it.
+function __chief_whereis_defs() {
+  local kind="$1" name="$2" file="$3" esc start var func al re
+  esc="$(printf '%s' "$name" | sed 's/[][\\.*^$+?(){}|/]/\\&/g')"
+  start="(^[[:space:]]*|[;&|(][[:space:]]*|(then|do|else)[[:space:]]+)"
+  var="${start}((export|local|readonly|declare([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+)?${esc}\\+?="
+  func="${start}(function[[:space:]]+${esc}([[:space:]]|\\(|$)|${esc}[[:space:]]*\\(\\))"
+  al="${start}alias[[:space:]]+${esc}="
+  [[ -f "$file" && -r "$file" ]] || return 0
+  local envonly=1
+  [[ -n "$name" ]] && __chief_whereis_is_envvar "$name" && envonly=0
+  WD_ENVONLY="$envonly" \
+  WD_EXPORT="(export([[:space:]]+-[a-zA-Z]+)*|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*x[a-zA-Z]*([[:space:]]+-[a-zA-Z]+)*)[[:space:]]+${esc}\\+?=" \
+  WD_VAR="$var" WD_FUNC="$func" WD_ALIAS="$al" WD_KIND="$kind" WD_EVAL="${start}eval[[:space:]]" \
+  WD_GLOBAL="(export|declare([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*[gx][a-zA-Z]*)([[:space:]]+-[a-zA-Z]+)*[[:space:]]+${esc}\\+?=" \
+  awk '
+    BEGIN { k = ENVIRON["WD_KIND"]; q = "\047" }
+    {
+      # Heredoc bodies are text, not code.
+      if (hd != "") { if ($0 ~ ("^[[:space:]]*" hd "[[:space:]]*$")) hd = ""; next }
+      # Lines that start inside a multi-line "..." or '...' string (help text, awk or sed
+      # programs) are not code. Quotes are tracked the way Bash reads them: a " inside
+      # '...' is a plain character, and so is a quote in a # comment.
+      instr_at_start = instr || sq
+      # code: the line with quoted text blanked, so a definition shown inside a string
+      # (an example in help text) is not taken for one.
+      s = $0; L = length(s); prev = " "; code = ""
+      for (i = 1; i <= L; i++) {
+        c = substr(s, i, 1)
+        if (sq) {
+          if (ansi && c == "\\") { i++; code = code "  "; continue }
+          if (c == q) { sq = 0; code = code c } else code = code " "
+          prev = c; continue
+        }
+        if (c == "\\") { code = code substr(s, i, 2); i++; prev = "x"; continue }
+        code = code ((instr && c != "\"") ? " " : c)
+        if (instr) { if (c == "\"") instr = 0 }
+        else if (c == "\"") instr = 1
+        else if (c == q) { sq = 1; ansi = (prev == "$") }
+        else if (c == "#" && prev ~ /[[:space:];&|(]/) break
+        else if (c == "<" && substr(s, i, 2) == "<<" && substr(s, i + 2, 1) != "<") {
+          w = substr(s, i + 2); sub(/^-?[[:space:]]*/, "", w)
+          if (match(w, /^["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+            hd = substr(w, 1, RLENGTH); gsub(/["\047]/, "", hd)
+          }
+          i++; c = "<"
+        }
+        prev = c
+      }
+      if (instr_at_start || $0 ~ /^[[:space:]]*#/) next
+      if ($0 ~ /^(function[[:space:]]+[^[:space:](){}]+|[A-Za-z_][A-Za-z0-9_.:-]*[[:space:]]*\(\))/) infunc = 1
+      hit = 0
+      if ((k == "any" || k == "alias") && code ~ ENVIRON["WD_ALIAS"]) hit = 1
+      if (k == "any" && code ~ ENVIRON["WD_FUNC"]) hit = 1
+      if (k == "eval" && !infunc && code ~ ENVIRON["WD_EVAL"]) hit = 1
+      if (!hit && (k == "any" || k == "var") && code ~ ENVIRON["WD_VAR"]) {
+        if (ENVIRON["WD_ENVONLY"] == 1) { if (code ~ ENVIRON["WD_EXPORT"]) hit = 1 }
+        else if (!infunc || code ~ ENVIRON["WD_GLOBAL"]) hit = 1
+      }
+      if (hit) print NR ":" $0
+      if ($0 ~ /^}/) infunc = 0
+    }' "$file" 2>/dev/null
+}
+
+# Every definition of <name> in the files, one "~/file:line" per line, in search order.
+# kind: alias or var.
+function __chief_whereis_all_defs() {
+  local kind="$1" name="$2" f hit
+  shift 2
+  local -a with=()   # only the files that mention the name (grep -l keeps their order)
+  mapfile -t with < <(grep -lF -- "$name" "$@" 2>/dev/null)
+  for f in "${with[@]}"; do
+    while IFS=: read -r hit _; do
+      [[ -n "$hit" ]] && echo "${f/#$HOME/\~}:${hit}"
+    done < <(__chief_whereis_defs "$kind" "$name" "$f")
+  done
+}
+
+# Where <name> is first defined in the files: "~/file:line". kind: alias or var.
+function __chief_whereis_first_def() {
+  __chief_whereis_all_defs "$@" | head -1
+}
+
+# Where a set variable came from when no searched file sets it directly. Bash doesn't record it,
+# so this says what it can: Bash's own variable, or an exported one, maybe set by one of the
+# eval lines that run at startup (e.g. eval "$(brew shellenv)"). Those are never run here.
+# Usage: __chief_whereis_origin <name> <evals: "~/file:line" list, may be empty> <files searched>
+function __chief_whereis_origin() {
+  local name="$1" evals="$2" nfiles="$3"
+  local none="none of the ${nfiles} files searched sets it"
+  if [[ "$(declare -p "$name" 2>/dev/null)" == "declare -"*x* ]]; then
+    # Bash doesn't record where it came from; these are only places it may have come from.
+    if [[ -n "$evals" ]]; then
+      echo "${none}; it may have been passed in when the shell started, or set by an eval that ran at startup (${evals})"
+    else
+      echo "${none}; it may have been passed in when the shell started"
+    fi
+  elif env -i "${BASH:-bash}" --noprofile --norc -c 'compgen -v' 2>/dev/null | grep -qx -- "$name"; then
+    echo "set by Bash itself"
+  else
+    echo "${none}"
+  fi
+}
+
+# The startup eval lines in the files, as "~/file:line, ...".
+function __chief_whereis_evals() {
+  local f n out=""
+  for f in "$@"; do
+    while IFS=: read -r n _; do
+      [[ -n "$n" ]] && out+="${out:+, }${f/#$HOME/\~}:${n}"
+    done < <(__chief_whereis_defs eval "" "$f")
+  done
+  echo "$out"
+}
+
+# chief.whereis with part of a name: list the loaded functions, aliases and variables whose
+# names contain it. Functions show the file and line Bash loaded them from; variable values are
+# never shown. Returns 1 when nothing matches (the caller then reports "not found").
+function __chief_whereis_partial() {
+  local part="$1" page="$2" f line file where per=40
+  shift 2
+  local -a files=("$@")   # the files chief.whereis searches: aliases and variables are found there
+  local -a funcs=() aliases=() vars=() items=()
+  mapfile -t funcs < <(compgen -A function | grep -iF -- "$part" | grep -v '^_' | sort)
+  mapfile -t aliases < <(compgen -a | grep -iF -- "$part" | sort)
+  mapfile -t vars < <({ compgen -e; compgen -v | grep '^CHIEF_'; } | grep -iF -- "$part" | grep -v '^_' | sort -u)
+  for f in "${funcs[@]}"; do items+=("function $f"); done
+  for f in "${aliases[@]}"; do items+=("alias $f"); done
+  for f in "${vars[@]}"; do items+=("var $f"); done
+  local total=${#items[@]}
+  (( total )) || return 1
+  local pages=$(( (total + per - 1) / per ))
+  if (( page > pages )); then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ${total} loaded names contain '${part}': there is no page ${page} (pages 1 to ${pages})." >&2
+    return 0
+  fi
+  local pageinfo=""
+  (( pages > 1 )) && pageinfo=", page ${page} of ${pages}"
+  echo -e "${CHIEF_COLOR_GREEN}Loaded names containing '${part}' (any case): ${total}${pageinfo}${CHIEF_NO_COLOR}"
+  local had_extdebug=false
+  shopt -q extdebug && had_extdebug=true
+  shopt -s extdebug
+  local evals="" evals_done=false kind item def first n
+  local -a defs=()
+  for item in "${items[@]:$(( (page - 1) * per )):per}"; do
+    kind="${item%% *}"; f="${item#* }"
+    case "$kind" in
+      function)
+        read -r _ line file < <(declare -F "$f")
+        if [[ -f "$file" ]]; then
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(${file/#$HOME/\~}:${line})${CHIEF_NO_COLOR}"
+        else
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Function: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}  ${CHIEF_COLOR_CYAN}(defined at the prompt)${CHIEF_NO_COLOR}"
+        fi
+        ;;
+      alias|var)
+        mapfile -t defs < <(__chief_whereis_all_defs "$kind" "$f" "${files[@]}")
+        n=${#defs[@]}; where=""
+        if (( n == 1 )); then
+          where="${defs[0]}"
+        elif (( n > 1 )); then
+          where="${defs[0]}, first of ${n}; chief.whereis ${f} lists them all"
+        fi
+        if [[ "$kind" == alias ]]; then
+          def="$(alias "$f" 2>/dev/null)"
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR}=${def#alias "$f"=}${where:+  ${CHIEF_COLOR_CYAN}(${where})${CHIEF_NO_COLOR}}"
+        else
+          if [[ -z "$where" ]]; then
+            $evals_done || { evals="$(__chief_whereis_evals "${files[@]}")"; evals_done=true; }
+            where="$(__chief_whereis_origin "$f" "$evals" "${#files[@]}")"
+          fi
+          echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${CHIEF_COLOR_GREEN}${f}${CHIEF_NO_COLOR} ${CHIEF_COLOR_CYAN}(value hidden${where:+; ${where}})${CHIEF_NO_COLOR}"
+        fi
+        ;;
+    esac
+  done
+  $had_extdebug || shopt -u extdebug
+  if (( page < pages )); then
+    echo -e "  ${CHIEF_COLOR_YELLOW}Page ${page} of ${pages}. Next: chief.whereis ${part} --page $(( page + 1 )), or try a longer part of the name.${CHIEF_NO_COLOR}"
+  fi
+  return 0
+}
+
 function __chief_whereis_hide_value() {
   # Usage: __chief_whereis_hide_value <name> <line>
   #
@@ -8962,15 +10575,23 @@ function __chief_whereis_hide_value() {
 }
 
 function chief.whereis() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name>
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.whereis <name or part of one> [--page N]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Find where environment variables, functions, and aliases are defined across your system and Chief configuration.
+Find where environment variables, functions, and aliases are defined across your system and Chief
+configuration. Only true environment variables (exported) are shown, plus Chief's own CHIEF_*
+settings, exported or not. Shell variables that aren't exported (a script's internals) are not shown.
+An exact name is case-sensitive, as in Bash; when it matches one loaded name apart from case, that
+name is searched instead. Know only part of a name? When nothing by that exact name is loaded, it lists
+the loaded functions, aliases and environment variables whose names contain it, in any case, and where
+each one is defined, 40 to a page. When more than one file defines an alias or variable there, the row
+shows the first and says how many; search for the full name to see them all.
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  name    Name to search for (functions, variables, aliases)
+  name    A name (case-sensitive), or part of one (any case)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --page N        Page N of a part-of-a-name listing (40 names a page)
   -?, --help      Show this help
 
 ${CHIEF_COLOR_GREEN}Search Locations:${CHIEF_NO_COLOR}
@@ -8989,10 +10610,14 @@ ${CHIEF_COLOR_GREEN}Search Locations:${CHIEF_NO_COLOR}
     • \$CHIEF_CFG_PLUGINS_PATH/*.sh (configured: ${CHIEF_CFG_PLUGINS_PATH:-"not set"})
     • ~/.chief_plugins/*.sh (default location)
     • ~/.local/share/chief/plugins/*.sh (XDG standard)
+    • Plugins linked with chief.plugin link (CHIEF_CFG_PLUGINS_EXTRA_PATHS)
 
-${CHIEF_COLOR_BLUE}Search Patterns:${CHIEF_NO_COLOR}
-  Variables:  export VAR=, VAR=
-  Functions:  function name(), name()
+  ${CHIEF_COLOR_MAGENTA}Contrib Plugins:${CHIEF_NO_COLOR}
+    • \$CHIEF_PATH/libs/contrib/plugins, the ones enabled (CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
+
+${CHIEF_COLOR_BLUE}Search Patterns:${CHIEF_NO_COLOR} (where a statement starts; not in comments or strings)
+  Variables:  export VAR=, declare -x VAR=; VAR= when VAR is exported here or is CHIEF_*
+  Functions:  function name, name()
   Aliases:    alias name=
 
 ${CHIEF_COLOR_GREEN}Status Indicators:${CHIEF_NO_COLOR}
@@ -9000,10 +10625,12 @@ ${CHIEF_COLOR_GREEN}Status Indicators:${CHIEF_NO_COLOR}
   ${CHIEF_SYMBOL_CROSS} Found in files but not loaded
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
-  chief.whereis PATH           # Find PATH variable
-  chief.whereis git_update     # Find git_update function  
-  chief.whereis ll             # Find ll alias
-  chief.whereis JAVA_HOME      # Find Java environment
+  chief.whereis CHIEF_PATH         # A variable
+  chief.whereis chief.git_commit   # A function
+  chief.whereis begin              # An alias
+  chief.whereis git_               # Every loaded name containing git_ (chief.git_commit, ...)
+  chief.whereis cfg_plugins        # Part of a name, any case: CHIEF_CFG_PLUGINS_PATH, ...
+  chief.whereis chief --page 2     # The second page of names containing chief
 
 ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Shows exact file locations and line numbers
@@ -9012,11 +10639,39 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
 - Cross-references runtime status with file locations"
 
   if [[ -z $1 ]] || [[ $1 == "-?" ]] || [[ $1 == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return
   fi
 
-  local name="$1"
+  local name="" page=1
+  while (( $# )); do
+    case "$1" in
+      -\?|--help) __chief_help_print "${USAGE}"; return ;;
+      --page)
+        if [[ ! "${2:-}" =~ ^[1-9][0-9]*$ ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --page needs a page number (1, 2, ...)." >&2
+          return 1
+        fi
+        page="$2"; shift 2 ;;
+      --page=*)
+        page="${1#--page=}"
+        if [[ ! "$page" =~ ^[1-9][0-9]*$ ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} --page needs a page number (1, 2, ...)." >&2
+          return 1
+        fi
+        shift ;;
+      *)
+        if [[ -n "$name" ]]; then
+          echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} one name at a time ('${name}', then '$1')." >&2
+          return 1
+        fi
+        name="$1"; shift ;;
+    esac
+  done
+  if [[ -z "$name" ]]; then
+    __chief_help_print "${USAGE}"
+    return 1
+  fi
   local total_found=0
   local -a found_files=()
   
@@ -9069,16 +10724,40 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     fi
   done
 
+  # Plugins linked from CHIEF_CFG_PLUGINS_EXTRA_PATHS (chief.plugin link), as the loader sees them
+  local p_name p_state p_origin p_where p_note p_file p_clash
+  while IFS=$'\037' read -r p_name p_state p_origin p_where p_note p_file p_clash; do
+    [[ "$p_origin" == "extra" && "$p_state" == "enabled" && -f "$p_file" ]] && search_files+=("$p_file")
+  done < <(__chief_user_plugin_inventory 2>/dev/null)
+
+  # Contrib plugins that are enabled (CHIEF_CFG_PLUGINS_ENABLED_CONTRIB)
+  while IFS= read -r file; do
+    p_name="${file##*/}"; p_name="${p_name%%_*}"
+    [[ -f "$file" ]] && ! __chief_plugin_disabled contrib "$p_name" && search_files+=("$file")
+  done < <(__chief_plugin_files "${CHIEF_PATH}/libs/contrib/plugins")
+
+  # Spelled with a different case than one loaded name (git_editor for GIT_EDITOR)? Search for
+  # that name in full, so every definition is listed and duplicates are flagged.
+  if ! declare -F "$name" >/dev/null 2>&1 && ! alias "$name" >/dev/null 2>&1 \
+     && ! { [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && declare -p "$name" >/dev/null 2>&1 && __chief_whereis_is_envvar "$name"; }; then
+    local -a same_case=()
+    mapfile -t same_case < <({ compgen -A function; compgen -a; compgen -e; compgen -v | grep '^CHIEF_'; } \
+      | grep -ixF -- "$name" | sort -u)
+    if (( ${#same_case[@]} == 1 )) && [[ "${same_case[0]}" != "$name" ]]; then
+      echo -e "${CHIEF_COLOR_CYAN}No loaded name is spelled '${name}'; using ${CHIEF_COLOR_YELLOW}${same_case[0]}${CHIEF_NO_COLOR}"
+      name="${same_case[0]}"
+    fi
+  fi
+
   echo -e "${CHIEF_COLOR_CYAN}Searching for: ${CHIEF_COLOR_YELLOW}${name}${CHIEF_NO_COLOR}"
   echo -e "${CHIEF_COLOR_CYAN}Checking ${#search_files[@]} files...${CHIEF_NO_COLOR}"
   echo
 
-  # Search all files for definitions
+  # Search all files for definitions (see __chief_whereis_defs for what counts)
   for file in "${search_files[@]}"; do
-    if [[ -f "$file" && -r "$file" ]]; then
+    if [[ -f "$file" && -r "$file" ]] && grep -qF -- "$name" "$file" 2>/dev/null; then
       local matches
-      # Search for: export VAR=, VAR=, function VAR(), VAR(), alias VAR=
-      matches=$(grep -n -E "(^|[[:space:]])(export[[:space:]]+${name}[=[:space:]]|${name}[[:space:]]*=|function[[:space:]]+${name}[[:space:]]*\\(|${name}[[:space:]]*\\(|alias[[:space:]]+${name}[=[:space:]])" "$file" 2>/dev/null | grep -v -E '^[0-9]+:[[:space:]]*#')
+      matches=$(__chief_whereis_defs any "$name" "$file")
 
       if [[ -n "$matches" ]]; then
         found_files+=("$file")
@@ -9097,8 +10776,8 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
   # Check current runtime status
   local is_var=false is_func=false is_alias=false
   
-  # Environment variable (only check if valid bash variable name)
-  if [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && [[ -n "${!name}" ]]; then
+  # Environment variable or Chief setting (only check if valid bash variable name)
+  if [[ "$name" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] && declare -p "$name" >/dev/null 2>&1 && __chief_whereis_is_envvar "$name"; then
     is_var=true
   fi
   
@@ -9140,7 +10819,10 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_GREEN}CURRENTLY LOADED:${CHIEF_NO_COLOR}"
     
     if $is_var; then
-      echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name} is set ${CHIEF_COLOR_CYAN}(value hidden)${CHIEF_NO_COLOR}"
+      local var_where=""
+      [[ -z "$(__chief_whereis_first_def var "$name" "${search_files[@]}")" ]] &&
+        var_where="; $(__chief_whereis_origin "$name" "$(__chief_whereis_evals "${search_files[@]}")" "${#search_files[@]}")"
+      echo -e "  ${CHIEF_SYMBOL_CHECK} Variable: ${name} is set ${CHIEF_COLOR_CYAN}(value hidden${var_where})${CHIEF_NO_COLOR}"
     fi
     
     if $is_func; then
@@ -9154,9 +10836,14 @@ ${CHIEF_COLOR_BLUE}Output Features:${CHIEF_NO_COLOR}
     if $is_alias; then
       local alias_def
       alias_def=$(alias "$name" 2>/dev/null)
-      echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${alias_def}"
+      echo -e "  ${CHIEF_SYMBOL_CHECK} Alias: ${CHIEF_COLOR_GREEN}${name}${CHIEF_NO_COLOR}=${alias_def#alias "$name"=}"
     fi
     echo
+  fi
+
+  # Only part of a name? List the loaded names that contain it (functions with where they're defined).
+  if ! $is_var && ! $is_func && ! $is_alias; then
+    __chief_whereis_partial "$name" "$page" "${search_files[@]}" && return 0
   fi
 
   # Summary

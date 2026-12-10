@@ -39,7 +39,8 @@ chief.config set colored_ls=true      # Sets CHIEF_CFG_COLORED_LS=true (prompts 
 
 # Every setting: the value in effect, the layer it came from (host, shared, personal or
 # default) and what it overrides
-chief.config list                   # same as chief.config set --list
+chief.config list                   # sorted A-Z; same as chief.config set --list
+chief.config list --file-order      # in config-file order, grouped by topic
 
 # Update configuration with new template options (perfect for upgrades)
 chief.config update                   # Add missing options, handle renames, drop retired settings
@@ -55,7 +56,7 @@ chief.config set config_set_interactive false
 |---------|----------------------|
 | `PROMPT`, `COLORED_PROMPT`, `GIT_PROMPT`, `SHORT_PATH`, `COLORED_LS` | A new terminal (`chief.reload` doesn't re-apply them) |
 | `ALIAS` | Now, but a previous alias's commands stay until a new terminal |
-| `BANNER`, `HINTS`, `CHECK_UPDATES`, `BASH_WARN` | The next terminal you open (they only run at start-up) |
+| `BANNER`, `HINTS`, `CHECK_UPDATES`, `BASH_WARN`, `STARTUP_STEPS` | The next terminal you open (they only run at start-up) |
 | `SSH_LOAD_KEYS`, `SSH_KEYS_PATH` | Start-up or `chief.reload`; run `chief.ssh_load-keys` to load keys now |
 
 ---
@@ -68,18 +69,20 @@ chief.config set config_set_interactive false
 |---------------|---------|-------------|
 | `CHIEF_CFG_BANNER` | `true` | Show startup banner |
 | `CHIEF_CFG_BANNER_INDICATORS` | `"alias plugins tracking secrets"` | Status items to the right of the banner logo, in order (space- or comma-separated; `""` for none). See [Banner indicators](#banner-indicators) |
+| `CHIEF_CFG_BANNER_ICONS` | `true` | The platform after the banner's version as an icon: the Apple logo on macOS, a penguin on Linux. `true` uses Nerd Font glyphs (full text height) in Ghostty and plain symbols elsewhere; `nerd` uses the Nerd Font glyphs in any terminal with a Nerd Font; `false` shows text (`[MacOS]`), as Chief does without a UTF-8 locale |
 | `CHIEF_CFG_BANNER_STYLE` | `"full"` | Banner logo: `full` (classic) or `compact` (a 3-line, 13-column logo that leaves more room on narrow screens) |
 | `CHIEF_CFG_HINTS` | `true` | Display helpful tips on startup |
 | `CHIEF_CFG_VERBOSE` | `false` | Show output while plugins and SSH keys load at start-up |
+| `CHIEF_CFG_STARTUP_STEPS` | `false` | Show the slow parts of start-up (secrets, SSH keys) as step lines, like `chief.reload` (`✓ ssh (1 added · 1 in the agent)`), instead of a spinner |
 | `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
 | `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config set default_editor_path "vim"` |
 | `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
-| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so Oh My Bash, Starship, or your own prompt stays in place |
+| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so Oh My Bash, Starship, or your own prompt stays in place. On, it replaces Starship's prompt, even when Starship starts after Chief (a plugin, `~/.bashrc`) |
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
-| `CHIEF_CFG_PROMPT_STYLE` | `"legacy"` | `legacy`, `blocks`, `classic` or `lean`. See [Prompt styles](#prompt-styles) |
-| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (blocks, classic, lean): status, venv, last command's time, clock |
+| `CHIEF_CFG_PROMPT_STYLE` | `"chief"` | `chief` or `legacy`. See [Prompt styles](#prompt-styles) |
+| `CHIEF_CFG_PROMPT_RIGHT` | `false` | Right side of the prompt (`chief` style, Bash 4.4+): status, venv, last command's time, clock |
 | `CHIEF_CFG_PROMPT_CLOCK` | `"24"` | The right side's clock: `24` (15:07) or `12` (3:07p) |
 | `CHIEF_CFG_PROMPT_HOST` | `"always"` | Show the host: `always`, `never`, or `auto` (only over SSH or as root) |
 | `CHIEF_CFG_PROMPT_USER` | `"always"` | Show the user: `always`, `never`, or `auto` (only over SSH or as root) |
@@ -91,6 +94,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
 | `CHIEF_CFG_SSH_LOAD_KEYS` | `false` | Load SSH keys into ssh-agent at start-up and on `chief.reload` |
 | `CHIEF_CFG_SSH_KEYS_PATH` | _unset_ (`~/.ssh`) | Optional: a different directory to load keys from |
+| `CHIEF_CFG_SSH_KEY_LIMIT_WARN` | `true` | Warn once when ssh would offer so many keys (agent keys plus `~/.ssh/id_*`) that a server may disconnect before the right one. Quiet when `Host *` sets `IdentitiesOnly yes`. Turn off once your hosts pin their keys |
 | `CHIEF_CFG_ALIAS` | _unset_ | Create short alias (e.g., `"cf"`) |
 | `CHIEF_CFG_CHECK_UPDATES` | `false` | Check for Chief updates on startup and ask before updating. A current checkout stays quiet. |
 | `CHIEF_CFG_GIT_COMMIT_WARN_MB` | `50` | `chief.git_commit` warns before committing staged files larger than this many MB (skip the check with `-f`) |
@@ -128,8 +132,8 @@ CHIEF_HOST="dev-box" bash
 | `CHIEF_CFG_PLUGINS_GIT_PATH` | [Remote only] Relative path within repo containing plugins (empty = repo root) |
 | `CHIEF_CFG_PLUGINS_CHECK_UPDATES` | Check the remote plugins repo on startup and ask before updating. A current clone stays quiet. |
 | `CHIEF_CFG_PLUGIN_TEMPLATE` | Starting template for new plugins created with `chief.plugin <name>` (default: `${CHIEF_PATH}/templates/chief_plugin_template.sh`) |
-| `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws openshift vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
-| `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `bc,lab` or `bc lab`). Empty = all user plugins enabled. |
+| `CHIEF_CFG_PLUGINS_DISABLED_CORE` | Comma- or space-separated list of **core** plugin names to skip loading. New installs: `"aws k8s vault"` (they need extra tools or accounts). Empty = all core plugins enabled. |
+| `CHIEF_CFG_PLUGINS_DISABLED_USER` | Comma- or space-separated list of **user** plugin names to skip loading (e.g. `mytools,team` or `mytools team`). Empty = all user plugins enabled. |
 | `CHIEF_CFG_PLUGINS_ENABLED_CONTRIB` | Comma- or space-separated list of **contrib** plugins to load (e.g. `ddc`). Contrib plugins are off unless listed here. Managed by `chief.plugin enable\|disable contrib.<name>`. |
 
 ### Enabling and disabling plugins
@@ -145,28 +149,28 @@ chief.plugin enable core.ssl      # Re-enable core plugin "ssl"
 chief.plugin status               # Show which plugins are enabled/disabled
 ```
 
-**In configuration:** set `CHIEF_CFG_PLUGINS_DISABLED_CORE` and/or `CHIEF_CFG_PLUGINS_DISABLED_USER` in your config file. Both accept comma- or space-separated names. Core plugin names are the built-in ones (e.g. `aws`, `git`, `ssl`); user plugin names are the prefixes of your `*_chief-plugin.sh` files (e.g. `bc`, `lab`).
+**In configuration:** set `CHIEF_CFG_PLUGINS_DISABLED_CORE` and/or `CHIEF_CFG_PLUGINS_DISABLED_USER` in your config file. Both accept comma- or space-separated names. Core plugin names are the built-in ones (e.g. `aws`, `git`, `ssl`); user plugin names are the prefixes of your `*_chief-plugin.sh` files (e.g. `mytools`, `team`).
 
 ```bash
 # In chief.config or via chief.config set:
 CHIEF_CFG_PLUGINS_DISABLED_CORE="aws,ssl"    # Skip core aws and ssl
-CHIEF_CFG_PLUGINS_DISABLED_USER="lab"       # Skip user plugin "lab"
+CHIEF_CFG_PLUGINS_DISABLED_USER="team"      # Skip user plugin "team"
 ```
 
 ### Core plugins that are off by default
 
-`aws`, `openshift` and `vault` need tools or accounts most users don't have, so new installs list them in `CHIEF_CFG_PLUGINS_DISABLED_CORE`. They follow the same rule as every other core plugin: loaded unless they're in the disabled list.
+`aws`, `k8s` and `vault` need tools or accounts most users don't have, so new installs list them in `CHIEF_CFG_PLUGINS_DISABLED_CORE`. They follow the same rule as every other core plugin: loaded unless they're in the disabled list.
 
 ```bash
-chief.plugin enable core.openshift   # Removes it from CHIEF_CFG_PLUGINS_DISABLED_CORE
-chief.plugin disable core.openshift  # Adds it back
+chief.plugin enable core.k8s   # Removes it from CHIEF_CFG_PLUGINS_DISABLED_CORE
+chief.plugin disable core.k8s  # Adds it back
 chief.plugin status                  # Shows what's on and off
 ```
 
 | Plugin | Needs |
 |--------|-------|
 | `aws` | AWS credentials, `python3` |
-| `openshift` | `oc` and a cluster login, `jq` |
+| `k8s` | `kubectl` (or `oc`) and a cluster; `oc` for the OpenShift-only commands; `jq` for some commands |
 | `vault` | HashiCorp `vault` CLI and a Vault server |
 
 **Upgrading:** existing configs already have their own `CHIEF_CFG_PLUGINS_DISABLED_CORE` line, so whatever was loading keeps loading. Only new installs start with these three off.
@@ -206,22 +210,24 @@ chief.config set banner_style compact                   # smaller logo
 |-----------|---------|-------|
 | `alias` | `alias: cf.* = chief.*` | Your `CHIEF_CFG_ALIAS` and what it stands for (only when set) |
 | `plugins` | `plugins: 22 on, 4 off · git, manual update` | Plugins loaded and turned off (core, contrib, user), and where user plugins come from |
-| `tracking` | `tracking: dev (bleeding-edge, auto)` | The branch Chief updates from |
-| `secrets` | `secrets: loaded, silent` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (loaded with `--quiet`), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
+| `tracking` | `tracking: dev (auto)` | The branch Chief updates from |
+| `secrets` | `secrets: loaded` | Secrets in this shell: `loaded`, `loaded (2)`, `loaded, silent` (you loaded them with `--quiet`, from `~/.bash_profile` say; Chief's own start-up load is always quiet, so it doesn't say so), `not loaded`. At start-up it says `loaded` when `CHIEF_CFG_SECRETS_LOAD` loaded them, otherwise `found`, because a `chief.secrets load` line in `~/.bash_profile` runs after the banner prints. `chief.status` shows the details |
 
 The banner keeps its size. Indicators fill the logo's lines (4 in the full style, 3 in the compact one), with any extras sharing the last line after a ` · `. An indicator with nothing to show takes no line.
 
 ```
   _____/ /_  (_)__  / __/ plugins: 22 on, 4 off · git, manual update
- / ___/ __ \/ / _ \/ /_   tracking: dev (bleeding-edge, auto)
-/ /__/ / / / /  __/ __/   secrets: loaded, silent
-\___/_/ /_/_/\___/_/ v3.2.1-dev [MacOS]
+ / ___/ __ \/ / _ \/ /_   tracking: dev (auto)
+/ /__/ / / / /  __/ __/   secrets: loaded
+\___/_/ /_/_/\___/_/ v3.2.1-dev 
 
 ┌─┐┬ ┬┬┌─┐┌─┐  plugins: 22 on, 4 off · git, manual update
-│  ├─┤│├┤ ├┤   tracking: dev (bleeding-edge, auto)
-└─┘┴ ┴┴└─┘└    secrets: loaded, silent
-v3.2.1-dev [MacOS]
+│  ├─┤│├┤ ├┤   tracking: dev (auto)
+└─┘┴ ┴┴└─┘└    secrets: loaded
+v3.2.1-dev 
 ```
+
+After the version comes the platform: the Apple logo on macOS, a penguin on Linux (`🐧 Ubuntu 22.04` when the distribution is known). In Ghostty, which has Nerd Font symbols built in, they're the Nerd Font glyphs, as big as the text; elsewhere they're symbols that need no Nerd Font (`CHIEF_CFG_BANNER_ICONS=nerd` uses the Nerd Font glyphs in any terminal that has one). Where an icon might not draw, it's text: without a UTF-8 locale, on the Linux text console, over SSH outside Ghostty (the client's fonts are unknown), or with `CHIEF_CFG_BANNER_ICONS=false`. For example, `[MacOS]` or `[Ubuntu 22.04]`.
 
 Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
 
@@ -248,34 +254,37 @@ Chief leaves your prompt alone. Oh My Bash, Starship, or a prompt of your own st
 CHIEF_CFG_PROMPT=true
 CHIEF_CFG_GIT_PROMPT=true
 
-# Shows: user@host:~/project (main|+2-1) $ 
-#        ↑              ↑     ↑    ↑  ↑
-#        user           path  branch +staged -unstaged
+# Shows (chief style): [user@host][~/project][main|+2-1] ❯
+#          ↑          ↑          ↑    ↑  ↑
+#          user       path       branch +staged -unstaged
 ```
 
 #### Prompt styles
 
-`CHIEF_CFG_PROMPT_STYLE` picks the look. Each style works on one line or two (`CHIEF_CFG_MULTILINE_PROMPT`):
+`CHIEF_CFG_PROMPT_STYLE` picks the look. Neither style needs a special font, and both work on one line or two (`CHIEF_CFG_MULTILINE_PROMPT`):
 
 | Style | Looks like |
 |-------|------------|
-| `legacy` (default) | Chief's original prompt: `user@host:~/project (main\|*)$` |
-| `blocks` | Colored blocks with arrows between them (the Powerlevel10k "Rainbow" look) |
-| `classic` | Dark gray blocks with thin dividers (the Powerlevel10k "Classic" look) |
-| `lean` | Colored text, no blocks, with `❯` to type at (the Powerlevel10k "Lean" look) |
+| `chief` (default) | Colored text in `[ ]` brackets, in the spirit of Oh My Bash's Brainy theme, with an optional right side: `[riley@devbox][~/project][main *%] ❯` |
+| `legacy` | Chief's original prompt, the lightest: `riley@devbox:~/project (main *%)$` |
 
-![The four prompt styles in a git checkout: legacy, blocks, classic and lean, each on two lines, with the status and a 12-hour clock on the right side](assets/chief-prompt-styles.png)
+```text
+┌─[riley@devbox][~/project][main *%]              [✓][7s][15:07]
+└─❯
+```
 
-Above: each style on two lines in a git checkout, with `CHIEF_CFG_PROMPT_RIGHT=true` and `CHIEF_CFG_PROMPT_CLOCK="12"` (legacy has no right side).
+![The chief and legacy prompt styles in a git checkout, each on two lines](assets/chief-prompt-styles.png)
 
-- `blocks` and `classic` draw their arrows with a [Powerline](https://github.com/powerline/fonts) or [Nerd](https://www.nerdfonts.com/) font. Without one the arrows show as boxes; use `lean`, which works with any font. Without a UTF-8 locale, Chief leaves the arrows out.
-- When you set `blocks` or `classic` (`chief.config set prompt_style …` or a save in `chief.config`) and no Powerline or Nerd font is installed, Chief offers to install one: Homebrew's `font-meslo-lg-nerd-font` on macOS, `fonts-powerline` (apt) or `powerline-fonts` (dnf) on Linux. A shell can't change your terminal's font, so Chief then shows the steps for your terminal (iTerm2, Terminal, VS Code or Cursor, GNOME Terminal). Over SSH the font comes from the computer you connect from, so Chief only says so. If you say no, or the install fails, `chief.config set` leaves the style as it was, since the new one would only show boxes. With `--yes` it doesn't ask: it prints the install command and leaves the style as it was. A save in `chief.config` only warns.
-- `blocks`, `classic` and `lean` need Bash 4.4 or newer. On an older Bash (such as macOS's `/bin/bash` 3.2) Chief warns once at start-up and uses `legacy`. An unknown style name does the same.
-- `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side: ✓ or ✘ with the last exit code, the Python virtual environment (moved from the front), how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt.
-- `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (every style): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
+- In `chief`, the brackets are dim. The user and host are blue, the path yellow, and git green (orange with changes). `❯` is green after a command that worked, red after one that failed. Without color it's the same text.
+- Without a UTF-8 locale, `❯` becomes `$`, ✓ and ✘ become `ok` and `x`, and the two-line corners are left out.
+- `CHIEF_CFG_PROMPT_RIGHT=true` adds a right side to `chief` (Bash 4.4 or newer): ✓ or ✘ with the last exit code, the Python virtual environment, how long the last command took (shown when over 2 seconds), and the time (`CHIEF_CFG_PROMPT_CLOCK`: `24` for 15:07, the default, or `12` for 3:07p). On two lines it ends the first line. On one line it's drawn at the right edge of the terminal; a long command you type covers it until the next prompt. Without the right side, a failed status and the virtual environment lead the left side.
+- `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (both styles): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
+- An unknown style name (such as `blocks`, `classic` or `lean`, which were removed) warns once at start-up and uses `chief`.
+- Want themes, icons or Powerline blocks? Leave `CHIEF_CFG_PROMPT=false` and use a prompt app such as [Starship](https://starship.rs) or [Oh My Bash](https://ohmybash.nntoan.com). Chief's other features work the same.
 
 ```bash
-chief.config set prompt_style lean
+chief.config set prompt_style legacy
+chief.config set multiline_prompt true
 chief.config set prompt_right true
 chief.config set prompt_host auto
 chief.config set prompt_user auto
@@ -292,7 +301,7 @@ chief.config set completion true
 It needs Bash 4 or newer and applies right away (Chief reloads). Then Tab completes:
 
 - **Options** of any `chief.*` command: `chief.help --<Tab>` offers `--compact --help --search`.
-- **`chief.config set`**: setting names, then their values. `chief.config set prompt_style <Tab>` offers `legacy blocks classic lean`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
+- **`chief.config set`**: setting names, then their values. `chief.config set prompt_style <Tab>` offers `chief legacy`; `hints <Tab>` offers `true false`. Both `name value` and `name=value` work. With `--shared` or `--personal`, settings that only a host can set are left out.
 - **`chief.plugin`**: subcommands and your plugin names; after `enable` or `disable`, also `core.<name>` and `contrib.<name>`.
 - **`chief.config`**: `set update list shared profile`, then each one's options.
 - **`chief.secrets`**: `edit load save status forget`, then each one's options.
@@ -361,7 +370,7 @@ For detailed secrets and vault setup, see: [Secrets and Vault Configuration](con
 chief.plugin update           # Get latest team plugins
 chief.secrets load          # Load secrets when needed
 chief.plugin mytools           # Edit/create plugins
-chief.whereis my_function      # Find any function instantly
+chief.whereis chief.git_commit # Find any function instantly
 ```
 
 ---
@@ -452,7 +461,7 @@ Settings apply in this order, later ones winning: this host's `~/.chief_config.s
 - **Settings no layer sets** get the template's default, as on a fresh install. So a host config can leave out what the shared settings set: if the shared file isn't there yet (a new host, or before a pull), those settings behave like a fresh install rather than empty. On/off settings such as `CHIEF_CFG_CHECK_UPDATES` used to count an empty value as on. Not filled in this way: where the repo is, `CHIEF_CFG_USER`, and `CHIEF_CFG_SSH_LOAD_KEYS`, which keeps its older rule (a set `CHIEF_CFG_SSH_KEYS_PATH` means load).
 - `chief.config update` doesn't add an option that the shared settings set. It lists it as "Set in the shared settings", and on a rewrite keeps the template's line commented, with a note saying so. So a host config can leave out what the shared file covers.
 
-To see what's in effect and where each value comes from, run `chief.config list` (or `chief.config set --list`). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
+To see what's in effect and where each value comes from, run `chief.config list` (or `chief.config set --list`). Settings are sorted A-Z (`--file-order` lists them in the config file's order, grouped by topic). Each line shows the layer that set it (host, shared, personal, or default when none does) and, when a later layer wins, the value it overrides:
 
 ```
   PROMPT                       shared   "true"  (overrides host: "false")
@@ -462,6 +471,8 @@ To see what's in effect and where each value comes from, run `chief.config list`
 ### Profile: a shared `~/.bash_profile`
 
 `.chief_shared-profile.sh` (shared) and `users/<you>/profile.sh` (yours, in a team repo) hold start-up code: exports, `PATH`, aliases, functions. Edit them with `chief.config profile` and `chief.config profile --personal`.
+
+- **Syntax is checked before the file is kept.** On save, and again before a commit, Chief runs `bash -n`. A syntax error (an empty `if`, a missing `fi`) is printed, the previous copy is put back, and nothing is committed. The same check runs at start-up for this host's config, the shared and personal settings, and both profiles: a file that does not parse is skipped, with the error, and the rest of Chief still starts. An `if` body needs a command; a comment alone is not one (`:` is a command that does nothing).
 
 - They run **once per shell, before plugins load**, so plugins see their exports (for example variables a plugin reads while loading). `chief.reload` doesn't re-run them.
 - Order: shared, then yours, then each host's `~/.bash_profile`. Lines after `source …/chief.sh` there can override both.
@@ -543,8 +554,8 @@ Chief is designed with teams in mind. Share your bash functions, aliases, and to
 `chief.plugin link <dir-or-file>` loads a plugin that is not in the plugins checkout. Pass a package folder that holds `<name>_chief-plugin.sh`, or a bare `<name>_chief-plugin.sh` file. Chief records that path in `CHIEF_CFG_PLUGINS_EXTRA_PATHS` on this host and reloads. `chief.plugin unlink <name>` removes that entry and leaves the files where they are. `chief.plugin delete` refuses a linked plugin and points at `unlink`. `chief.plugin status` shows `plugins dir` or the extra path for each user plugin.
 
 ```bash
-chief.plugin link ~/code/chief-bb
-chief.plugin link ~/code/lab/lab_chief-plugin.sh
+chief.plugin link ~/code/mytools
+chief.plugin link ~/code/team_chief-plugin.sh
 chief.plugin unlink chiefbb
 ```
 

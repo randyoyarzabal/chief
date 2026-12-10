@@ -959,7 +959,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 "
   local arg="${1:-}" listed channel
   if [[ -z $arg || $arg == "-?" || $arg == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     if __kvm_load; then
       echo -e "${CHIEF_COLOR_GREEN}Saved on this machine:${CHIEF_NO_COLOR} $(__kvm_devices_text)"
       echo -e "${CHIEF_COLOR_GREEN}Computers:${CHIEF_NO_COLOR}"
@@ -1019,7 +1019,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.setup reset
 "
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   local arg phrase name devices="" filter="" reset=false
@@ -1028,7 +1028,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     arg="$1"
     case "$arg" in
       '-?'|--help)
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 0
         ;;
       --reset|reset)
@@ -1065,7 +1065,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         ;;
       *)
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown option: $arg" >&2
-        echo -e "${USAGE}"
+        __chief_help_print "${USAGE}"
         return 1
         ;;
     esac
@@ -1151,12 +1151,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.status
 "
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ $# -ne 0 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $1" >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   if ! __kvm_load; then
@@ -1210,12 +1210,12 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
 ${saved}"
   if [[ ${1:-} == "-?" || ${1:-} == "--help" ]]; then
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 0
   fi
   if [[ $# -ne 1 ]]; then
     echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Give one computer name." >&2
-    echo -e "${USAGE}"
+    __chief_help_print "${USAGE}"
     return 1
   fi
   __kvm_command "$1"

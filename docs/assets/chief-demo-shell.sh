@@ -24,9 +24,9 @@ if [[ "${1:-}" == "--setup" ]]; then
   export CHIEF_CFG_GIT_PROMPT=true
   export CHIEF_CFG_COLORED_PROMPT=true
   export CHIEF_CFG_MULTILINE_PROMPT=true
-  # Every clip shows the blocks style on two lines (CHIEF_DEMO_STYLE picks another).
-  # The styled prompts read $USER, so the clip's made-up login goes there too.
-  export CHIEF_CFG_PROMPT_STYLE="${CHIEF_DEMO_STYLE:-blocks}"
+  # Every clip shows the chief style on two lines (CHIEF_DEMO_STYLE picks another).
+  # The chief style reads $USER, so the clip's made-up login goes there too.
+  export CHIEF_CFG_PROMPT_STYLE="${CHIEF_DEMO_STYLE:-chief}"
   # And the right side (status, time taken, 12-hour clock), as in the Prompt clips.
   export CHIEF_CFG_PROMPT_RIGHT=true
   export CHIEF_CFG_PROMPT_CLOCK=12
@@ -74,6 +74,8 @@ if [[ "${1:-}" == "--setup" ]]; then
   return 0
 fi
 
+# The clips type commands into this shell: keep them out of your shell history.
+export HISTFILE=/dev/null
 export TERM=xterm-256color
 unset NO_COLOR
 unset CHIEF_NO_COLOR
