@@ -207,6 +207,8 @@ CHIEF_CFG_MULTILINE_PROMPT=false
 # For themed or icon prompts, turn Chief's prompt off (CHIEF_CFG_PROMPT=false) and use a
 # prompt tool you like. With it on, Chief's prompt is the one drawn, even when a prompt tool
 # starts later (a plugin, ~/.bashrc): Chief's builder runs after the other prompt hooks.
+# A tool started from ~/.bashrc after Chief's line still draws the first prompt: start it
+# before Chief's line, or from chief.on_startup or a plugin, and every prompt is Chief's.
 CHIEF_CFG_PROMPT_STYLE="chief"
 
 # Right side of the prompt (chief style, Bash 4.4 or newer): the last command's status, the Python

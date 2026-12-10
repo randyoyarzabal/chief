@@ -77,7 +77,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_BASH_WARN` | `true` | Warn at start-up when Chief runs under Bash older than 4.0 (e.g. macOS's system Bash 3.2) and show how to fix it. Silence with `chief.config set -y BASH_WARN=false`. Non-interactive shells on old Bash load only the core library, with no warning |
 | `CHIEF_CFG_DEFAULT_EDITOR_PATH` | _unset_ | Editor for Chief's edit commands (configs, plugins, bash files). Unset: `$EDITOR`, then `vim`, then `vi`. Example: `chief.config set default_editor_path "vim"` |
 | `CHIEF_CFG_EDITOR_GUI_CMD` | _unset_ | Editor used with `--code` / `--vscode` (e.g. `chief.plugin mytools --code`). Unset: `cursor --wait` if Cursor is installed, else `code --wait` |
-| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so a prompt tool or your own prompt stays in place. On, Chief's prompt is the one drawn, even when a prompt tool starts after Chief (a plugin, `~/.bashrc`): Chief's builder runs after the other prompt hooks |
+| `CHIEF_CFG_PROMPT` | `false` | Chief's own prompt. Off until you opt in, so a prompt tool or your own prompt stays in place. On, Chief's prompt is the one drawn, even when a prompt tool starts after Chief (a plugin, `~/.bashrc`): Chief's builder runs after the other prompt hooks. When a tool starts from `~/.bashrc` after Chief's line, the first prompt is still the tool's; start the tool before Chief's line, or from `chief.on_startup` or a plugin, and every prompt is Chief's |
 | `CHIEF_CFG_COLORED_PROMPT` | `true` | Colorize the prompt |
 | `CHIEF_CFG_GIT_PROMPT` | `true` | Git-aware prompt features |
 | `CHIEF_CFG_MULTILINE_PROMPT` | `false` | Enable multiline prompt display |
