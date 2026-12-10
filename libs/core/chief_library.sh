@@ -1127,11 +1127,23 @@ function __chief_tilde() {
   fi
 }
 
+# Print a yes/no question the one way Chief asks it: the question in yellow, then
+# ([y]es or [N]o), y green and N red; the capital letter is the answer Enter gives.
+# Only prints (no newline): the caller reads the answer.
+# Usage: __chief_yn_prompt <question> [n|y]   (default answer, n when left out)
+function __chief_yn_prompt() {
+  if [[ "${2:-n}" == y ]]; then
+    echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}Y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}n${CHIEF_NO_COLOR}]o): "
+  else
+    echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
+  fi
+}
+
 # Ask a yes/no question on the terminal. Returns 1 for no, or when there's no terminal.
 function __chief_confirm() {
   local reply
   { : </dev/tty; } 2>/dev/null || return 1
-  echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): " >&2
+  __chief_yn_prompt "$1" >&2
   read -r reply </dev/tty
   [[ "$reply" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
@@ -4411,12 +4423,14 @@ function __chief_steps_ask() {
         rows=$((rows + 1))
       done < <(printf '%b\n' "$preview")
     fi
-    read -r -p "  ? $(__chief_steps_fit "$question" $((__CHIEF_STEPS_COLS - 13))) [y/N] " answer
+    printf '  ? '; __chief_yn_prompt "$(__chief_steps_fit "$question" $((__CHIEF_STEPS_COLS - 23)))"
+    read -r answer
     rows=$((rows + 1))
     printf '\033[%dA\r\033[J' "$rows"
   else
     [[ -n "$preview" ]] && printf '%b\n' "$preview"
-    read -r -p "  ? ${question} [y/N] " answer
+    printf '  ? '; __chief_yn_prompt "$question"
+    read -r answer
   fi
   __chief_steps_show_running
   [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]
@@ -4833,9 +4847,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
   if ! $assume_yes; then
     local confirm
-    echo -en "${CHIEF_COLOR_YELLOW}Write this to ${cfg}? (y/n [n]): ${CHIEF_NO_COLOR}"
+    __chief_yn_prompt "Write this to ${cfg}?"
     read -r confirm
-    [[ "$confirm" == "y" || "$confirm" == "Y" ]] || { echo "Cancelled."; return 0; }
+    [[ "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]] || { echo "Cancelled."; return 0; }
   fi
 
   mkdir -p "$(dirname "$cfg")" && chmod 700 "$(dirname "$cfg")" 2>/dev/null
@@ -5782,9 +5796,9 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
       [[ -n "$made" ]] && rm -rf -- "$made"
       return 1
     fi
-    echo -en "${CHIEF_COLOR_YELLOW}Overwrite ${target_cfg}? (y/n [n]): ${CHIEF_NO_COLOR}"
+    __chief_yn_prompt "Overwrite ${target_cfg}?"
     read -r confirm
-    if [[ "${confirm}" != "y" && "${confirm}" != "Y" ]]; then
+    if [[ ! "${confirm}" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_BLUE}Configuration change cancelled.${CHIEF_NO_COLOR}"
       # A settings file made just now for this change isn't kept.
       [[ -n "$made" ]] && rm -rf -- "$made"
@@ -7178,8 +7192,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
 
   if ! $force_update; then
     echo
-    read -p "Apply these changes to your configuration? [y/N]: " -r
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    __chief_yn_prompt "Apply these changes to your configuration?"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Configuration update cancelled.${CHIEF_NO_COLOR}"
       return 0
     fi

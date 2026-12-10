@@ -261,7 +261,7 @@ while time.time() - t0 < 25:
         if not d:
             break
         buf += d
-        if not sent and b"[y/N]" in buf:
+        if not sent and b"]o): " in buf:
             time.sleep(0.3); os.write(fd, b"y\n"); sent = True
     elif os.waitpid(pid, os.WNOHANG)[0]:
         break
@@ -303,12 +303,12 @@ for l in lines:
     if l.strip():
         print(l)
 PY
-    check "prompt showed [y/N] and was answered" contains "$TEMP_DIR/out.log" "PROMPT_SEEN"
+    check "prompt showed ([y]es or [N]o) and was answered" contains "$TEMP_DIR/out.log" "PROMPT_SEEN"
     check "live list shows every step once"   [ "$(grep -c '✓ First' "$TEMP_DIR/out.log")" -eq 1 ]
     check "answered step completed once"      [ "$(grep -c '✓ Commit' "$TEMP_DIR/out.log")" -eq 1 ]
     check "live list finished all steps"      contains "$TEMP_DIR/out.log" "  ✓ Last"
     check "long finished line kept in full"   bash -c "tr -d '\\n' < '$TEMP_DIR/out.log' | grep -qF 'fairly long detail that does not fit'"
-    check "prompt cleared after the answer"   not_contains "$TEMP_DIR/out.log" "[y/N]"
+    check "prompt cleared after the answer"   not_contains "$TEMP_DIR/out.log" "]o): "
     check "step output kept off the screen"   not_contains "$TEMP_DIR/out.log" "stray-tty-write"
     echo ""
 }
@@ -350,8 +350,8 @@ while time.time() - t0 < 30:
         if not d:
             break
         buf += d
-        if buf.count(b"[y/N]") > answered:
-            answered = buf.count(b"[y/N]"); time.sleep(0.3); os.write(fd, b"y\n")
+        if buf.count(b"]o): ") > answered:
+            answered = buf.count(b"]o): "); time.sleep(0.3); os.write(fd, b"y\n")
     elif os.waitpid(pid, os.WNOHANG)[0]:
         break
 # Virtual H-row screen with scrollback: the cursor can't go above the visible top.

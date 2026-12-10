@@ -118,9 +118,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ! "$permissions" =~ ^([0-7]{3,4}|[ugoa]*[+-=][rwx]+)$ ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Permission format may be invalid: $permissions"
     echo -e "${CHIEF_COLOR_BLUE}Valid formats:${CHIEF_NO_COLOR} 644, 755, u+x, go-w, a+r, etc."
-    echo -n "Continue anyway? [y/N]: "
+    __chief_yn_prompt "Continue anyway?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -154,9 +154,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Confirmation for large operations
   if [[ "$file_count" -gt 100 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning: About to change permissions for $file_count files${CHIEF_NO_COLOR}"
-    echo -n "Continue? [y/N]: "
+    __chief_yn_prompt "Continue?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -294,9 +294,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ ! "$permissions" =~ ^([0-7]{3,4}|[ugoa]*[+-=][rwx]+)$ ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} Permission format may be invalid: $permissions"
     echo -e "${CHIEF_COLOR_BLUE}Valid formats:${CHIEF_NO_COLOR} 755, 750, u+x, go-w, a+r, etc."
-    echo -n "Continue anyway? [y/N]: "
+    __chief_yn_prompt "Continue anyway?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -306,9 +306,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ "$permissions" =~ ^[0-7]*[0-6][0-6][0-6]$ ]] || [[ "$permissions" =~ -x ]]; then
     echo -e "${CHIEF_COLOR_RED}Warning:${CHIEF_NO_COLOR} This permission may make directories inaccessible!"
     echo -e "${CHIEF_COLOR_BLUE}Note:${CHIEF_NO_COLOR} Directories need execute (x) permission to be accessible"
-    echo -n "Continue? [y/N]: "
+    __chief_yn_prompt "Continue?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -342,9 +342,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Confirmation for large operations
   if [[ "$dir_count" -gt 50 ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Warning: About to change permissions for $dir_count directories${CHIEF_NO_COLOR}"
-    echo -n "Continue? [y/N]: "
+    __chief_yn_prompt "Continue?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -831,9 +831,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   # Validate/create destination directory
   if [[ ! -d "$dest_dir" ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}Destination directory doesn't exist: $dest_dir${CHIEF_NO_COLOR}"
-    echo -n "Create it? [y/N]: "
+    __chief_yn_prompt "Create it?"
     read -r confirm
-    if [[ "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       if ! mkdir -p "$dest_dir"; then
         echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create destination directory: $dest_dir"
         return 1
@@ -914,9 +914,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         if [[ "$verbose" != true ]]; then
           echo -n "File exists: $filename - "
         fi
-        echo -n "Overwrite? [y/N]: "
+        __chief_yn_prompt "Overwrite?"
         read -r confirm
-        if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+        if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
           if [[ "$verbose" == true ]]; then
             echo -e "${CHIEF_COLOR_YELLOW}Skipped${CHIEF_NO_COLOR}"
           else
@@ -1110,9 +1110,9 @@ ${CHIEF_COLOR_BLUE}Related Commands:${CHIEF_NO_COLOR}
   # Check if session already exists
   if tmux has-session -t "$session_name" 2>/dev/null; then
     echo -e "${CHIEF_COLOR_YELLOW}Session '$session_name' already exists${CHIEF_NO_COLOR}"
-    echo -n "Connect to existing session? [Y/n]: "
+    __chief_yn_prompt "Connect to existing session?" y
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Nn]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Nn]([Oo])?$ ]]; then
       echo -e "${CHIEF_COLOR_BLUE}Connecting to existing session:${CHIEF_NO_COLOR} $session_name"
       tmux attach-session -t "$session_name"
       return 0
@@ -1770,9 +1770,9 @@ exist in the source. Always test with --dry-run first when using --delete.
     if [[ "$dry_run" == true ]]; then
       echo -e "${CHIEF_COLOR_BLUE}DRY RUN: Would create destination directory${CHIEF_NO_COLOR}"
     else
-      echo -n "Create it? [y/N]: "
+      __chief_yn_prompt "Create it?"
       read -r confirm
-      if [[ "$confirm" =~ ^[Yy]$ ]]; then
+      if [[ "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
         if ! mkdir -p "$dest_dir"; then
           echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Cannot create destination directory: $dest_dir"
           return 1
@@ -1932,7 +1932,7 @@ ${CHIEF_COLOR_BLUE}Interactive Prompts:${CHIEF_NO_COLOR}
 
   local reply
   while true; do
-    echo -ne "${CHIEF_COLOR_YELLOW}$1${CHIEF_NO_COLOR} ([${CHIEF_COLOR_GREEN}y${CHIEF_NO_COLOR}]es or [${CHIEF_COLOR_RED}N${CHIEF_NO_COLOR}]o): "
+    __chief_yn_prompt "$1"
     # -r keeps backslashes. End of input with nothing typed counts as no.
     if ! read -r reply && [[ -z $reply ]]; then
       echo ""

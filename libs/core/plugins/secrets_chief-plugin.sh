@@ -215,7 +215,7 @@ function __chief_secrets_run_editor() {
   fi
   echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} The editor (${editor}) exited with status ${rc}, but the file was changed." >&2
   if { : </dev/tty; } 2>/dev/null; then
-    printf 'Save the changes? [Y/n] ' >&2
+    __chief_yn_prompt "Save the changes?" y >&2
     read -r answer </dev/tty
     case "$answer" in
       [nN]*)

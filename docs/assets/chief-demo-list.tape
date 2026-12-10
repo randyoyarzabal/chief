@@ -6,8 +6,6 @@
 Output docs/assets/chief-demo-list.gif
 
 Set Shell bash
-# Keep what the clip types out of your shell history.
-Env HISTFILE "/dev/null"
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 18
 Set Columns 76
@@ -16,6 +14,8 @@ Set Padding 20
 Set TypingSpeed 60ms
 Set Framerate 24
 Set Theme { "name": "Chief Dark", "background": "#1c1c1c", "foreground": "#e8e6e3", "black": "#1c1c1c", "red": "#e06c75", "green": "#98c379", "yellow": "#d19a66", "blue": "#61afef", "magenta": "#c678dd", "cyan": "#56b6c2", "white": "#e8e6e3", "brightBlack": "#5c6370", "brightRed": "#ff6b6b", "brightGreen": "#b6e890", "brightYellow": "#ffe066", "brightBlue": "#79b8ff", "brightMagenta": "#d2a8ff", "brightCyan": "#7fdbda", "brightWhite": "#ffffff" }
+# Keep what the clip types out of your shell history.
+Env HISTFILE "/dev/null"
 Env TERM "xterm-256color"
 Env LANG "en_US.UTF-8"
 

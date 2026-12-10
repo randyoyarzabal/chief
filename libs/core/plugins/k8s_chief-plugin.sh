@@ -900,8 +900,9 @@ Based on techniques shared by Kyle Walker from Red Hat.
     echo -e "${CHIEF_COLOR_BLUE}Target cluster:${CHIEF_NO_COLOR} $(oc whoami --show-server 2>/dev/null)"
     echo -e "${CHIEF_COLOR_BLUE}Logged in as:${CHIEF_NO_COLOR} $(oc whoami 2>/dev/null)"
     echo ""
-    read -p "Continue with OLM cleanup? [y/N]: " -r
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    __chief_yn_prompt "Continue with OLM cleanup?"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -1199,8 +1200,9 @@ Based on techniques shared by Kyle Walker from Red Hat.
     echo ""
     __chief_k8s_target_lines
     echo ""
-    read -p "Continue with ReplicaSet cleanup? [y/N]: " -r
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    __chief_yn_prompt "Continue with ReplicaSet cleanup?"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
@@ -1406,9 +1408,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   if [[ "$approve_all" == true ]]; then
     echo -e "${CHIEF_COLOR_YELLOW}WARNING: About to approve ALL pending CSRs${CHIEF_NO_COLOR}"
     echo -e "${CHIEF_COLOR_RED}This action cannot be undone!${CHIEF_NO_COLOR}"
-    echo -n "Continue? [y/N]: "
+    __chief_yn_prompt "Continue?"
     read -r confirm
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+    if [[ ! "$confirm" =~ ^[Yy]([Ee][Ss])?$ ]]; then
       echo -e "${CHIEF_COLOR_YELLOW}Operation cancelled${CHIEF_NO_COLOR}"
       return 0
     fi
