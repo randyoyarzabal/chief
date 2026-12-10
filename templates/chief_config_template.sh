@@ -203,9 +203,10 @@ CHIEF_CFG_MULTILINE_PROMPT=false
 # Prompt style. Neither needs a special font.
 #   chief   (default) colored text in [ ] brackets:  [user@host][~/path][main *] ❯
 #           Has the right side below.
-#   legacy  Chief's original prompt, the lightest:   user@host:~/path (main *)$
+#   legacy  Chief's original prompt, the lightest:   user@host:~/path (main|*)$
 # For themed or icon prompts, turn Chief's prompt off (CHIEF_CFG_PROMPT=false) and use a
-# prompt app such as Starship or oh-my-bash.
+# prompt app such as Starship or oh-my-bash. With it on, Chief's prompt replaces Starship's,
+# even when Starship starts later (a plugin, ~/.bashrc).
 CHIEF_CFG_PROMPT_STYLE="chief"
 
 # Right side of the prompt (chief style, Bash 4.4 or newer): the last command's status, the Python

@@ -233,6 +233,10 @@ unset __CHIEF_PS1_HOST
 # Last: run what the shared/personal profile queued with chief.on_startup (once per shell).
 __chief_run_on_startup
 
+# Chief's prompt is on: if start-up (a plugin, an on_startup command) started Starship, whose
+# init wraps PROMPT_COMMAND and would draw over Chief's prompt, take the prompt back now.
+__chief_prompt_take_from_starship
+
 # Job control stayed off for start-up (see __chief_load_library) so macOS bash would not
 # print "child setpgid: Operation not permitted" for the SSH spinner, hostname, or
 # on_startup commands (e.g. curl/wttr). Put it back now for the interactive session.

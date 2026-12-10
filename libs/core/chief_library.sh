@@ -3318,10 +3318,70 @@ function __chief_prompt_right_ok() {
 }
 
 # Runs before every prompt (PROMPT_COMMAND) and sets PS1.
+# One PROMPT_COMMAND string without Starship's hooks (starship_precmd, _pre, _post), and without
+# the empty commands and separators they leave behind.
+function __chief_prompt_strip_starship_cmd() {
+  local pc="$1" nl=$'\n' prev=""
+  pc="${pc//starship_precmd_post/}"
+  pc="${pc//starship_precmd_pre/}"
+  pc="${pc//starship_precmd/}"
+  while [[ "$pc" != "$prev" ]]; do
+    prev="$pc"
+    pc="${pc//"${nl}${nl}"/$nl}"
+    pc="${pc//"; ;"/;}"; pc="${pc//";;"/;}"
+    pc="${pc//";${nl}"/$nl}"; pc="${pc//"${nl};"/$nl}"
+    pc="${pc#[[:space:];]}"; pc="${pc%[[:space:];]}"
+  done
+  printf '%s' "$pc"
+}
+
+# With CHIEF_CFG_PROMPT=true Chief draws the prompt. Starship's init (from a plugin,
+# chief.on_startup or ~/.bashrc) wraps all of PROMPT_COMMAND and sets PS1 after Chief, so
+# take the prompt back: drop Starship's hooks from PROMPT_COMMAND and PS0, put back the DEBUG
+# trap it replaced, and unset STARSHIP_SHELL. Its functions become no-ops, so a PROMPT_COMMAND
+# already running calls nothing. Run after start-up and before each prompt Chief builds.
+function __chief_prompt_take_from_starship() {
+  __chief_true "${CHIEF_CFG_PROMPT:-false}" || return 0
+  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* || -n "${STARSHIP_SHELL:-}" ]] || return 0
+  local i
+  if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+    local kept=() e
+    for e in "${PROMPT_COMMAND[@]}"; do
+      e="$(__chief_prompt_strip_starship_cmd "$e")"
+      [[ -n "$e" ]] && kept+=("$e")
+    done
+    PROMPT_COMMAND=("${kept[@]}")
+  else
+    PROMPT_COMMAND="$(__chief_prompt_strip_starship_cmd "${PROMPT_COMMAND:-}")"
+  fi
+  # PS0: Starship puts its command timer in front of whatever was there.
+  if [[ "${PS0:-}" == *starship_preexec_ps0* ]]; then
+    local t='${STARSHIP_START_TIME:$((STARSHIP_START_TIME="$(starship_preexec_ps0)",STARSHIP_PREEXEC_READY=0,0)):0}'
+    PS0="${PS0/"$t"/}"
+    [[ "$PS0" == *starship_preexec_ps0* ]] && PS0="${PS0/\$\{STARSHIP_START_TIME:*\)\):0\}/}"
+  fi
+  # DEBUG trap: Starship's, layered over the one it saved in STARSHIP_DEBUG_TRAP, if any.
+  if [[ "$(trap -p DEBUG)" == *starship_preexec* ]]; then
+    if [[ "$(declare -p STARSHIP_DEBUG_TRAP 2>/dev/null)" == "declare -a"* ]] && (( ${#STARSHIP_DEBUG_TRAP[@]} >= 4 )); then
+      trap -- "${STARSHIP_DEBUG_TRAP[2]}" DEBUG
+    else
+      trap - DEBUG
+    fi
+  fi
+  for i in starship_precmd starship_precmd_pre starship_precmd_post starship_preexec starship_preexec_all; do
+    declare -F "$i" >/dev/null 2>&1 && eval "function $i() { :; }"
+  done
+  unset STARSHIP_SHELL STARSHIP_SESSION_KEY
+  __chief_print "Chief's prompt is on (CHIEF_CFG_PROMPT=true): it replaced Starship's in this shell."
+  return 0
+}
+
 function __chief_build_git_prompt() {
   # First: keep the exit status of your last command, and give it back at the end, so other
   # PROMPT_COMMAND hooks (before or after this one) and $? in the prompt still see it.
   local __chief_prompt_rc=$?
+  # Starship started after Chief (a plugin, ~/.bashrc): take the prompt back.
+  [[ "${PROMPT_COMMAND[*]:-}" == *starship_precmd* ]] && __chief_prompt_take_from_starship
   # How long the last command ran: PS0 (Bash 4.4+) records when it started.
   __CHIEF_PROMPT_SECS=""
   if [[ -n "${__CHIEF_CMD_T0:-}" ]]; then
