@@ -3897,20 +3897,6 @@ export CHIEF_KEYS_LEFT=$'\e'[D
 export CHIEF_KEYS_NUMPADUNKNOWN=$'\e'[G
 
 
-prompt_end() {
-  if [[ -n $CURRENT_BG ]]; then
-      print -n "%{%k%F{$CURRENT_BG}%}$SEGMENT_SEPARATOR"
-  else
-      print -n "%{%k%}"
-  fi
-
-  print -n "%{%f%}"
-  CURRENT_BG=''
-
-  #Adds the new line and ➜ as the start character.
-  printf "\n ➜";
-}
-
 function __chief_print_error(){
   echo -e "${CHIEF_COLOR_RED}Error: $1${CHIEF_NO_COLOR}"
 }

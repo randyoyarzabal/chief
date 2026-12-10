@@ -281,7 +281,7 @@ CHIEF_CFG_GIT_PROMPT=true
 - `CHIEF_CFG_PROMPT_HOST` and `CHIEF_CFG_PROMPT_USER` (both styles): `always` (default), `never`, or `auto`, which shows them only over SSH or as root. With both on `auto`, your own machine's prompt is just the path, and a server you SSH to still shows `user@host`. `CHIEF_HOST` still changes the host name shown.
 - An unknown style name (such as `blocks`, `classic` or `lean`, which were removed) warns once at start-up and uses `chief`.
 - Want themes, icons or Powerline blocks? Leave `CHIEF_CFG_PROMPT=false` and use any prompt manager. Chief's other features work the same.
-- `chief.git_legend` explains the git marks of whatever draws your prompt. Tested: Chief's two styles, and Starship (its symbols, read from `$STARSHIP_CONFIG` or `~/.config/starship.toml`, with a link to Starship's docs; a format with text of its own is pointed out). Oh My Bash is recognized: each theme has its own marks, so it names your theme and where they're set. Any other prompt gets a note that Chief can't tell, and a link to open a Chief issue.
+- `chief.git_legend` explains the git marks of whatever draws your prompt. Tested: Chief's two styles, and Starship (its symbols, read from `$STARSHIP_CONFIG` or `~/.config/starship.toml`, with a link to Starship's docs; a format with text of its own is pointed out). Oh My Bash (tested) is recognized too: each theme has its own marks, so it names your theme and where they're set. Any other prompt gets a note that Chief can't tell, and a link to open a Chief issue.
 
 ```bash
 chief.config set prompt_style legacy
