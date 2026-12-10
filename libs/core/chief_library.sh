@@ -2624,6 +2624,9 @@ function __chief_banner_muted() {
 # CHIEF_CFG_BANNER_ICONS=false.
 function __chief_banner_platform() {
   local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" icons="${CHIEF_CFG_BANNER_ICONS:-true}" nerd=false
+  # macOS terminals are UTF-8 even when they set no locale (Claude's terminal sets none); only
+  # an explicit non-UTF-8 locale such as C means plain text there.
+  [[ -z "$loc" && "${uname_out:-$(uname -s)}" == Darwin* ]] && loc="UTF-8"
   local apple=$'\uf8ff' tux=$'\U1F427'
   [[ "$icons" == "nerd" || "${TERM_PROGRAM:-}" == "ghostty" || "${TERM:-}" == "xterm-ghostty" ]] && nerd=true
   # Icons only where the screen can draw them: a UTF-8 locale, not a dumb terminal or the Linux
