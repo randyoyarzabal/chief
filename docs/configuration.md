@@ -227,7 +227,7 @@ The banner keeps its size. Indicators fill the logo's lines (4 in the full style
 v3.2.1-dev 
 ```
 
-After the version comes the platform: the Apple logo on macOS, a penguin on Linux (`🐧 Ubuntu 22.04` when the distribution is known). In Ghostty, which has Nerd Font symbols built in, they're the Nerd Font glyphs, as big as the text; elsewhere they're symbols that need no Nerd Font (`CHIEF_CFG_BANNER_ICONS=nerd` uses the Nerd Font glyphs in any terminal that has one). Without a UTF-8 locale, or with `CHIEF_CFG_BANNER_ICONS=false`, it's text: `[MacOS]`, `[Ubuntu 22.04]`.
+After the version comes the platform: the Apple logo on macOS, a penguin on Linux (`🐧 Ubuntu 22.04` when the distribution is known). In Ghostty, which has Nerd Font symbols built in, they're the Nerd Font glyphs, as big as the text; elsewhere they're symbols that need no Nerd Font (`CHIEF_CFG_BANNER_ICONS=nerd` uses the Nerd Font glyphs in any terminal that has one). Where an icon might not draw, it's text: without a UTF-8 locale, on the Linux text console, over SSH outside Ghostty (the client's fonts are unknown), or with `CHIEF_CFG_BANNER_ICONS=false`. For example, `[MacOS]` or `[Ubuntu 22.04]`.
 
 Older configs that set `CHIEF_CFG_BANNER_SHOW_PLUGINS=false` or `CHIEF_CFG_BANNER_SHOW_TRACKING=false` still hide those indicators until `chief.config update`. That command leaves out any `CHIEF_CFG_` name the template no longer has. Hide an indicator by taking its name out of `CHIEF_CFG_BANNER_INDICATORS`.
 

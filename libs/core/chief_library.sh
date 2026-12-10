@@ -2620,14 +2620,18 @@ function __chief_banner_muted() {
 # the distribution's name when it's known). With Nerd Font symbols (Ghostty has them built in,
 # or CHIEF_CFG_BANNER_ICONS=nerd) it uses the Nerd Font glyphs, drawn at full text height like
 # a Starship prompt's. Otherwise symbols any Mac font and emoji font draw. "[MacOS]" /
-# "[Ubuntu 22.04]" text without a UTF-8 locale, on a dumb terminal, on other systems, or with
+# "[Ubuntu 22.04]" text wherever an icon may not draw (see below), on other systems, or with
 # CHIEF_CFG_BANNER_ICONS=false.
 function __chief_banner_platform() {
   local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" icons="${CHIEF_CFG_BANNER_ICONS:-true}" nerd=false
   local apple=$'\uf8ff' tux=$'\U1F427'
-  if [[ "$icons" != "false" && "${TERM:-}" != "dumb" \
-        && ( "$loc" == *[Uu][Tt][Ff]-8* || "$loc" == *[Uu][Tt][Ff]8* ) ]]; then
-    [[ "$icons" == "nerd" || "${TERM_PROGRAM:-}" == "ghostty" || "${TERM:-}" == "xterm-ghostty" ]] && nerd=true
+  [[ "$icons" == "nerd" || "${TERM_PROGRAM:-}" == "ghostty" || "${TERM:-}" == "xterm-ghostty" ]] && nerd=true
+  # Icons only where the screen can draw them: a UTF-8 locale, not a dumb terminal or the Linux
+  # text console, and not over SSH with plain symbols (the client's fonts are unknown there: the
+  # Apple logo only draws on Apple devices). Anything else falls back to the [text].
+  if [[ "$icons" != "false" && "${TERM:-}" != "dumb" && "${TERM:-}" != "linux" \
+        && ( "$loc" == *[Uu][Tt][Ff]-8* || "$loc" == *[Uu][Tt][Ff]8* ) ]] \
+     && { $nerd || [[ -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ]]; }; then
     $nerd && apple=$'\uf179' && tux=$'\uf17c'
     case "${uname_out:-$(uname -s)}" in
       Darwin*) printf '%s' "$apple"; return 0 ;;
