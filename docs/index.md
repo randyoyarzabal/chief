@@ -267,7 +267,7 @@ cd chief
 <li><strong>Easy removal.</strong> <code>chief.uninstall</code> removes Chief and leaves the rest of your shell setup.</li>
 <li><strong>Dry-run.</strong> Destructive commands take <code>--dry-run</code> or <code>-n</code>, so you can preview them first.</li>
 <li><strong>Updates.</strong> <code>chief.update</code> and <code>chief.plugin update</code> offer to pull. They do not update silently. A new terminal can do the same check. It is off until you turn it on.</li>
-<li><strong>Opt-in extras.</strong> AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on.</li>
+<li><strong>Opt-in extras.</strong> AWS, Kubernetes/OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on.</li>
 </ul>
 </div>
 <div class="chief-panel chief-panel-shared">
@@ -318,7 +318,7 @@ chief.secrets load</code></pre>
 <li><strong>Same Chief on every host.</strong> Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo.</li>
 <li><strong>Tab completion everywhere.</strong> Every Chief command completes its subcommands and <code>--options</code>, setting names and their values, plugin names, git branches and tags, SSH hosts and keys, and Kubernetes contexts and namespaces. Anywhere else, Tab completes file paths as usual. Your own plugin commands get the same with one line, <code>chief.complete mytools.vm start stop status</code>, and their options come from their help. Turn it on with <code>chief.config set completion true</code>.</li>
 <li><strong>Vault System.</strong> Encrypt sensitive environment variables.</li>
-<li><strong>Enterprise-Ready Tools.</strong> Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
+<li><strong>Enterprise-Ready Tools.</strong> Built-in Kubernetes/OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities.</li>
 <li><strong>Git-Aware Prompts.</strong> Git branch and status in the prompt, when you turn it on, in two styles that need no special font: chief and legacy.</li>
 <li><strong>Instant Discovery.</strong> Find any function with <code>chief.whereis</code>.</li>
 <li><strong>Zero Disruption.</strong> Only affects Bash, and does not interfere with existing setups.</li>
@@ -348,18 +348,23 @@ chief.secrets load</code></pre>
 <li><code>chief.vault_write-secret</code> — write a secret to HashiCorp Vault KV</li>
 <li><code>chief.vault_list-secrets</code> — list keys or paths in HashiCorp Vault KV</li>
 </ul>
-<p><strong>OpenShift/Kubernetes Plugin</strong> (10 functions, off by default)</p>
+<p><strong>Kubernetes/OpenShift Plugin</strong> (17 functions, off by default)</p>
+<p>Uses <code>kubectl</code> on any Kubernetes cluster, or <code>oc</code> when <code>kubectl</code> is not installed. Commands marked OpenShift only need <code>oc</code>. The old <code>chief.oc_*</code> names still work.</p>
 <ul>
-<li><code>chief.oc_get-all-objects</code> — resource discovery with filtering</li>
-<li><code>chief.oc_clean-olm</code> — OLM cleanup with selective targeting</li>
-<li><code>chief.oc_clean-replicasets</code> — clean up old replica sets with safety checks</li>
-<li><code>chief.oc_show-stuck-resources</code> — troubleshoot stuck resources with auto-fix</li>
-<li><code>chief.oc_delete-stuck-ns</code> — force delete terminating namespaces</li>
-<li><code>chief.oc_approve-csrs</code> — batch CSR approval with interactive mode</li>
-<li><code>chief.oc_login</code> — login with context management</li>
-<li><code>chief.oc_vault-kubeadmin</code> — display kubeadmin credentials from Vault</li>
-<li><code>chief.oc_whoami</code> — show current user, API server, and console information</li>
-<li><code>chief.oc_status</code> — status report across the clusters found in Vault</li>
+<li><code>chief.k8s_ctx</code>, <code>chief.k8s_use</code>, <code>chief.k8s_current</code> — list, switch, and show kubeconfig contexts</li>
+<li><code>chief.k8s_ns</code>, <code>chief.k8s_pods</code>, <code>chief.k8s_k</code> — namespace on the context, pods, kubectl</li>
+<li><code>chief.k8s_whoami</code> — current user, API server, context (console on OpenShift)</li>
+<li><code>chief.k8s_status --current</code> — health of the current cluster: nodes, failing pods, recent warnings</li>
+<li><code>chief.k8s_debug-pod</code> — throwaway pod with network tools; <code>--node</code> debugs a node</li>
+<li><code>chief.k8s_get-all-objects</code> — every object in a namespace</li>
+<li><code>chief.k8s_show-stuck-resources</code> — what keeps a namespace from deleting (<code>--before-delete</code>), cleanup with <code>--fix</code></li>
+<li><code>chief.k8s_delete-stuck-ns</code> — force delete terminating namespaces</li>
+<li><code>chief.k8s_clean-replicasets</code> — clean up zero-replica ReplicaSets with safety checks</li>
+<li><code>chief.k8s_approve-csrs</code> — batch CSR approval with interactive mode</li>
+<li><code>chief.k8s_login</code> — OpenShift only: <code>oc login</code> with credentials from Vault</li>
+<li><code>chief.k8s_vault-kubeadmin</code> — OpenShift only: kubeadmin credentials from Vault</li>
+<li><code>chief.k8s_clean-olm</code> — OpenShift only: OLM cleanup with selective targeting</li>
+<li><code>chief.k8s_status</code> — OpenShift only: status report across the clusters found in Vault</li>
 </ul>
 <p><strong>SSL/TLS Plugin</strong> (5 functions)</p>
 <ul>
@@ -410,7 +415,7 @@ chief.secrets load</code></pre>
 <li><code>chief.aws_set-role</code> — switch between AWS IAM roles</li>
 <li><code>chief.aws_export-creds</code> — export AWS credentials to the environment</li>
 </ul>
-<p>The AWS, OpenShift, and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with <code>chief.plugin enable core.aws</code> (or <code>core.k8s</code>, <code>core.vault</code>). Optional contrib plugins (such as <code>ddc</code> and <code>kvm</code>) ship with Chief and stay off until <code>chief.plugin enable contrib.&lt;name&gt;</code>.</p>
+<p>The AWS, Kubernetes/OpenShift (k8s), and Vault plugins need extra tools or accounts, so new installs start with them off. Turn one on with <code>chief.plugin enable core.aws</code> (or <code>core.k8s</code>, <code>core.vault</code>). Optional contrib plugins (such as <code>ddc</code> and <code>kvm</code>) ship with Chief and stay off until <code>chief.plugin enable contrib.&lt;name&gt;</code>.</p>
 <h3>Safety First: Dry-Run Examples</h3>
 <p>Preview potentially destructive operations safely:</p>
 <pre><code># SAFE: Preview what a USB creation would do (before potentially erasing a drive)
@@ -422,8 +427,8 @@ chief.git_reset-hard -n
 # SAFE: Preview file permission changes
 chief.etc_chmod-f -n 644 ~/scripts/
 
-# SAFE: Preview OpenShift resource cleanup
-chief.oc_clean-olm -n</code></pre>
+# SAFE: See what would keep a namespace from deleting (read-only)
+chief.k8s_show-stuck-resources my-namespace --before-delete</code></pre>
 <h3>Complete Documentation</h3>
 <ul>
 <li><a href="getting-started.html">Getting Started</a> — installation, setup, and first steps</li>

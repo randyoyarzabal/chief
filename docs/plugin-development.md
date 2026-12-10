@@ -48,7 +48,7 @@ Chief comes with several comprehensive plugins ready to use:
 |--------|-------------------|---------|
 | **SSL** | `chief.ssl_*` | SSL/TLS certificate management and operations |
 | **ETC** | `chief.etc_*` | System administration and miscellaneous utilities |
-| **OpenShift** | `chief.oc_*` | Container platform operations (requires `oc` CLI) |
+| **Kubernetes/OpenShift** | `chief.k8s_*` | Cluster operations with `kubectl` (or `oc`); a few commands are OpenShift only |
 | **Git** | `chief.git_*` | Enhanced git operations, branch management |
 | **SSH** | `chief.ssh_*` | SSH key management, connection helpers |
 | **AWS** | `chief.aws_*` | AWS credential management, S3 operations |
@@ -124,32 +124,33 @@ chief.etc_folder-diff ~/v1.0 ~/v2.0    # Directory comparison
 chief.etc_broadcast "System maintenance starting" # Broadcast message
 ```
 
-### OpenShift Container Platform Plugin
+### Kubernetes/OpenShift (k8s) Plugin
 
-The OpenShift plugin provides advanced cluster management with Vault integration:
+The k8s plugin works on any Kubernetes cluster with `kubectl` (or `oc`); Vault login is OpenShift only:
 
 ```bash
-# Cluster Authentication (Vault Integration)
-chief.oc_login hub                     # User credentials from Vault
-chief.oc_login hub -kc                 # Kubeconfig from Vault  
-chief.oc_login hub -ka                 # Kubeadmin password from Vault
-chief.oc_login hub -i                  # Skip TLS verification
+# Cluster Authentication (Vault Integration, OpenShift only)
+chief.k8s_login hub                     # User credentials from Vault
+chief.k8s_login hub -kc                 # Kubeconfig from Vault  
+chief.k8s_login hub -ka                 # Kubeadmin password from Vault
+chief.k8s_login hub -i                  # Skip TLS verification
 
 # Certificate Signing Request Management
-chief.oc_approve-csrs                  # Interactive CSR approval
-chief.oc_approve-csrs -l               # List pending CSRs
-chief.oc_approve-csrs -a               # Approve all pending CSRs
-chief.oc_approve-csrs -f "node-"       # Filter CSRs by pattern
-chief.oc_approve-csrs -n               # Dry-run mode
+chief.k8s_approve-csrs                  # Interactive CSR approval
+chief.k8s_approve-csrs -l               # List pending CSRs
+chief.k8s_approve-csrs -a               # Approve all pending CSRs
+chief.k8s_approve-csrs -f "node-"       # Filter CSRs by pattern
+chief.k8s_approve-csrs -n               # Dry-run mode
 
 # Resource Troubleshooting
-chief.oc_show-stuck-resources my-namespace           # Show stuck resources
-chief.oc_show-stuck-resources production --dry-run   # Preview fixes
-chief.oc_show-stuck-resources dev-environment --fix  # Fix stuck resources
+chief.k8s_show-stuck-resources my-namespace --before-delete  # What would block a delete (read-only)
+chief.k8s_show-stuck-resources my-namespace           # Show stuck resources
+chief.k8s_show-stuck-resources production --dry-run   # Preview fixes
+chief.k8s_show-stuck-resources dev-environment --fix  # Fix stuck resources
 
 # Namespace Management
-chief.oc_delete-stuck-ns stuck-namespace --dry-run   # Preview namespace deletion
-chief.oc_delete-stuck-ns broken-ns                   # Force delete stuck namespace
+chief.k8s_delete-stuck-ns stuck-namespace --dry-run   # Preview namespace deletion
+chief.k8s_delete-stuck-ns broken-ns                   # Force delete stuck namespace
 ```
 
 ### Traditional Plugin Examples

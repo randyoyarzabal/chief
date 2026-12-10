@@ -326,18 +326,22 @@ chief.type-writer <message> [delay_seconds]
 chief.etc_spinner <message> <command> <output_variable>
 ```
 
-### OpenShift Container Platform Management
+### Kubernetes and OpenShift (k8s plugin)
+
+Commands use `kubectl` on any Kubernetes cluster, or `oc` when `kubectl` is not installed. Those marked OpenShift only need `oc`. The old `chief.oc_*` names still work.
 
 ```bash
-# Cluster Authentication
-chief.oc_login <cluster_name> [options]
-  Options:
-    -kc                     Use kubeconfig authentication
-    -ka                     Use kubeadmin authentication
-    -i                      Skip TLS verification (insecure)
+# Where you are
+chief.k8s_whoami [-q|-j]                 # User, API server, context (console on OpenShift)
+chief.k8s_status --current [-q] [-t SEC] # Nodes, pods not running, recent warnings (+ cluster operators on OpenShift)
+
+# Network debugging (default image nicolaka/netshoot:latest)
+chief.k8s_debug-pod [-n ns] [--image IMG] [--node NODE] [--shell SH] [--keep]
+  Without --node: kubectl run --rm -it --restart=Never (pod deleted on exit)
+  With --node:    kubectl debug node/NODE -it (oc debug node/NODE); node files at /host
 
 # Certificate Management
-chief.oc_approve-csrs [options]
+chief.k8s_approve-csrs [options]
   Options:
     -a, --all               Approve all pending CSRs without confirmation
     -l, --list              List pending CSRs without approving
@@ -345,16 +349,28 @@ chief.oc_approve-csrs [options]
     -n, --dry-run          Show what would be approved without making changes
 
 # Resource Management
-chief.oc_show-stuck-resources <namespace> [options]
+chief.k8s_show-stuck-resources <namespace> [options]
   Options:
-    --fix                   Automatically remove finalizers from terminating resources
-    --dry-run              Show what would be fixed without making changes
+    -b, --before-delete [TYPE/NAME]  Read-only: finalizers, stuck terminating objects,
+                                     namespace conditions (exit 2 when something might block)
+    --fix                   Delete resources; remove finalizers from stuck ones
+    -n, --dry-run          Show what --fix would do without making changes
 
 # Namespace Management
-chief.oc_delete-stuck-ns <namespace> [options]
+chief.k8s_delete-stuck-ns <namespace> [options]
   Options:
-    --dry-run              Show what would be done without making changes
+    -n, --dry-run          Show what would be done without making changes
     --no-confirm           Skip confirmation prompts (dangerous)
+
+# OpenShift only
+chief.k8s_login <cluster_name> [options]
+  Options:
+    -kc                     Use kubeconfig authentication
+    -ka                     Use kubeadmin authentication
+    -i                      Skip TLS verification (insecure)
+chief.k8s_vault-kubeadmin <cluster_name>|-l
+chief.k8s_clean-olm [-n] [-s marketplace|lifecycle-manager|catalog]
+chief.k8s_status [-f PATTERN] [-o table|json|yaml]   # Vault cluster report
 ```
 
 ---
@@ -626,10 +642,14 @@ vault version
 echo "VAULT_ADDR=$VAULT_ADDR" "VAULT_TOKEN set=$([ -n \"$VAULT_TOKEN\" ] && echo yes || echo no)"
 ```
 
-#### Q: OpenShift functions not working
+#### Q: Kubernetes / OpenShift (k8s) functions not working
 
 ```bash
-# Check if OpenShift CLI is installed (optional dependency)
+# The k8s plugin uses kubectl, or oc when kubectl is missing (optional dependency)
+kubectl version --client
+kubectl config current-context    # chief.k8s_current shows the same
+# OpenShift-only commands (chief.k8s_login, chief.k8s_vault-kubeadmin, chief.k8s_clean-olm,
+# and chief.k8s_status without --current) also need oc:
 oc version --client
 
 # Install if needed:
@@ -735,10 +755,12 @@ ls -d /path/to/directory
 chief.etc_chmod-f -n 644 /path
 ```
 
-#### Q: OpenShift functions not working
+#### Q: Kubernetes / OpenShift (k8s) functions not working
 
 ```bash
-# Check if OpenShift CLI is installed
+# The k8s plugin uses kubectl, or oc when kubectl is missing
+kubectl version --client
+# OpenShift-only commands also need oc:
 oc version --client
 
 # Install if needed:

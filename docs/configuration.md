@@ -169,7 +169,7 @@ chief.plugin status                  # Shows what's on and off
 | Plugin | Needs |
 |--------|-------|
 | `aws` | AWS credentials, `python3` |
-| `k8s` | `oc` and a cluster login, `jq` |
+| `k8s` | `kubectl` (or `oc`) and a cluster; `oc` for the OpenShift-only commands; `jq` for some commands |
 | `vault` | HashiCorp `vault` CLI and a Vault server |
 
 **Upgrading:** existing configs already have their own `CHIEF_CFG_PLUGINS_DISABLED_CORE` line, so whatever was loading keeps loading. Only new installs start with these three off.

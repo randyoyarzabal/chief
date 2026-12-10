@@ -118,7 +118,7 @@ chief.plugin mytools
 - **Same Chief on every host** - Shared settings and start-up profile, plus the opt-in features you enable, follow you from one git repo
 - **Tab completion everywhere** - Every Chief command completes its subcommands and `--options`, setting names and their values, plugin names, git branches and tags, SSH hosts and keys, and Kubernetes contexts and namespaces. Anywhere else, Tab completes file paths as usual. Your own plugin commands get the same with one line ([below](#tab-completion))
 - **Vault System** - Encrypt sensitive environment variables
-- **Enterprise-Ready Tools** - Built-in OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
+- **Enterprise-Ready Tools** - Built-in Kubernetes/OpenShift, SSL/TLS, SSH, AWS, Git, and Python utilities 
 - **Git-Aware Prompts** - Branch and status in the prompt, in two styles that need no special font: chief and legacy ([see them](https://chief.randyo.dev/configuration.html#prompt-styles))
 - **Instant Discovery** - Find any function with `chief.whereis`
 - **Zero Disruption** - Only affects Bash, won't interfere with existing setups
@@ -180,20 +180,24 @@ Off by default; enable with `chief.plugin enable core.vault`.
 - `chief.vault_write-secret` - Write secret to HashiCorp Vault KV
 - `chief.vault_list-secrets` - List keys or paths in HashiCorp Vault KV
 
-### OpenShift/Kubernetes Plugin (10 functions) — opt-in
+### Kubernetes/OpenShift Plugin (17 functions) — opt-in
 
-Off by default; enable with `chief.plugin enable core.openshift`.
+Off by default; enable with `chief.plugin enable core.k8s`. Commands use `kubectl` against any Kubernetes cluster (kind, minikube, k3d, a lab cluster, EKS, OpenShift), or `oc` when `kubectl` is not installed. The ones marked *OpenShift only* need `oc` and stop with one error on other clusters. The old `chief.oc_*` names still work and print a one-time rename note.
 
-- `chief.oc_get-all-objects` - Comprehensive resource discovery with filtering
-- `chief.oc_clean-olm` - OLM cleanup with selective targeting
-- `chief.oc_clean-replicasets` - Clean up old replica sets with safety checks
-- `chief.oc_show-stuck-resources` - Troubleshoot stuck resources with auto-fix
-- `chief.oc_delete-stuck-ns` - Force delete terminating namespaces
-- `chief.oc_approve-csrs` - Batch CSR approval with interactive mode
-- `chief.oc_login` - Enhanced login with context management
-- `chief.oc_vault-kubeadmin` - Display kubeadmin credentials from Vault
-- `chief.oc_whoami` - Show current user, API server, and console information
-- `chief.oc_status` - Status report across the clusters found in Vault
+- `chief.k8s_ctx` / `chief.k8s_use` / `chief.k8s_current` - List, switch, and show kubeconfig contexts (local clusters tagged)
+- `chief.k8s_ns` / `chief.k8s_pods` / `chief.k8s_k` - Namespace on the context, list pods, run kubectl
+- `chief.k8s_whoami` - Current user, API server, context (and console on OpenShift)
+- `chief.k8s_status --current` - Health of the current cluster: nodes, pods not running, recent warnings (plus cluster operators on OpenShift)
+- `chief.k8s_debug-pod` - Throwaway pod with network tools and a shell; `--node` debugs a node (`kubectl debug node/…`, node files at `/host`)
+- `chief.k8s_get-all-objects` - Every object in a namespace, across all listable resource types
+- `chief.k8s_show-stuck-resources` - What keeps a namespace or resource from deleting (`--before-delete`, read-only), and cleanup with `--fix`
+- `chief.k8s_delete-stuck-ns` - Force delete a namespace stuck in Terminating
+- `chief.k8s_clean-replicasets` - Clean up zero-replica ReplicaSets with safety checks
+- `chief.k8s_approve-csrs` - Approve pending CSRs, interactively or in batch
+- `chief.k8s_login` - *OpenShift only:* `oc login` with credentials from Vault
+- `chief.k8s_vault-kubeadmin` - *OpenShift only:* kubeadmin credentials from Vault
+- `chief.k8s_clean-olm` - *OpenShift only:* OLM cleanup with selective targeting
+- `chief.k8s_status` - *OpenShift only:* status report across the clusters found in Vault
 
 ### SSL/TLS Plugin (5 functions)
 
@@ -282,7 +286,7 @@ Off by default; enable with `chief.plugin enable core.aws`.
 - **Oh My Bash, Starship, or your own prompt**: Chief leaves the prompt alone. Opt in to Chief's with `chief.config set PROMPT true`, or keep the one you have
 - **Easy removal**: `chief.uninstall` removes Chief and leaves the rest of your shell setup
 - **Dry-run**: Destructive commands take `--dry-run` or `-n`, so you can preview them first
-- **Opt-in extras**: AWS, OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
+- **Opt-in extras**: AWS, Kubernetes/OpenShift, Vault, and contrib plugins stay off until you enable them. SSH keys stay unloaded until you turn that on
 
 ## Bug Reports & Support
 
