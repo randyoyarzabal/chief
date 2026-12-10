@@ -7,6 +7,8 @@
 Output docs/assets/chief-demo-gallery.gif
 
 Set Shell bash
+# Keep what the clip types out of your shell history.
+Env HISTFILE "/dev/null"
 Set FontFamily "MesloLGLDZ Nerd Font Mono"
 Set FontSize 18
 Set Columns 72

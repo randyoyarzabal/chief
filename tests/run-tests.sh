@@ -23,6 +23,8 @@ if (( BASH_VERSINFO[0] < 4 )); then
     exit 1
 fi
 export PATH="$(dirname "$BASH"):$PATH"
+# No test writes to your shell history: shells the suites start (some interactive) inherit this.
+export HISTFILE=/dev/null
 
 # Many tests check for "no terminal" by opening /dev/tty. Started from a real terminal, that
 # works, so code under test asks its question there and waits forever. Run the suites in a new

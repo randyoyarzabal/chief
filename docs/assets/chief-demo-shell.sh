@@ -74,6 +74,8 @@ if [[ "${1:-}" == "--setup" ]]; then
   return 0
 fi
 
+# The clips type commands into this shell: keep them out of your shell history.
+export HISTFILE=/dev/null
 export TERM=xterm-256color
 unset NO_COLOR
 unset CHIEF_NO_COLOR

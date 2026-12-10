@@ -61,6 +61,9 @@ is()           { eval "[[ $1 ]]"; }   # check "label" is '<[[ ]] expression>'; s
 not_contains() { ! grep -qF -- "$2" "$1"; }
 
 # Isolated git config: no signing, fixed identity, nothing from the user's ~/.gitconfig.
+# The terminal tests type commands into interactive shells (bash -i): keep them out of your
+# shell history (~/.bash_history). Inherited by every shell these tests start.
+export HISTFILE=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL="$TEMP_DIR/gitconfig"
 
