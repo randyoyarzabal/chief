@@ -3450,6 +3450,8 @@ function __chief_prompt_draw() {
     git="$(GIT_PS1_SHOWCOLORHINTS= __git_ps1 '%s' 2>/dev/null)"
     branch="${git%%[| ]*}"
     flags="${git#"$branch"}"; flags="${flags#[| ]}"
+    # States (MERGING, REBASE 1/3, SPARSE) after a space too, as the first separator is.
+    flags="${flags//|/ }"
     [[ "$flags" == *[*+%]* ]] && dirty=true
     git="$branch${flags:+ $flags}"
   fi

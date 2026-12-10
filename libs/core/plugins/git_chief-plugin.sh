@@ -1677,55 +1677,207 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   echo -e "${CHIEF_COLOR_YELLOW}Tip:${CHIEF_NO_COLOR} Add '$1' to .gitignore to prevent re-tracking"
 }
 
+# True when Starship draws this shell's prompt (its init sets STARSHIP_SHELL and starship_precmd).
+function __chief_starship_active() {
+  [[ -n "${STARSHIP_SHELL:-}" ]] || declare -F starship_precmd >/dev/null 2>&1
+}
+
+# True when Chief's own prompt draws this shell's prompt: it's on and its builder is in PROMPT_COMMAND.
+function __chief_prompt_active() {
+  __chief_true "${CHIEF_CFG_PROMPT:-true}" || return 1
+  [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == *__chief_build_git_prompt* ]]
+}
+
+# The name of another prompt tool drawing the prompt, when one can be told from its variables.
+function __chief_prompt_other_name() {
+  if [[ -n "${POSH_THEME:-}${POSH_PID:-}" ]]; then printf 'Oh My Posh'
+  elif [[ -n "${OSH:-}" ]]; then printf 'Oh My Bash'
+  elif [[ -n "${BASH_IT:-}" ]]; then printf 'Bash-it'
+  elif [[ -n "${LP_VERSION:-}" ]]; then printf 'Liquid Prompt'
+  elif [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == *powerline* ]]; then printf 'Powerline'
+  fi
+  return 0
+}
+
+# The Starship config file in use: $STARSHIP_CONFIG, else ~/.config/starship.toml.
+function __chief_starship_config() {
+  printf '%s' "${STARSHIP_CONFIG:-$HOME/.config/starship.toml}"
+}
+
+# A Starship symbol as the prompt shows it: no $count variables, no [text](style) markup, trimmed.
+function __chief_starship_symbol_clean() {
+  local v="$1" re='\[([^]]*)\]\([^)]*\)'
+  while [[ "$v" =~ $re ]]; do v="${v/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]}"}"; done
+  v="${v//\$\{ahead_count\}/}"; v="${v//\$\{behind_count\}/}"; v="${v//\$\{count\}/}"
+  v="${v//\$ahead_count/}"; v="${v//\$behind_count/}"; v="${v//\$count/}"
+  v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  printf '%s' "$v"
+}
+
+# Prints "key<TAB>value" for each setting of one [section] in the Starship config (raw values).
+# Usage: __chief_starship_section <section>
+function __chief_starship_section() {
+  local cfg line in=false key val q
+  cfg="$(__chief_starship_config)"
+  [[ -r "$cfg" ]] || return 0
+  local head_re='^[[:space:]]*\[([^]]+)\][[:space:]]*(#.*)?$'
+  local kv_re='^[[:space:]]*"?([A-Za-z_]+)"?[[:space:]]*=[[:space:]]*(.*)$'
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ $head_re ]]; then
+      [[ "${BASH_REMATCH[1]}" == "$1" ]] && in=true || in=false
+      continue
+    fi
+    $in || continue
+    [[ "$line" =~ $kv_re ]] || continue
+    key="${BASH_REMATCH[1]}"; val="${BASH_REMATCH[2]}"
+    q="${val:0:1}"
+    if [[ "$q" == '"' || "$q" == "'" ]]; then
+      val="${val:1}"; val="${val%%"$q"*}"
+    else
+      val="${val%%#*}"; val="${val%"${val##*[![:space:]]}"}"
+    fi
+    printf '%s\t%s\n' "$key" "$val"
+  done < "$cfg"
+}
+
+# One legend row: the symbol (skipped when empty), then what it means.
+function __chief_git_legend_row() {
+  [[ -n "$1" ]] || return 0
+  # Pad by characters, not bytes (printf's %-4s), so multi-byte symbols line up with ! + ?.
+  local pad=$(( 4 - ${#1} ))
+  (( pad < 1 )) && pad=1
+  printf "  ${CHIEF_COLOR_YELLOW}%s${CHIEF_NO_COLOR}%*s%s\n" "$1" "$pad" "" "$2"
+  return 0
+}
+
+# The Starship git legend: the symbols from your Starship config, Starship's defaults for the rest.
+function __chief_git_legend_starship() {
+  local -A sym=(
+    [ahead]='⇡' [behind]='⇣' [diverged]='⇕' [modified]='!' [staged]='+' [untracked]='?'
+    [stashed]='$' [conflicted]='=' [renamed]='»' [deleted]='✘' [typechanged]='' [up_to_date]=''
+  )
+  local -A state=(
+    [rebase]='REBASING' [merge]='MERGING' [revert]='REVERTING' [cherry_pick]='CHERRY-PICKING'
+    [bisect]='BISECTING' [am]='AM' [am_or_rebase]='AM/REBASE'
+  )
+  local key val off="" cfg from="Starship's defaults"
+  cfg="$(__chief_starship_config)"
+  while IFS=$'\t' read -r key val; do
+    [[ "$key" == disabled && "$val" == true ]] && off=", turned off in your config"
+    [[ -n "${sym[$key]+set}" ]] && sym[$key]="$(__chief_starship_symbol_clean "$val")"
+  done < <(__chief_starship_section git_status)
+  while IFS=$'\t' read -r key val; do
+    [[ -n "${state[$key]+set}" ]] && state[$key]="$(__chief_starship_symbol_clean "$val")"
+  done < <(__chief_starship_section git_state)
+  [[ -r "$cfg" ]] && from="${cfg/#$HOME/\~}"
+
+  echo -e "${CHIEF_COLOR_CYAN}Git Prompt Legend${CHIEF_NO_COLOR}: Starship (symbols from ${from}${off}):"
+  echo ""
+  __chief_git_legend_row "${sym[ahead]}" "Ahead: commits to push"
+  __chief_git_legend_row "${sym[behind]}" "Behind: commits to pull"
+  __chief_git_legend_row "${sym[diverged]}" "Diverged: pull and push both needed"
+  __chief_git_legend_row "${sym[modified]}" "Modified files (not staged)"
+  __chief_git_legend_row "${sym[staged]}" "Staged changes (ready to commit)"
+  __chief_git_legend_row "${sym[untracked]}" "Untracked files (new, not in Git)"
+  __chief_git_legend_row "${sym[stashed]}" "Stashed changes"
+  __chief_git_legend_row "${sym[conflicted]}" "Merge conflicts"
+  __chief_git_legend_row "${sym[renamed]}" "Renamed files"
+  __chief_git_legend_row "${sym[deleted]}" "Deleted files"
+  __chief_git_legend_row "${sym[typechanged]}" "Type changed (file to link or back)"
+  if [[ -n "${sym[up_to_date]}" ]]; then
+    __chief_git_legend_row "${sym[up_to_date]}" "Up to date with the remote"
+  else
+    echo "      No marks at all: clean and up to date with the remote"
+  fi
+  echo "  ${state[merge]}, ${state[rebase]} 1/3, ${state[cherry_pick]}, ${state[revert]}, ${state[bisect]}, ${state[am]}:"
+  echo "      an operation in progress (with its step, when it has steps)"
+  echo ""
+  echo "A number after a symbol is a count: ${sym[modified]}2 is two modified files."
+}
+
+# Chief's own git legend, for its prompt style (legacy or chief).
+# Usage: __chief_git_legend_chief <legacy|chief>
+function __chief_git_legend_chief() {
+  local style="$1" nc="${CHIEF_NO_COLOR}" sep="|"
+  local red="${CHIEF_COLOR_RED}" green="${CHIEF_COLOR_GREEN}" yellow="${CHIEF_COLOR_YELLOW}" blue="${CHIEF_COLOR_BLUE}"
+  echo -e "${CHIEF_COLOR_CYAN}Git Prompt Legend${nc}: Chief's ${style} prompt (CHIEF_CFG_PROMPT_STYLE=${style}):"
+  echo ""
+  if [[ "$style" == legacy ]]; then
+    echo "After the path, in ( ): the branch, a |, then the marks, e.g. riley@devbox:~/project (main|*+=)\$"
+    echo "With colors on, the branch is green (red when detached) and each mark has its color."
+  else
+    # The chief style colors the whole block, not each mark, and puts a space where legacy has |.
+    sep=""; red="$nc"; green="$nc"; yellow="$nc"; blue="$nc"
+    echo "In [ ] after the path: the branch, a space, then the marks, e.g. [main *+=]"
+    echo -e "The block is ${CHIEF_COLOR_GREEN}green${nc} when clean, ${CHIEF_COLOR_YELLOW}orange${nc} with changes (*, + or %)."
+  fi
+  echo ""
+  echo -e "  ${green}=${nc}  Local and remote versions match"
+  echo -e "  ${yellow}<${nc}  Pull needed to get remote changes"
+  echo -e "  ${yellow}>${nc}  Push needed to send local changes"
+  echo -e "  ${yellow}<>${nc} Diverged: pull and push both needed"
+  echo -e "  ${red}*${nc}  Unstaged changes (modified files, merge conflicts)"
+  echo -e "  ${green}+${nc}  Staged changes (ready to commit)"
+  echo -e "  ${blue}\$${nc}  Stashed changes (temporarily saved)"
+  echo -e "  ${red}%${nc}  Untracked files (new, not in Git)"
+  printf '  %-10s%s\n' "${sep}MERGING" "An operation in progress, after the marks; also ${sep}REBASE 1/3,"
+  printf '  %-10s%s\n' "" "${sep}AM, ${sep}BISECTING, ${sep}CHERRY-PICKING, ${sep}REVERTING"
+  printf '  %-10s%s\n' "${sep}SPARSE" "Sparse checkout"
+}
+
 function chief.git_legend() {
-  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [--starship|--chief|--legacy]
 
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
-Display the character legend for Git prompt symbols when CHIEF_CFG_GIT_PROMPT is enabled.
+Explain the git marks in your prompt, for whatever draws it: Starship (its symbols, read from
+your Starship config) or Chief's own prompt (the marks of CHIEF_CFG_PROMPT_STYLE, chief or
+legacy). Any other prompt (Oh My Bash, Oh My Posh, your own PS1...) gets a warning: Chief
+can't tell what its marks mean.
 
-${CHIEF_COLOR_GREEN}Operations Performed:${CHIEF_NO_COLOR}
-1. echo of symbol meanings (display Git prompt symbol legend to the terminal)
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --starship   Show Starship's legend (symbols from \$STARSHIP_CONFIG or ~/.config/starship.toml)
+  --chief      Show the legend of Chief's chief prompt style
+  --legacy     Show the legend of Chief's legacy prompt style
 
-${CHIEF_COLOR_GREEN}Prompt Enhancement:${CHIEF_NO_COLOR}
-When CHIEF_CFG_GIT_PROMPT=true, your prompt shows Git repository status with symbolic indicators.
-
-${CHIEF_COLOR_BLUE}Symbol Meanings:${CHIEF_NO_COLOR}
-  ${CHIEF_COLOR_GREEN}=${CHIEF_NO_COLOR}  Local and remote versions match (up to date)
-  ${CHIEF_COLOR_YELLOW}<${CHIEF_NO_COLOR}  Pull needed (remote has new changes)
-  ${CHIEF_COLOR_YELLOW}>${CHIEF_NO_COLOR}  Push needed (local has unpushed commits)
-  ${CHIEF_COLOR_YELLOW}<>${CHIEF_NO_COLOR} Diverged (pull and push both needed)
-  ${CHIEF_COLOR_RED}*${CHIEF_NO_COLOR}  Unstaged changes (modified files)
-  ${CHIEF_COLOR_GREEN}+${CHIEF_NO_COLOR}  Staged changes (ready to commit)
-  ${CHIEF_COLOR_BLUE}\$${CHIEF_NO_COLOR}  Stashed changes (saved work)
-  ${CHIEF_COLOR_MAGENTA}%${CHIEF_NO_COLOR}  Untracked files (new files not in Git)
-  |MERGING  Also |REBASE, |AM, |BISECTING, |CHERRY-PICKING, |REVERTING
-  |SPARSE   Sparse checkout
-
-${CHIEF_COLOR_MAGENTA}Configuration:${CHIEF_NO_COLOR}
-Enable Git prompt indicators with: chief.config set git_prompt true
-
-${CHIEF_COLOR_YELLOW}Example Prompt:${CHIEF_NO_COLOR}
-  user@host ~/project (main *+) \$  # On main branch with unstaged and staged changes
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME              # The legend for the prompt you have
+  $FUNCNAME --legacy     # Chief's legacy style, whatever draws your prompt
 "
+  local which=""
+  case "${1:-}" in
+    -\?|--help) __chief_help_print "${USAGE}"; return ;;
+    --starship) which=starship ;;
+    --chief) which=chief ;;
+    --legacy) which=legacy ;;
+    "") ;;
+    *) __chief_print_error "Unknown option: $1"; __chief_help_print "${USAGE}"; return 1 ;;
+  esac
 
-  if [[ $1 == "-?" || $1 == "--help" ]]; then
-    __chief_help_print "${USAGE}"
-    return
+  if [[ -z "$which" ]]; then
+    if __chief_starship_active; then
+      which=starship
+    elif __chief_prompt_active; then
+      which="${CHIEF_CFG_PROMPT_STYLE:-chief}"
+      [[ "$which" == legacy ]] || which=chief
+    else
+      local other
+      other="$(__chief_prompt_other_name)"
+      __chief_print_warn "Your prompt is drawn by ${other:-another prompt tool or your own PS1}, not Chief or Starship, so Chief can't tell what its git marks mean."
+      echo "Chief's own legends: chief.git_legend --chief, --legacy or --starship."
+      echo "Want this prompt supported? Open a Chief issue: ${CHIEF_REPO:-https://github.com/randyoyarzabal/chief}/issues"
+      return 0
+    fi
   fi
 
-  echo -e "${CHIEF_COLOR_CYAN}Git Prompt Legend${CHIEF_NO_COLOR} (when CHIEF_CFG_GIT_PROMPT=true):"
-  echo ""
-  echo -e "  ${CHIEF_COLOR_GREEN}=${CHIEF_NO_COLOR}  Local and remote versions match"
-  echo -e "  ${CHIEF_COLOR_YELLOW}<${CHIEF_NO_COLOR}  Pull needed to get remote changes"
-  echo -e "  ${CHIEF_COLOR_YELLOW}>${CHIEF_NO_COLOR}  Push needed to send local changes"
-  echo -e "  ${CHIEF_COLOR_YELLOW}<>${CHIEF_NO_COLOR} Diverged: pull and push both needed"
-  echo -e "  ${CHIEF_COLOR_RED}*${CHIEF_NO_COLOR}  Unstaged changes (modified files)"
-  echo -e "  ${CHIEF_COLOR_GREEN}+${CHIEF_NO_COLOR}  Staged changes (ready to commit)"
-  echo -e "  ${CHIEF_COLOR_BLUE}\$${CHIEF_NO_COLOR}  Stashed changes (temporarily saved)"
-  echo -e "  ${CHIEF_COLOR_MAGENTA}%${CHIEF_NO_COLOR}  Untracked files (new, not in Git)"
-  echo -e "  |MERGING  Also |REBASE, |AM, |BISECTING, |CHERRY-PICKING, |REVERTING"
-  echo -e "  |SPARSE   Sparse checkout"
-  echo ""
-  echo -e "${CHIEF_COLOR_BLUE}Enable with:${CHIEF_NO_COLOR} chief.config set git_prompt true"
+  if [[ "$which" == starship ]]; then
+    __chief_git_legend_starship
+  else
+    __chief_git_legend_chief "$which"
+    if ! __chief_true "${CHIEF_CFG_GIT_PROMPT:-false}"; then
+      echo ""
+      echo -e "${CHIEF_COLOR_BLUE}The git marks are off. Turn them on with:${CHIEF_NO_COLOR} chief.config set git_prompt true"
+    fi
+  fi
+  return 0
 }
 

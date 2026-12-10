@@ -95,7 +95,7 @@ chief.config set prompt_right true</code></pre>
 <p><img src="{{ '/assets/chief-demo-styles.gif' | relative_url }}?v=6" alt="Tab completion offers chief and legacy; the prompt switches from chief to legacy and back"></p>
 <p>Both styles side by side, in a git checkout. This one is a picture; it doesn't animate.</p>
 <p><img src="{{ '/assets/chief-prompt-styles.png' | relative_url }}?v=2" alt="The chief and legacy prompt styles in a git checkout, each on two lines"></p>
-<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them.</p>
+<p>The git marks: <code>*</code> changed, <code>+</code> staged, <code>$</code> stashed, <code>%</code> untracked, and <code>&lt;</code> <code>&gt;</code> <code>=</code> behind, ahead or even with upstream. <code>chief.git_legend</code> explains them, for whatever draws your prompt: Chief's <code>chief</code> or <code>legacy</code> style, or Starship (its symbols, read from your Starship config).</p>
 <p><img src="{{ '/assets/chief-demo-legend.gif' | relative_url }}?v=11" alt="chief.git_legend explaining git prompt colors and symbols"></p>
 <div class="chief-note">
 <p class="chief-note-label">A 12-hour clock (3:07p), and the host and user only over SSH or as root.</p>
