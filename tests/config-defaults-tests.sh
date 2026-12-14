@@ -477,6 +477,41 @@ pass_fail "chief.complete still offers the words not typed yet" "$( [[ "$out" ==
 out="$(lib_eval 'chief.complete mytools.vm start; complete -p mytools.vm 2>/dev/null || echo none')"
 pass_fail "chief.complete registers nothing while completion is off" "$( [[ "$out" == none ]]; echo $?)" "$out"
 
+# Command history (CHIEF_CFG_HISTORY): on by default, one setting turns it off, never lowers or removes what you set.
+hist_eval() { # <code> -> output, from an interactive bash with the library loaded and a throwaway HOME and history file
+    local th; th="$(mktemp -d)"
+    NO_COLOR=1 CHIEF_PATH="$PROJECT_ROOT" CHIEF_CONFIG=/dev/null HOME="$th" "$BASH" --norc --noprofile -i -c '
+        source "$CHIEF_PATH/VERSION"; source "$CHIEF_PATH/libs/core/chief_library.sh" >/dev/null 2>&1
+        HISTFILE="$HOME/h"; unset HISTSIZE HISTFILESIZE HISTCONTROL HISTTIMEFORMAT PROMPT_COMMAND; shopt -u histappend
+        eval "$1"' _ "$1" </dev/null 2>&1
+    rm -rf "$th"
+}
+out="$(hist_eval '__chief_history_apply; shopt -q histappend && echo ha=1; echo "size=$HISTSIZE file=$HISTFILESIZE ctl=$HISTCONTROL fmt=[$HISTTIMEFORMAT] pc=[$PROMPT_COMMAND]"')"
+pass_fail "history: on by default, with no setting in the config: histappend, sizes, HISTCONTROL, time format and the save hook" \
+    "$( [[ "$out" == *"ha=1"* && "$out" == *"size=100000 file=200000"* && "$out" == *"ctl=ignoredups:erasedups"* && "$out" == *"fmt=[%F %T  ]"* && "$out" == *"pc=[__chief_history_save]"* ]]; echo $?)" "$out"
+out="$(hist_eval 'CHIEF_CFG_HISTORY=false; __chief_history_apply; shopt -q histappend && echo ha=1 || echo ha=0; echo "size=${HISTSIZE-unset} ctl=${HISTCONTROL-unset} fmt=${HISTTIMEFORMAT-unset} pc=[${PROMPT_COMMAND-}]"')"
+pass_fail "history: CHIEF_CFG_HISTORY=false changes nothing" \
+    "$( [[ "$out" == *"ha=0"* && "$out" == *"size=unset ctl=unset fmt=unset pc=[]"* ]]; echo $?)" "$out"
+out="$(lib_eval '__chief_history_apply; shopt -q histappend && echo ha=1 || echo ha=0; echo "pc=[${PROMPT_COMMAND-}]"')"
+pass_fail "history: a non-interactive shell is left alone" "$( [[ "$out" == *"ha=0"* && "$out" == *"pc=[]"* ]]; echo $?)" "$out"
+out="$(hist_eval 'HISTSIZE=500000; HISTFILESIZE=-1; HISTCONTROL=ignorespace; HISTTIMEFORMAT="%T "; __chief_history_apply; echo "size=$HISTSIZE file=$HISTFILESIZE ctl=$HISTCONTROL fmt=[$HISTTIMEFORMAT]"')"
+pass_fail "history: a bigger size, unlimited, your HISTCONTROL entries and your time format are kept" \
+    "$( [[ "$out" == *"size=500000 file=-1"* && "$out" == *"ctl=ignorespace:ignoredups:erasedups"* && "$out" == *"fmt=[%T ]"* ]]; echo $?)" "$out"
+out="$(hist_eval 'HISTCONTROL=ignoreboth; __chief_history_apply; echo "ctl=$HISTCONTROL"')"
+pass_fail "history: ignoreboth already covers ignoredups, so only erasedups is added" "$( [[ "$out" == *"ctl=ignoreboth:erasedups"* ]]; echo $?)" "$out"
+out="$(hist_eval '__chief_history_apply; __chief_history_apply; echo "pc=[$PROMPT_COMMAND]"')"
+pass_fail "history: running it twice (chief.reload) adds the save hook once" "$( [[ "$out" == *"pc=[__chief_history_save]"* ]]; echo $?)" "$out"
+out="$(hist_eval 'PROMPT_COMMAND="direnv_hook"; __chief_history_apply; echo "pc=[$PROMPT_COMMAND]"')"
+pass_fail "history: the save hook goes in front of an existing PROMPT_COMMAND, which stays" "$( [[ "$out" == *"pc=[__chief_history_save; direnv_hook]"* ]]; echo $?)" "$out"
+out="$(hist_eval 'PROMPT_COMMAND=(one two); __chief_history_apply; echo "pc=[${PROMPT_COMMAND[*]}] n=${#PROMPT_COMMAND[@]}"')"
+pass_fail "history: the save hook goes first in an array PROMPT_COMMAND, the others stay in order" "$( [[ "$out" == *"pc=[__chief_history_save one two] n=3"* ]]; echo $?)" "$out"
+out="$(hist_eval 'false; __chief_history_save; echo "rc=$?"; true; __chief_history_save; echo "rc=$?"')"
+pass_fail "history: the save hook keeps the previous exit status" "$( [[ "$out" == *"rc=1"*"rc=0"* ]]; echo $?)" "$out"
+out="$(hist_eval '__chief_history_apply; history -s "echo saved-before-a-crash"; __chief_history_save; grep -c "echo saved-before-a-crash" "$HISTFILE"')"
+pass_fail "history: the save hook writes the command to the history file at once" "$( [[ "${out##*$'\n'}" == 1 ]]; echo $?)" "$out"
+pass_fail "history: the config template turns it on, and says what it adds" \
+    "$( grep -qx 'CHIEF_CFG_HISTORY=true' "$PROJECT_ROOT/templates/chief_config_template.sh" && grep -q 'histappend' "$PROJECT_ROOT/templates/chief_config_template.sh"; echo $?)"
+
 # Free-form values: versions, SSH hosts/keys, git branches and tags (no network on Tab).
 out="$(lib_eval 'echo "[$(__chief_complete_versions v3.3.1)]"')"
 pass_fail "complete versions: next patch, minor and major after a release" \

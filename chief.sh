@@ -161,6 +161,10 @@ else
   fi
 fi
 
+# Command history that survives tabs, crashes and restarts (CHIEF_CFG_HISTORY, on by default).
+# Before the prompt block, so Chief's prompt builder still ends up last in PROMPT_COMMAND.
+__chief_history_apply
+
 # Apply prompt configuration
 if __chief_true "${CHIEF_CFG_PROMPT}"; then
   # Apply either a short (current dir) prompt or full (full path) one

@@ -257,6 +257,22 @@ CHIEF_CFG_COLORED_LS=false
 # Off by default. A command that already has a completion (yours, bash-completion's) keeps it.
 CHIEF_CFG_COMPLETION=false
 
+# Keep your command history across tabs, crashes and restarts. On by default; false leaves bash's own
+# history settings alone. Why: bash writes ~/.bash_history only when a shell exits, and (without
+# histappend) the last shell to exit replaces the file, so commands from other tabs, or from a shell that
+# was killed or force-quit, are lost.
+# What it adds. Anything you already set is kept; values you made bigger are never lowered:
+#   histappend   shells add to ~/.bash_history instead of replacing it
+#   history -a   every command is appended to the file as you run it (a PROMPT_COMMAND hook that keeps $?),
+#                so a crash or a closed terminal loses nothing
+#   HISTSIZE=100000, HISTFILESIZE=200000   (bash's default is 500)
+#   HISTCONTROL  adds ignoredups and erasedups: a repeated command is kept once
+#   HISTTIMEFORMAT='%F %T  '   only when you haven't set it: `history` shows when each command ran
+# Other open tabs still don't see each other's new commands until a new shell starts (that needs
+# `history -n`, which makes the up-arrow list jump around, so Chief leaves it out).
+# Applied when a terminal starts: open a new terminal after changing it.
+CHIEF_CFG_HISTORY=true
+
 # If set to true, chief.config set will prompt for confirmation before modifying config file.
 # Set to false for non-interactive operation by default (useful for automation/scripts).
 # Individual commands can still use --yes to skip prompts regardless of this setting.

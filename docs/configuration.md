@@ -89,6 +89,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_SHORT_PATH` | `false` | Show only current directory name in prompt |
 | `CHIEF_CFG_COLORED_LS` | `false` | Colorize ls command output |
 | `CHIEF_CFG_COMPLETION` | `false` | Tab completion for `chief.*` commands (Bash 4+). See [Tab completion](#tab-completion) |
+| `CHIEF_CFG_HISTORY` | `true` | Keep your command history across tabs, crashes and restarts. See [Command history](#command-history) |
 | `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config set` |
 | `CHIEF_CFG_CONFIG_UPDATE_BACKUP` | `true` | Create backups during config updates (only when changes made) |
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
@@ -308,6 +309,28 @@ It needs Bash 4 or newer and applies right away (Chief reloads). Then Tab comple
 - **`chief.secrets`**: `edit load save status forget`, then each one's options.
 
 The alias form completes the same way (`cf.config set <Tab>`). Anything else falls back to file names. A command that already has a completion (yours, or bash-completion's) keeps it. Turning it off (`chief.config set completion false`) removes only the completions Chief added. Plugins can add their own words with `chief.complete` (see [Plugin development](plugin-development.md#tab-completion-for-your-commands)).
+
+### Command history
+
+Bash saves `~/.bash_history` only when a shell exits, and without `histappend` the last shell to exit replaces the file. So commands from other tabs, or from a shell that was killed or force-quit, are often missing after a restart. `CHIEF_CFG_HISTORY` is on by default and fixes that. It needs no setup: an existing config without the setting gets it too.
+
+What it adds when a terminal starts (and on `chief.reload`):
+
+- **`histappend`**: shells add to the file instead of replacing it.
+- **A save before every prompt** (`history -a` in `PROMPT_COMMAND`): each command reaches the file as you run it, so a crash or a closed terminal loses nothing. The hook gives your last command's exit status back untouched, so other prompt hooks and the prompt still see it.
+- **`HISTSIZE=100000` and `HISTFILESIZE=200000`** (bash's default is 500).
+- **`ignoredups` and `erasedups` in `HISTCONTROL`**: a repeated command is kept once.
+- **`HISTTIMEFORMAT='%F %T  '`**, only when you haven't set it: `history` shows when each command ran.
+
+What it leaves alone: anything you already set stays, and a size you set higher is never lowered. Other open tabs still don't see each other's new commands until a new shell starts (that takes `history -n`, which makes the up-arrow list jump around, so Chief leaves it out). Non-interactive shells are untouched.
+
+To turn it all off and use bash's own history settings:
+
+```bash
+chief.config set history false
+```
+
+It applies when a terminal starts, so open a new one. `chief.reload` applies it in the current terminal when it is on, but can't undo it once on.
 
 ### Personal Plugin Sync
 

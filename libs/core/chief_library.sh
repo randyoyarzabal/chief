@@ -3377,6 +3377,49 @@ function __chief_prompt_keep_last() {
   return 0
 }
 
+# PROMPT_COMMAND hook for CHIEF_CFG_HISTORY: append the commands run since the last prompt to the
+# history file, so a crash, a force-quit or a closed tab loses nothing. Gives $? back untouched, so
+# the other hooks and the prompt still see your last command's exit status.
+function __chief_history_save() {
+  local rc=$?
+  history -a 2>/dev/null
+  return $rc
+}
+
+# CHIEF_CFG_HISTORY (default true): keep command history across tabs, crashes and restarts. Bash writes
+# the history file only when a shell exits, and without histappend the last shell to exit replaces it.
+# Adds histappend, a per-prompt `history -a`, bigger HISTSIZE/HISTFILESIZE, ignoredups and erasedups in
+# HISTCONTROL, and HISTTIMEFORMAT when it is unset. Never lowers a size you set higher, never removes
+# anything you set, and does nothing in a non-interactive shell. Safe to run twice (chief.reload).
+function __chief_history_apply() {
+  __chief_true "${CHIEF_CFG_HISTORY:-true}" || return 0
+  [[ $- == *i* ]] || return 0
+  shopt -s histappend
+  local pair name want
+  for pair in HISTSIZE:100000 HISTFILESIZE:200000; do
+    name="${pair%%:*}" want="${pair#*:}"
+    # Unset, or a smaller number: raise it. A bigger number, or anything else (negative = unlimited): keep.
+    if [[ -z "${!name+x}" ]] || { [[ "${!name}" =~ ^[0-9]+$ ]] && (( ${!name} < want )); }; then
+      printf -v "$name" '%s' "$want"
+    fi
+  done
+  local ctl
+  for ctl in ignoredups erasedups; do
+    [[ ":${HISTCONTROL:-}:" == *":${ctl}:"* || ":${HISTCONTROL:-}:" == *":ignoreboth:"* && $ctl == ignoredups ]] ||
+      HISTCONTROL="${HISTCONTROL:+${HISTCONTROL}:}${ctl}"
+  done
+  [[ -n "${HISTTIMEFORMAT+x}" ]] || HISTTIMEFORMAT='%F %T  '
+  # The save hook goes first in PROMPT_COMMAND, once (chief.reload doesn't add it again).
+  if [[ "${PROMPT_COMMAND[*]:-}" != *__chief_history_save* ]]; then
+    if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+      PROMPT_COMMAND=("__chief_history_save" "${PROMPT_COMMAND[@]}")
+    else
+      PROMPT_COMMAND="__chief_history_save${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
+    fi
+  fi
+  return 0
+}
+
 # Runs before every prompt (PROMPT_COMMAND) and sets PS1.
 function __chief_build_git_prompt() {
   # First: keep the exit status of your last command, and give it back at the end, so other
@@ -6015,6 +6058,7 @@ function __chief_config_reload_cant_apply() {
     CHIEF_CFG_BANNER|CHIEF_CFG_HINTS|CHIEF_CFG_CHECK_UPDATES|CHIEF_CFG_BASH_WARN|CHIEF_CFG_STARTUP_STEPS) return 0 ;;
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
+    CHIEF_CFG_HISTORY) return 0 ;;
   esac
   return 1
 }
@@ -6034,6 +6078,8 @@ function __chief_config_restart_note() {
       note="$1 is used when a terminal starts and by chief.reload, so no reload was done now. To load keys now, run: chief.ssh_load-keys" ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE)
       note="$1 is used when a terminal starts, so no reload was done now. To load secrets in this terminal, run: chief.secrets load. If ~/.bash_profile also loads them, remove that line." ;;
+    CHIEF_CFG_HISTORY)
+      note="$1 is applied when a terminal starts. Open a new terminal to see the change (to turn it on in this one, run: chief.reload)." ;;
   esac
   [[ -n "$note" ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${note}"
   return 0
@@ -9781,6 +9827,7 @@ ${CHIEF_COLOR_YELLOW}Not reloaded (open a new terminal instead):${CHIEF_NO_COLOR
 - ls colors: CHIEF_CFG_COLORED_LS
 - Start-up only: CHIEF_CFG_BANNER, HINTS, CHECK_UPDATES, BASH_WARN
 - Commands from a previous CHIEF_CFG_ALIAS stay until a new terminal
+- Turning CHIEF_CFG_HISTORY off (turning it on, or a Chief update that adds it, does apply now)
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help    Show this help
@@ -9805,6 +9852,8 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   __CHIEF_LOAD_NOTES=()
   __chief_load_library
   unset __CHIEF_LOAD_COLLECT
+  # An update that adds the history setting reaches this shell now, not only the next terminal.
+  __chief_history_apply
   # Strip color codes from collected lines for the step detail.
   plain() { printf '%s' "$1" | sed $'s/\033\\[[0-9;]*m//g'; }
 
