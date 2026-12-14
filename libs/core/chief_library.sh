@@ -2889,6 +2889,7 @@ function __chief.hints_text() {
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_style legacy${CHIEF_NO_COLOR} for Chief's original prompt (${CHIEF_COLOR_GREEN}chief${CHIEF_NO_COLOR} is the default)"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set prompt_host auto${CHIEF_NO_COLOR} / ${CHIEF_COLOR_GREEN}prompt_user auto${CHIEF_NO_COLOR} to show them only over SSH or as root"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set completion true${CHIEF_NO_COLOR} for Tab completion of chief.* commands (Bash 4+)"
+    echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config set blesh true${CHIEF_NO_COLOR} for type-ahead suggestions as you type, like zsh (ble.sh)"
     echo -e "- ${CHIEF_COLOR_GREEN}${cmd_prefix}config list${CHIEF_NO_COLOR} to see every setting, its value in effect and where it comes from"
     echo ""
     echo -e "${CHIEF_COLOR_YELLOW}Plugin Management:${CHIEF_NO_COLOR}"
@@ -3420,6 +3421,129 @@ function __chief_history_apply() {
   return 0
 }
 
+# ble.sh (Bash Line Editor, https://github.com/akinomyoga/ble.sh): type-ahead suggestions as you
+# type, like zsh-autosuggestions (CHIEF_CFG_BLESH, off by default). chief.sh sources ble.sh at start-up
+# and attaches it last; these helpers find, install and set it up. ble.sh has to be sourced at the
+# top level of a start-up file, not inside a function, so the source itself is in chief.sh.
+
+# Where Chief installs ble.sh: ${XDG_DATA_HOME:-~/.local/share}/blesh (ble.sh's own default).
+function __chief_blesh_dir() {
+  echo "${XDG_DATA_HOME:-$HOME/.local/share}/blesh"
+}
+
+# The ble.sh to load: Chief's install, or one a package manager put in a standard place.
+# Prints nothing (and returns 1) when there is none.
+function __chief_blesh_file() {
+  local f
+  for f in "$(__chief_blesh_dir)/ble.sh" /opt/homebrew/share/blesh/ble.sh /usr/local/share/blesh/ble.sh \
+           /usr/share/blesh/ble.sh; do
+    [[ -f "$f" ]] && { echo "$f"; return 0; }
+  done
+  return 1
+}
+
+# 0 when this shell should load ble.sh: the setting is on, the shell is interactive with a real
+# terminal (not TERM=dumb, not a pipe), and Bash is 4 or newer (ble.sh's suggestions need it).
+function __chief_blesh_wanted() {
+  __chief_true "${CHIEF_CFG_BLESH:-false}" || return 1
+  [[ $- == *i* && -t 0 && -t 1 ]] || return 1
+  [[ -n "${TERM:-}" && "${TERM}" != dumb ]] || return 1
+  (( BASH_VERSINFO[0] >= 4 ))
+}
+
+# 0 when ble.sh is loaded in this shell (sourced; it may not be attached yet).
+function __chief_blesh_active() {
+  [[ -n "${BLE_VERSION:-}" ]] && declare -F bleopt >/dev/null
+}
+
+# A command Chief can run to install a missing tool, for this machine's package manager.
+# Usage: __chief_blesh_pkg_cmd <package for brew> <package for apt> <package for dnf/yum>
+function __chief_blesh_pkg_cmd() {
+  if command -v brew >/dev/null 2>&1; then echo "brew install $1"
+  elif command -v apt-get >/dev/null 2>&1; then echo "sudo apt-get install -y $2"
+  elif command -v dnf >/dev/null 2>&1; then echo "sudo dnf install -y $3"
+  elif command -v yum >/dev/null 2>&1; then echo "sudo yum install -y $3"
+  fi
+}
+
+# Download ble.sh's nightly release and install it into __chief_blesh_dir (no build tools needed).
+# Uses __CHIEF_BLESH_FETCH (curl or wget). Quiet; the caller shows the progress.
+function __chief_blesh_download() {
+  local url="https://github.com/akinomyoga/ble.sh/releases/download/nightly/ble-nightly.tar.xz"
+  local tmp rc=1 dest
+  dest="$(__chief_blesh_dir)"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-blesh.XXXXXX")" || return 1
+  if [[ "${__CHIEF_BLESH_FETCH:-curl}" == curl ]]; then
+    curl -fsSL -o "$tmp/ble.tar.xz" "$url"
+  else
+    wget -q -O "$tmp/ble.tar.xz" "$url"
+  fi &&
+    tar -xJf "$tmp/ble.tar.xz" -C "$tmp" &&
+    [[ -f "$tmp/ble-nightly/ble.sh" ]] &&
+    bash "$tmp/ble-nightly/ble.sh" --install "${dest%/blesh}" &&
+    [[ -f "$dest/ble.sh" ]] && rc=0
+  [[ "$tmp" == */chief-blesh.* ]] && rm -rf -- "$tmp"
+  return $rc
+}
+
+# Install ble.sh. It needs curl or wget, and a tar that reads .xz (macOS's does; on Linux, the xz
+# package). A missing tool is installed with the package manager: after asking in a terminal, or
+# right away with --yes. Without a package manager it says what to install. Then the download runs
+# behind a spinner. Usage: __chief_blesh_install [--yes]
+function __chief_blesh_install() {
+  local yes=false; [[ "${1:-}" == --yes ]] && yes=true
+  local need="" cmd="" answer=""
+  __CHIEF_BLESH_FETCH=""
+  if command -v curl >/dev/null 2>&1; then __CHIEF_BLESH_FETCH=curl
+  elif command -v wget >/dev/null 2>&1; then __CHIEF_BLESH_FETCH=wget
+  else need="curl"; cmd="$(__chief_blesh_pkg_cmd curl curl curl)"
+  fi
+  if [[ -z "$need" ]] && ! command -v xz >/dev/null 2>&1 && ! tar --version 2>/dev/null | grep -qi bsdtar; then
+    need="xz"; cmd="$(__chief_blesh_pkg_cmd xz xz-utils xz)"
+  fi
+  if [[ -n "$need" ]]; then
+    echo -e "${CHIEF_COLOR_YELLOW}ble.sh:${CHIEF_NO_COLOR} installing it needs ${need}, which isn't installed." >&2
+    if [[ -z "$cmd" ]]; then
+      echo "  Install ${need} with your package manager, then open a new terminal." >&2
+      return 1
+    fi
+    if $yes; then answer=y
+    elif [[ -t 0 ]]; then read -r -p "Install it now (${cmd})? [y/N] " answer
+    fi
+    if [[ ! "$answer" =~ ^[Yy] ]] || ! $cmd; then
+      echo "  To install it: ${cmd}  (then open a new terminal)" >&2
+      return 1
+    fi
+    [[ "$need" == curl ]] && __CHIEF_BLESH_FETCH=curl
+  fi
+  if ! __chief_spin "Installing ble.sh (type-ahead suggestions)..." "__chief_blesh_download"; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} could not install ble.sh into $(__chief_tilde "$(__chief_blesh_dir)"). Check the network, or install it yourself: https://github.com/akinomyoga/ble.sh#installation" >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_GREEN}Installed${CHIEF_NO_COLOR} ble.sh in $(__chief_tilde "$(__chief_blesh_dir)"). Update it later with: ble-update" >&2
+  return 0
+}
+
+# The ble.sh to source at start-up, installing it first when it's missing. Prints the file, or
+# nothing (returns 1) when it's still missing. Messages go to stderr.
+function __chief_blesh_ensure() {
+  __chief_blesh_file && return 0
+  __chief_blesh_install >&2 || return 1
+  __chief_blesh_file
+}
+
+# After ble.sh is sourced, before it attaches: Chief's defaults, unless ~/.blerc sets its own.
+# Suggestions in plain dim gray like zsh-autosuggestions (ble.sh's own default is dark text on a
+# light gray background, which stands out on a dark terminal).
+function __chief_blesh_setup() {
+  local blerc="${HOME}/.blerc"
+  [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/blesh/init.sh" ]] && blerc="${XDG_CONFIG_HOME:-$HOME/.config}/blesh/init.sh"
+  if ! grep -q 'auto_complete' "$blerc" 2>/dev/null; then
+    ble-face -s auto_complete fg=244 2>/dev/null
+  fi
+  return 0
+}
+
 # Runs before every prompt (PROMPT_COMMAND) and sets PS1.
 function __chief_build_git_prompt() {
   # First: keep the exit status of your last command, and give it back at the end, so other
@@ -3510,9 +3634,10 @@ function __chief_prompt_legacy() {
   else
     PS1="${info}${end}"
   fi
-  # No right side here: put back readline's own settings if the chief style had set one.
-  __CHIEF_RP_RAW=""
-  __chief_prompt_right_set
+  # No right side here: put back readline's own settings (or ble.sh's right prompt) if the chief
+  # style had set one.
+  __CHIEF_RP_RAW="" __CHIEF_RP_PS1=""
+  __chief_prompt_right_apply
 }
 
 
@@ -3628,7 +3753,7 @@ function __chief_prompt_draw() {
     if ((rc == 0)); then charc="\\[${e}[38;5;76m\\]"; else charc="\\[${e}[38;5;160m\\]"; fi
   fi
   local prompt_char="${charc}${char}${rst} "
-  __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=0
+  __CHIEF_RP_RAW="" __CHIEF_RP_W=0 __CHIEF_RP_LW=0 __CHIEF_RP_PS1=""
   if $multi; then
     local tc="" bc=""
     [[ -n "$top" ]] && { tc="$(printf '\\[%s[38;5;244m\\]' "$e")${top}${rst}"; bc="$(printf '\\[%s[38;5;244m\\]' "$e")${bottom}${rst}"; }
@@ -3647,8 +3772,12 @@ function __chief_prompt_draw() {
     # redraw (completion lists, C-l) and which a key binding can change: after each history
     # key it is set again for the recalled line, and left empty when that line would reach it
     # (__chief_prompt_right_keys). Typing over it hides it until the next prompt or history key.
+    # With ble.sh loaded, it draws the right side itself (bleopt prompt_rps1, the same PS1 text),
+    # and readline's mode strings and key bindings aren't used.
     __CHIEF_RP_LW=$((w_l + 1 + ${#char} + 1))
-    if ((n > 0)); then
+    if ((n > 0)) && __chief_blesh_active; then
+      __CHIEF_RP_PS1="$rside"
+    elif ((n > 0)); then
       # Text only: the \[ \] markers are PS1's, and the mode string has its own.
       local lb='\[' rb='\]' raw ix; raw="${rside//"$lb"/}"; raw="${raw//"$rb"/}"
       for ((ix = ${#__CHIEF_PS[@]} - 1; ix >= 0; ix--)); do
@@ -3659,6 +3788,16 @@ function __chief_prompt_draw() {
       [[ "${__CHIEF_RP_KEYS:-}" == 2 ]] || __chief_prompt_right_keys
     fi
     PS1="${left} ${prompt_char}"
+  fi
+  __chief_prompt_right_apply
+}
+
+# Shows the single-line prompt's right side: ble.sh's right prompt when ble.sh is loaded,
+# else readline's mode strings (__chief_prompt_right_set).
+function __chief_prompt_right_apply() {
+  if __chief_blesh_active; then
+    bleopt prompt_rps1="${__CHIEF_RP_PS1:-}" 2>/dev/null
+    return 0
   fi
   __chief_prompt_right_set
 }
@@ -5653,6 +5792,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   SHORT_PATH                Show short paths in prompt (true/false)
   COLORED_LS                Enable colored ls output (true/false)
   COMPLETION                Tab completion for chief.* commands (true/false, Bash 4+)
+  BLESH                     Type-ahead suggestions as you type, from ble.sh (true/false, Bash 4+)
   SSH_KEYS_PATH             Path to SSH keys directory (keys must end in .key)
   SSH_KEY_LIMIT_WARN        Warn when ssh would offer more keys than a server may accept (true/false)
   ALIAS                     Custom alias for chief commands
@@ -6059,6 +6199,7 @@ function __chief_config_reload_cant_apply() {
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
     CHIEF_CFG_HISTORY) return 0 ;;
+    CHIEF_CFG_BLESH) return 0 ;;
   esac
   return 1
 }
@@ -6080,6 +6221,17 @@ function __chief_config_restart_note() {
       note="$1 is used when a terminal starts, so no reload was done now. To load secrets in this terminal, run: chief.secrets load. If ~/.bash_profile also loads them, remove that line." ;;
     CHIEF_CFG_HISTORY)
       note="$1 is applied when a terminal starts. Open a new terminal to see the change (to turn it on in this one, run: chief.reload)." ;;
+    CHIEF_CFG_BLESH)
+      if __chief_true "${CHIEF_CFG_BLESH:-false}"; then
+        # Install now (when missing), so the next terminal starts without the download.
+        if __chief_blesh_file >/dev/null || __chief_blesh_install; then
+          note="Type-ahead suggestions (ble.sh) start in the next new terminal. Right arrow or Ctrl+F takes a suggestion, Alt+F one word of it."
+        else
+          note="ble.sh isn't installed yet. A new terminal tries again, or install it yourself: https://github.com/akinomyoga/ble.sh#installation"
+        fi
+      else
+        note="ble.sh stays loaded in this terminal (ble-detach turns it off here). New terminals won't load it."
+      fi ;;
   esac
   [[ -n "$note" ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${note}"
   return 0
@@ -10222,6 +10374,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_USER${CHIEF_NO_COLOR}          Show the user: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}SHORT_PATH${CHIEF_NO_COLOR}           Show short paths in prompt (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}COMPLETION${CHIEF_NO_COLOR}           Tab completion for chief.* commands (true/false, Bash 4+)"
+  echo -e "  ${CHIEF_COLOR_GREEN}BLESH${CHIEF_NO_COLOR}                Type-ahead suggestions as you type, from ble.sh (true/false, Bash 4+)"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Environment Variables:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}CHIEF_HOST${CHIEF_NO_COLOR}           Override hostname display in prompt (export CHIEF_HOST=\"my-server\")"

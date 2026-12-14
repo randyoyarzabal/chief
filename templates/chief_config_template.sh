@@ -273,6 +273,15 @@ CHIEF_CFG_COMPLETION=false
 # Applied when a terminal starts: open a new terminal after changing it.
 CHIEF_CFG_HISTORY=true
 
+# Type-ahead suggestions as you type, like zsh-autosuggestions: the rest of a command from your
+# history (or a completion) shows in gray after the cursor; Right arrow or Ctrl+F takes it, Alt+F
+# one word of it. From ble.sh (Bash Line Editor, https://github.com/akinomyoga/ble.sh), which
+# replaces readline in interactive terminals (Bash 4 or newer). Off by default. When on, Chief
+# installs ble.sh the first time (into ~/.local/share/blesh; it needs curl or wget, and xz on
+# Linux, which Chief offers to install) and loads it in new terminals. Your ~/.blerc still applies.
+# Update ble.sh with: ble-update
+CHIEF_CFG_BLESH=false
+
 # If set to true, chief.config set will prompt for confirmation before modifying config file.
 # Set to false for non-interactive operation by default (useful for automation/scripts).
 # Individual commands can still use --yes to skip prompts regardless of this setting.

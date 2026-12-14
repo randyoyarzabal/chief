@@ -350,6 +350,19 @@ out="$(pstyle '__chief_prompt_right_ok() { return 1; }; CHIEF_CFG_PROMPT_STYLE=c
 pass_fail "Prompt: on Bash older than 4.4 chief has no right side (the status leads the left)" "$( [[ "$out" == *"PS=[✘ 2]"* && "$out" != *'\A'* ]]; echo $?)" "$out"
 out="$(pstyle 'CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_GIT_PROMPT=true; __git_ps1() { PS1="$1 (main)$2"; }')"
 pass_fail "Prompt: legacy shows git through git-prompt.sh" "$( [[ "$out" == *'PS1=[\u@box:\w (main)\$ ]'* ]]; echo $?)" "$out"
+
+# Type-ahead suggestions (CHIEF_CFG_BLESH): off by default, never outside a terminal, right side through ble.sh.
+pass_fail "ble.sh: the template has CHIEF_CFG_BLESH=false" \
+    "$(grep -q '^CHIEF_CFG_BLESH=false$' "$PROJECT_ROOT/templates/chief_config_template.sh"; echo $?)"
+out="$(lib_eval '__chief_blesh_wanted; echo "off=$?"; CHIEF_CFG_BLESH=true; __chief_blesh_wanted; echo "noterm=$?"')"
+pass_fail "ble.sh: not loaded by default, nor without a terminal" "$( [[ "$out" == *"off=1"*"noterm=1"* ]]; echo $?)" "$out"
+out="$(lib_eval 'XDG_DATA_HOME="$(mktemp -d)"; mkdir "$XDG_DATA_HOME/blesh"; touch "$XDG_DATA_HOME/blesh/ble.sh"; __chief_blesh_file | sed "s|^$XDG_DATA_HOME|X|"')"
+pass_fail "ble.sh: Chief's own install is found first" "$( [[ "$out" == "X/blesh/ble.sh" ]]; echo $?)" "$out"
+out="$(pstyle 'BLE_VERSION=0.4; bleopt() { echo "bleopt $*"; }; CHIEF_CFG_PROMPT_STYLE=chief; CHIEF_CFG_PROMPT_RIGHT=true; ( exit 4 )')"
+pass_fail "ble.sh: the right side goes to prompt_rps1 (status and clock)" \
+    "$( [[ "$out" == *'bleopt prompt_rps1='*'${__CHIEF_PS['*'\A'* && "$out" == *"PS=[✘ 4]"* ]]; echo $?)" "$out"
+out="$(pstyle 'BLE_VERSION=0.4; bleopt() { echo "bleopt $*"; }; CHIEF_CFG_PROMPT_STYLE=legacy; CHIEF_CFG_PROMPT_RIGHT=true')"
+pass_fail "ble.sh: legacy clears the right side" "$( [[ "$(grep 'bleopt' <<<"$out")" == "bleopt prompt_rps1=" ]]; echo $?)" "$out"
 out="$(env -u CHIEF_PATH -u CHIEF_CONFIG "$BASH" -c 'source "$1/chief.sh"; echo "rc=$?"; echo CONTINUED' _ "$PROJECT_ROOT" </dev/null 2>&1)"
 pass_fail "source chief.sh without CHIEF_PATH/CHIEF_CONFIG returns 1 and the shell goes on" \
     "$( [[ "$out" == *"rc=1"*"CONTINUED"* ]]; echo $?)" "$out"

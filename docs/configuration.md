@@ -90,6 +90,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_COLORED_LS` | `false` | Colorize ls command output |
 | `CHIEF_CFG_COMPLETION` | `false` | Tab completion for `chief.*` commands (Bash 4+). See [Tab completion](#tab-completion) |
 | `CHIEF_CFG_HISTORY` | `true` | Keep your command history across tabs, crashes and restarts. See [Command history](#command-history) |
+| `CHIEF_CFG_BLESH` | `false` | Type-ahead suggestions from history as you type, like zsh-autosuggestions (ble.sh, Bash 4+). See [Type-ahead suggestions](#type-ahead-suggestions-blesh) |
 | `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config set` |
 | `CHIEF_CFG_CONFIG_UPDATE_BACKUP` | `true` | Create backups during config updates (only when changes made) |
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
@@ -331,6 +332,21 @@ chief.config set history false
 ```
 
 It applies when a terminal starts, so open a new one. `chief.reload` applies it in the current terminal when it is on, but can't undo it once on.
+
+### Type-ahead suggestions (ble.sh)
+
+Chief can suggest the rest of a command from your history as you type, in gray, like zsh-autosuggestions. It uses [ble.sh](https://github.com/akinomyoga/ble.sh) (Bash Line Editor) and is off by default:
+
+```bash
+chief.config set blesh true
+```
+
+- **Accept** the whole suggestion with Right arrow, Ctrl+F or End; one word of it with Alt+F. Keep typing to ignore it.
+- **Install:** if ble.sh isn't found (in `~/.local/share/blesh`, or a Homebrew or system copy), Chief downloads the nightly build into `~/.local/share/blesh`. That needs `curl` or `wget`, and `xz` on Linux; if one is missing, Chief offers your package manager's command first. Update it later with `ble-update`.
+- **Starts in the next new terminal.** ble.sh must load when Bash starts, so turning it on or off doesn't change the terminal you're in (`ble-detach` turns it off there).
+- **Needs** Bash 4 or newer and an interactive terminal. Scripts, pipes and `TERM=dumb` sessions never load it.
+- **Your prompt stays the same,** right side included. ble.sh also colors the command line as you type (an unknown command shows red).
+- **Your own settings** in `~/.blerc` (or `~/.config/blesh/init.sh`) still apply. Chief only sets the suggestion color to gray, and not when your file sets `auto_complete` itself.
 
 ### Personal Plugin Sync
 

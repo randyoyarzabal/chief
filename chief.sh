@@ -105,6 +105,15 @@ __chief_check_bash_version
 __CHIEF_STARTUP=1
 __chief_load_library
 
+# Type-ahead suggestions (CHIEF_CFG_BLESH): load ble.sh without attaching it yet (that is last,
+# below). After the library, so the shared and personal settings count too. It has to be sourced
+# here at the top level, not from a function. Installs it the first time. Not again when chief.sh
+# is sourced a second time in the same shell.
+if [[ -z "${BLE_VERSION:-}" ]] && __chief_blesh_wanted; then
+  __chief_blesh_src="$(__chief_blesh_ensure)" && source -- "$__chief_blesh_src" --attach=none
+  unset __chief_blesh_src
+fi
+
 # With a shared repo, CHIEF_CFG_USER is required: warn (interactive shells) if it's missing.
 __chief_user_check
 
@@ -240,6 +249,14 @@ __chief_run_on_startup
 # Chief's prompt is on: if start-up (a plugin, an on_startup command) started a prompt tool
 # whose hook now runs after Chief's and would draw over it, make Chief's run last again.
 __chief_prompt_keep_last
+
+# Attach ble.sh (CHIEF_CFG_BLESH), after everything else has set up the shell. Before job
+# control comes back on: attaching starts helper processes, which macOS bash would otherwise
+# announce with "child setpgid: Operation not permitted".
+if __chief_blesh_active && [[ -z "${BLE_ATTACHED:-}" ]] && declare -F ble-attach >/dev/null; then
+  __chief_blesh_setup
+  ble-attach
+fi
 
 # Job control stayed off for start-up (see __chief_load_library) so macOS bash would not
 # print "child setpgid: Operation not permitted" for the SSH spinner, hostname, or
