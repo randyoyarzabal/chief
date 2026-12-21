@@ -1323,6 +1323,7 @@ function __chief_setting_values() {
       echo "any of: ${names}" ;;
     CHIEF_CFG_PLUGINS_DISABLED_USER) echo "names of your plugins (chief.plugin status)" ;;
     CHIEF_CFG_PROMPT_STYLE) echo "chief | legacy" ;;
+    CHIEF_CFG_BLESH_TAB_STYLE) echo "bash | menu" ;;
     CHIEF_CFG_PROMPT_HOST|CHIEF_CFG_PROMPT_USER) echo "always | never | auto (only over SSH or as root)" ;;
     CHIEF_CFG_PROMPT_CLOCK) echo "24 | 12" ;;
     CHIEF_CFG_DEFAULT_EDITOR_PATH) echo "an editor command, e.g. vim or nano" ;;
@@ -3541,7 +3542,160 @@ function __chief_blesh_setup() {
   if ! grep -q 'auto_complete' "$blerc" 2>/dev/null; then
     ble-face -s auto_complete fg=244 2>/dev/null
   fi
+  # Tab as in plain bash, unless the setting asks for ble.sh's menu or ~/.blerc binds Tab itself.
+  if [[ "${CHIEF_CFG_BLESH_TAB_STYLE:-bash}" != menu ]] && ! grep -Eq '(C-i|TAB)' "$blerc" 2>/dev/null; then
+    __chief_blesh_tab_style_apply
+  fi
   return 0
+}
+
+# Tab as in plain bash (CHIEF_CFG_BLESH_TAB_STYLE=bash): the first Tab completes as far as the
+# matches agree and shows no list; a second Tab in a row lists them. ble.sh's own Tab shows the
+# list at once, under the line, until you go on typing. A ble.sh widget, bound by
+# __chief_blesh_tab_style_apply.
+function ble/widget/chief/complete-bash {
+  if [[ "${LASTWIDGET:-}" == "${WIDGET:-}" ]]; then
+    ble/widget/complete show_menu
+    return
+  fi
+  # Keep the list hidden: ble.sh would draw it (scrolling the screen to make room) and the clear
+  # after would leave the prompt mid-screen. Then clear it, so the second Tab builds it anew.
+  local bleopt_complete_menu_complete_opts="${bleopt_complete_menu_complete_opts:-}:hidden"
+  ble/widget/complete insert_common
+  local rc=$?
+  ble/complete/menu/clear 2>/dev/null
+  return $rc
+}
+
+# Bind Tab (outside a suggestion) for CHIEF_CFG_BLESH_TAB_STYLE: bash, bash's Tab (above); menu,
+# ble.sh's own (complete). Waits for ble.sh's editing keys to load, or runs now if they have.
+function __chief_blesh_tab_style_apply() {
+  __chief_blesh_active && declare -F blehook/eval-after-load >/dev/null || return 1
+  local widget=chief/complete-bash
+  [[ "${CHIEF_CFG_BLESH_TAB_STYLE:-bash}" == menu ]] && widget=complete
+  blehook/eval-after-load keymap_emacs "ble-bind -m emacs -f C-i $widget; ble-bind -m emacs -f TAB $widget"
+}
+
+# Key names as this computer's keyboard prints them. Sets mod_ctrl and mod_alt.
+function __chief_blesh_key_names() {
+  if [[ "${PLATFORM:-}" == MacOS ]]; then mod_ctrl="Control" mod_alt="Option"
+  else mod_ctrl="Ctrl" mod_alt="Alt"
+  fi
+}
+
+function chief.blesh() {
+  local mod_ctrl mod_alt
+  __chief_blesh_key_names
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} chief.blesh [--keys | --update | --install]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Type-ahead suggestions as you type, like zsh-autosuggestions, from ble.sh (CHIEF_CFG_BLESH).
+With no option: the keys to use and how it's set up on this computer.
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  --keys      Every key bound while a suggestion shows, from ble.sh (yours included)
+  --update    Update ble.sh to its latest nightly (ble-update)
+  --install   Install ble.sh now (a new terminal with the setting on does this too)
+  -?, --help  Show this help
+
+${CHIEF_COLOR_BLUE}Settings:${CHIEF_NO_COLOR}
+  chief.config set blesh true              Turn it on (new terminals)
+  chief.config set blesh_tab_style menu    Tab lists matches at once (default bash: Tab Tab lists)
+
+${CHIEF_COLOR_BLUE}More:${CHIEF_NO_COLOR}
+  Your own ble.sh settings go in ~/.blerc. ble.sh's manual: https://github.com/akinomyoga/ble.sh/wiki"
+
+  case "${1:-}" in
+    -\?|--help) __chief_help_print "${USAGE}"; return 0 ;;
+    --keys)
+      if ! __chief_blesh_active; then
+        echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ble.sh isn't loaded in this terminal. Run chief.blesh to see why." >&2
+        return 1
+      fi
+      ble-import lib/core-complete 2>/dev/null
+      ble-bind -m auto_complete -P
+      return ;;
+    --update)
+      local f
+      if __chief_blesh_active && declare -F ble-update >/dev/null; then ble-update; return; fi
+      f="$(__chief_blesh_file)" || { echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} ble.sh isn't installed. Install it with: chief.blesh --install" >&2; return 1; }
+      bash "$f" --update
+      return ;;
+    --install)
+      if __chief_blesh_file >/dev/null; then
+        echo "ble.sh is already installed: $(__chief_tilde "$(__chief_blesh_file)"). Update it with: chief.blesh --update"
+        return 0
+      fi
+      __chief_blesh_install
+      return ;;
+    "") ;;
+    *) echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} unknown option: $1" >&2; __chief_help_print "${USAGE}"; return 1 ;;
+  esac
+
+  local on=false file="" blerc=""
+  __chief_true "${CHIEF_CFG_BLESH:-false}" && on=true
+  file="$(__chief_blesh_file)"
+  [[ -f "${HOME}/.blerc" ]] && blerc="${HOME}/.blerc"
+  [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/blesh/init.sh" ]] && blerc="${XDG_CONFIG_HOME:-$HOME/.config}/blesh/init.sh"
+  local g="${CHIEF_COLOR_GREEN}" c="${CHIEF_COLOR_CYAN}" y="${CHIEF_COLOR_YELLOW}" n="${CHIEF_NO_COLOR}"
+
+  echo -e "${y}Type-ahead suggestions (ble.sh)${n}"
+  echo
+  echo -e "${c}Keys while a gray suggestion shows:${n}"
+  local -a rows=("→  ${mod_ctrl}+F  ${mod_ctrl}+E|Take all of it")
+  rows+=("${mod_alt}+→  ${mod_alt}+F|Take one word" "${mod_ctrl}+J|Take it and run it"
+         "${mod_ctrl}+G|Dismiss it (or just keep typing)")
+  rows+=("Tab|Completes as usual (blesh_tab_style)")
+  # Padded by characters, not with printf (which counts bytes, and → is three).
+  local row key pad
+  for row in "${rows[@]}"; do
+    key="${row%%|*}"
+    printf -v pad '%*s' $(( 26 - ${#key} > 1 ? 26 - ${#key} : 1 )) ''
+    echo -e "  ${g}${key}${n}${pad}${row#*|}"
+  done
+  if [[ "${PLATFORM:-}" == MacOS ]]; then
+    echo -e "  ${mod_alt}+F needs \"Use Option as Meta key\" (Terminal: Settings > Profiles > Keyboard;"
+    echo -e "  iTerm2: Profiles > Keys, Left Option key: Esc+). Esc then F works either way."
+  else
+    echo -e "  Esc then F also takes one word, if ${mod_alt}+F doesn't reach the shell."
+  fi
+  echo
+  echo -e "${c}Settings:${n} ${CHIEF_COLOR_BLUE}(chief.config set <name> <value>)${n}"
+  local name val desc shown
+  for row in "blesh|CHIEF_CFG_BLESH|Type-ahead suggestions, in new terminals (true/false)" \
+             "blesh_tab_style|CHIEF_CFG_BLESH_TAB_STYLE|bash: Tab completes, Tab Tab lists; menu: Tab lists at once"; do
+    IFS='|' read -r name val desc <<<"$row"
+    if [[ $val == CHIEF_CFG_BLESH_TAB_STYLE ]]; then
+      shown="${!val:-bash}"
+    elif __chief_true "${!val:-false}"; then shown="true"
+    else shown="false"
+    fi
+    printf -v pad '%*s' $(( 18 - ${#name} )) ''
+    printf -v val '%-6s' "$shown"
+    echo -e "  ${name}${pad}${g}${val}${n} ${desc}"
+  done
+  echo
+  echo -e "${c}On this computer:${n}"
+  if __chief_blesh_active; then
+    echo -e "  This terminal:    ${g}loaded${n} (ble.sh ${BLE_VERSION})"
+  elif $on; then
+    echo -e "  This terminal:    not loaded. Open a new terminal (it needs Bash 4+ and a real terminal)."
+  else
+    echo -e "  This terminal:    not loaded"
+  fi
+  if [[ -n "$file" ]]; then
+    echo -e "  Installed:        $(__chief_tilde "$file")"
+  else
+    echo -e "  Installed:        no. A new terminal with the setting on installs it, or: ${g}chief.blesh --install${n}"
+  fi
+  if [[ -n "$blerc" ]]; then
+    echo -e "  Your ble.sh file: $(__chief_tilde "$blerc")"
+  else
+    echo -e "  Your ble.sh file: none yet (~/.blerc, read when ble.sh starts)"
+  fi
+  echo
+  echo -e "More: ${g}chief.blesh --keys${n} (every key), ${g}--update${n}, ${g}--help${n}"
+  echo -e "ble.sh's manual: https://github.com/akinomyoga/ble.sh/wiki"
 }
 
 # Runs before every prompt (PROMPT_COMMAND) and sets PS1.
@@ -5793,6 +5947,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   COLORED_LS                Enable colored ls output (true/false)
   COMPLETION                Tab completion for chief.* commands (true/false, Bash 4+)
   BLESH                     Type-ahead suggestions as you type, from ble.sh (true/false, Bash 4+)
+  BLESH_TAB_STYLE           How Tab completes: bash (Tab Tab lists, default) or menu (lists at once)
   SSH_KEYS_PATH             Path to SSH keys directory (keys must end in .key)
   SSH_KEY_LIMIT_WARN        Warn when ssh would offer more keys than a server may accept (true/false)
   ALIAS                     Custom alias for chief commands
@@ -5908,6 +6063,13 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
   if [[ -n "$layer" ]]; then
     # Only a line that's in effect counts; commented lines don't.
     previous_value="$(grep "^${config_var}=" "${target_cfg}" | tail -1 | cut -d'=' -f2-)"
+    # Lines inside a block (if chief.host_is ...) aren't changed here; say so before going on.
+    local block_lines
+    block_lines="$(__chief_config_block_lines "${config_var}" "${target_cfg}")"
+    if [[ -n "$block_lines" ]]; then
+      [[ -n "$previous_value" ]] || previous_value="<not set outside a block>"
+      __chief_config_block_note "${config_var}" "${target_cfg}" "$block_lines" "$layer"
+    fi
     [[ -n "$previous_value" ]] || previous_value="<not set>"
   elif grep -q "^${config_var}=" "${target_cfg}"; then
     previous_value=$(grep "^${config_var}=" "${target_cfg}" | cut -d'=' -f2-)
@@ -6073,7 +6235,7 @@ ${CHIEF_COLOR_MAGENTA}Notes:${CHIEF_NO_COLOR}
     echo -e "${CHIEF_COLOR_YELLOW}⚠${CHIEF_NO_COLOR} Could not verify the configuration change"
   fi
 
-  __chief_config_restart_note "${config_var}"
+  __chief_config_restart_note "${config_var}" "${typed_value}"
   if [[ -z "$layer" ]]; then
     __chief_config_layer_note "${config_var}" "${typed_value}"
     return 0
@@ -6170,6 +6332,27 @@ function __chief_config_layer_note() {
   for c in "${cmds[@]}"; do echo -e "  ${CHIEF_COLOR_GREEN}${c}${CHIEF_NO_COLOR}"; done
 }
 
+# Lines that set <var> inside a block (an indented line, as in an if chief.host_is ... fi) in a
+# settings file, as "<line number>: <text>". Usage: __chief_config_block_lines <var> <file>
+function __chief_config_block_lines() {
+  grep -nE "^[[:space:]]+(export[[:space:]]+)?${1}=" "$2" 2>/dev/null | sed -E 's/^([0-9]+):[[:space:]]+/\1: /'
+}
+
+# chief.config set --shared/--personal: the setting is also set inside a block, which this command
+# doesn't change. The block is your own code, after the settings, so it wins on the hosts it
+# matches. Usage: __chief_config_block_note <var> <file> <block lines> <layer>
+function __chief_config_block_note() {
+  local edit="chief.config shared" l
+  [[ "$4" == personal ]] && edit="chief.config shared --personal"
+  echo -e "${CHIEF_COLOR_YELLOW}Warning:${CHIEF_NO_COLOR} ${1} is also set inside a block in $(__chief_tilde "$2"):"
+  while IFS= read -r l; do
+    echo -e "  line ${l}"
+  done <<<"$3"
+  echo "  This command sets the line outside the block. The block runs after it, so on the hosts it"
+  echo -e "  matches, the block's value still wins. To change that one, edit the block: ${CHIEF_COLOR_GREEN}${edit}${CHIEF_NO_COLOR}"
+  echo
+}
+
 # Settings the shared repo's settings files set (shared, and personal in a team repo), one name
 # per line; lines inside chief.host_is blocks count too. Local-only settings are left out: the
 # shared files can't set those. Used by chief.config update, so an option that's set there
@@ -6199,15 +6382,16 @@ function __chief_config_reload_cant_apply() {
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
     CHIEF_CFG_HISTORY) return 0 ;;
-    CHIEF_CFG_BLESH) return 0 ;;
+    CHIEF_CFG_BLESH|CHIEF_CFG_BLESH_TAB_STYLE) return 0 ;;
   esac
   return 1
 }
 
 # Tell the user when a setting doesn't take effect in the current shell, and what to do.
-# Usage: __chief_config_restart_note <CHIEF_CFG_VAR>
+# Usage: __chief_config_restart_note <CHIEF_CFG_VAR> [<the value just set>]
+# The value matters for settings that skip the reload: the shell still has the old one.
 function __chief_config_restart_note() {
-  local note=""
+  local note="" value="${2-${!1:-}}"
   case "$1" in
     CHIEF_CFG_PROMPT|CHIEF_CFG_COLORED_PROMPT|CHIEF_CFG_GIT_PROMPT|CHIEF_CFG_SHORT_PATH|CHIEF_CFG_COLORED_LS)
       note="$1 is applied when a terminal starts, so Chief didn't reload (it can't change this terminal; neither can chief.reload). Open a new terminal to see the change." ;;
@@ -6222,7 +6406,7 @@ function __chief_config_restart_note() {
     CHIEF_CFG_HISTORY)
       note="$1 is applied when a terminal starts. Open a new terminal to see the change (to turn it on in this one, run: chief.reload)." ;;
     CHIEF_CFG_BLESH)
-      if __chief_true "${CHIEF_CFG_BLESH:-false}"; then
+      if __chief_true "${value:-false}"; then
         # Install now (when missing), so the next terminal starts without the download.
         if __chief_blesh_file >/dev/null || __chief_blesh_install; then
           note="Type-ahead suggestions (ble.sh) start in the next new terminal. Right arrow or Ctrl+F takes a suggestion, Alt+F one word of it."
@@ -6231,6 +6415,15 @@ function __chief_config_restart_note() {
         fi
       else
         note="ble.sh stays loaded in this terminal (ble-detach turns it off here). New terminals won't load it."
+      fi ;;
+    CHIEF_CFG_BLESH_TAB_STYLE)
+      local what="completes; Tab Tab lists the matches, as in bash"
+      [[ "${value:-bash}" == menu ]] && what="lists the matches at once (ble.sh's menu)"
+      CHIEF_CFG_BLESH_TAB_STYLE="${value:-bash}"
+      if __chief_blesh_tab_style_apply; then
+        note="Tab now ${what}, in this terminal and new ones."
+      else
+        note="In new terminals with type-ahead on (chief.config set blesh true), Tab ${what}."
       fi ;;
   esac
   [[ -n "$note" ]] && echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} ${note}"
@@ -10173,6 +10366,7 @@ function __chief_show_core_commands() {
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}secrets${CHIEF_NO_COLOR}        Encrypted secrets: edit, load, save, status, forget"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}status${CHIEF_NO_COLOR}         Chief status: banner, stats, disabled plugins"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}whereis${CHIEF_NO_COLOR}        Find aliases, functions, and variables"
+  echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}blesh${CHIEF_NO_COLOR}          Type-ahead suggestions: keys, status, update"
   echo -e "  ${CHIEF_COLOR_GREEN}${cmd_prefix}hints${CHIEF_NO_COLOR}          Show quick tips and workflow"
   echo
   echo -e "${CHIEF_COLOR_BLUE}Usage tip:${CHIEF_NO_COLOR} All commands support ${CHIEF_COLOR_GREEN}-?${CHIEF_NO_COLOR} or ${CHIEF_COLOR_GREEN}--help${CHIEF_NO_COLOR} for detailed help"
@@ -10375,6 +10569,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}SHORT_PATH${CHIEF_NO_COLOR}           Show short paths in prompt (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}COMPLETION${CHIEF_NO_COLOR}           Tab completion for chief.* commands (true/false, Bash 4+)"
   echo -e "  ${CHIEF_COLOR_GREEN}BLESH${CHIEF_NO_COLOR}                Type-ahead suggestions as you type, from ble.sh (true/false, Bash 4+)"
+  echo -e "  ${CHIEF_COLOR_GREEN}BLESH_TAB_STYLE${CHIEF_NO_COLOR}      How Tab completes: bash (Tab Tab lists, default) or menu (lists at once)"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Environment Variables:${CHIEF_NO_COLOR}"
   echo -e "  ${CHIEF_COLOR_GREEN}CHIEF_HOST${CHIEF_NO_COLOR}           Override hostname display in prompt (export CHIEF_HOST=\"my-server\")"
@@ -10437,7 +10632,7 @@ function __chief_show_compact_reference() {
   echo -e "${CHIEF_COLOR_BLUE}Note:${CHIEF_NO_COLOR} All commands below should be prefixed with ${CHIEF_COLOR_GREEN}${cmd_prefix}${CHIEF_NO_COLOR}"
   echo
   echo -e "${CHIEF_COLOR_CYAN}Core Commands:${CHIEF_NO_COLOR}"
-  echo "  config (set, update, list, shared, profile), secrets, reload, update, uninstall, status, whereis, hints, help"
+  echo "  config (set, update, list, shared, profile), secrets, reload, update, uninstall, status, whereis, blesh, hints, help"
   echo
   echo -e "${CHIEF_COLOR_CYAN}File Editors:${CHIEF_NO_COLOR}"
   echo "  edit-file, bash_profile, bashrc, profile"

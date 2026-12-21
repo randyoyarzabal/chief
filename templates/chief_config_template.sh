@@ -279,8 +279,14 @@ CHIEF_CFG_HISTORY=true
 # replaces readline in interactive terminals (Bash 4 or newer). Off by default. When on, Chief
 # installs ble.sh the first time (into ~/.local/share/blesh; it needs curl or wget, and xz on
 # Linux, which Chief offers to install) and loads it in new terminals. Your ~/.blerc still applies.
-# Update ble.sh with: ble-update
+# chief.blesh shows the keys (Mac or Linux names), the set-up, and updates ble.sh (--update).
 CHIEF_CFG_BLESH=false
+
+# With type-ahead on: how Tab completes.
+#   bash  (default) as in plain bash: Tab completes as far as the matches agree, Tab Tab lists them
+#   menu  ble.sh's way: Tab lists the matches at once, under the line, until you go on typing
+#         (Tab again steps through them)
+CHIEF_CFG_BLESH_TAB_STYLE="bash"
 
 # If set to true, chief.config set will prompt for confirmation before modifying config file.
 # Set to false for non-interactive operation by default (useful for automation/scripts).

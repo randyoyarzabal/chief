@@ -91,6 +91,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_COMPLETION` | `false` | Tab completion for `chief.*` commands (Bash 4+). See [Tab completion](#tab-completion) |
 | `CHIEF_CFG_HISTORY` | `true` | Keep your command history across tabs, crashes and restarts. See [Command history](#command-history) |
 | `CHIEF_CFG_BLESH` | `false` | Type-ahead suggestions from history as you type, like zsh-autosuggestions (ble.sh, Bash 4+). See [Type-ahead suggestions](#type-ahead-suggestions-blesh) |
+| `CHIEF_CFG_BLESH_TAB_STYLE` | `"bash"` | With type-ahead on, how Tab completes: `bash` (Tab completes, Tab Tab lists) or `menu` (ble.sh's list at once) |
 | `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config set` |
 | `CHIEF_CFG_CONFIG_UPDATE_BACKUP` | `true` | Create backups during config updates (only when changes made) |
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
@@ -341,8 +342,9 @@ Chief can suggest the rest of a command from your history as you type, in gray, 
 chief.config set blesh true
 ```
 
-- **Accept** the whole suggestion with Right arrow, Ctrl+F or End; one word of it with Alt+F. Keep typing to ignore it.
-- **Install:** if ble.sh isn't found (in `~/.local/share/blesh`, or a Homebrew or system copy), Chief downloads the nightly build into `~/.local/share/blesh`. That needs `curl` or `wget`, and `xz` on Linux; if one is missing, Chief offers your package manager's command first. Update it later with `ble-update`.
+- **Accept** the whole suggestion with Right arrow, Ctrl+F or Ctrl+E; one word of it with Alt+F (Option+F or Option+→ on a Mac). Ctrl+G dismisses it, or keep typing. `chief.blesh` shows the keys with your keyboard's names, how it's set up, and `--keys` lists every bound key.
+- **Tab** completes as in plain bash: as far as the matches agree, and Tab Tab lists them. For ble.sh's own way (the list at once, under the line), `chief.config set blesh_tab_style menu`. A Tab binding in your `~/.blerc` wins over both.
+- **Install:** if ble.sh isn't found (in `~/.local/share/blesh`, or a Homebrew or system copy), Chief downloads the nightly build into `~/.local/share/blesh`. That needs `curl` or `wget`, and `xz` on Linux; if one is missing, Chief offers your package manager's command first. Update it later with `chief.blesh --update`.
 - **Starts in the next new terminal.** ble.sh must load when Bash starts, so turning it on or off doesn't change the terminal you're in (`ble-detach` turns it off there).
 - **Needs** Bash 4 or newer and an interactive terminal. Scripts, pipes and `TERM=dumb` sessions never load it.
 - **Your prompt stays the same,** right side included. ble.sh also colors the command line as you type (an unknown command shows red).
