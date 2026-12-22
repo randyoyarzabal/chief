@@ -92,6 +92,7 @@ chief.config set config_set_interactive false
 | `CHIEF_CFG_HISTORY` | `true` | Keep your command history across tabs, crashes and restarts. See [Command history](#command-history) |
 | `CHIEF_CFG_BLESH` | `false` | Type-ahead suggestions from history as you type, like zsh-autosuggestions (ble.sh, Bash 4+). See [Type-ahead suggestions](#type-ahead-suggestions-blesh) |
 | `CHIEF_CFG_BLESH_TAB_STYLE` | `"bash"` | With type-ahead on, how Tab completes: `bash` (Tab completes, Tab Tab lists) or `menu` (ble.sh's list at once) |
+| `CHIEF_CFG_TERM_FALLBACK` | `true` | When the host doesn't know `$TERM` (e.g. Ghostty over SSH), use `xterm-256color` so the line redraws in place. See [Unknown terminal type](#unknown-terminal-type) |
 | `CHIEF_CFG_CONFIG_SET_INTERACTIVE` | `true` | Prompt for confirmation in `chief.config set` |
 | `CHIEF_CFG_CONFIG_UPDATE_BACKUP` | `true` | Create backups during config updates (only when changes made) |
 | `CHIEF_CFG_PLUGINS_TYPE` | `"local"` | Use `"local"` or `"remote"` plugins |
@@ -333,6 +334,18 @@ chief.config set history false
 ```
 
 It applies when a terminal starts, so open a new one. `chief.reload` applies it in the current terminal when it is on, but can't undo it once on.
+
+### Unknown terminal type
+
+A newer terminal over SSH, such as Ghostty (`TERM=xterm-ghostty`) to an older Linux, can name a terminal type the host has no description for. Bash then can't move the cursor to redraw the line, so the up arrow and Tab print a new prompt line each time. With `CHIEF_CFG_TERM_FALLBACK` on (the default), Chief checks the type when a terminal starts; if the host doesn't know it, Chief uses `xterm-256color` (or `xterm`) instead and prints a one-line note. Nothing changes when the host knows the type or has no `tput`.
+
+To keep your terminal's own type on that host, copy its description there once, from your own computer:
+
+```bash
+chief.ssh_terminfo <host>
+```
+
+That runs `infocmp -x $TERM | ssh <host> -- tic -x -`, which saves it in the host's `~/.terminfo` (no root needed). Ghostty can also do this itself on each SSH: `shell-integration-features = ssh-terminfo` in its config.
 
 ### Type-ahead suggestions (ble.sh)
 

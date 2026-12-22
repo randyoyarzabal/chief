@@ -110,6 +110,60 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   fi
 }
 
+function chief.ssh_terminfo() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <host> [ssh options...]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+Copy this terminal's type description (terminfo for \$TERM) to a host, once.
+Run it on your own computer, not on the host. It runs: infocmp -x \$TERM | ssh <host> -- tic -x -
+The host keeps it in ~/.terminfo, so no root is needed.
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  host            The SSH host (anything ssh accepts, e.g. user@host or a ~/.ssh/config name)
+  ssh options     Passed to ssh before the host (e.g. -p 2222)
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help      Show this help
+
+${CHIEF_COLOR_GREEN}Use Case:${CHIEF_NO_COLOR}
+A newer terminal (e.g. Ghostty, TERM=xterm-ghostty) over SSH to a host that doesn't know it:
+the up arrow and Tab print a new prompt line each time. Chief falls back to xterm-256color
+there (CHIEF_CFG_TERM_FALLBACK) and says so; this keeps your terminal's own type instead.
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  $FUNCNAME wolfman
+  $FUNCNAME admin@server -p 2222
+"
+
+  if [[ -z $1 ]] || [[ $1 == "-?" || $1 == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return
+  fi
+
+  local host="$1"
+  shift
+  if [[ -z "${TERM:-}" || "$TERM" == dumb ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} TERM is not set here. Run this in your terminal." >&2
+    return 1
+  fi
+  if ! command -v infocmp >/dev/null 2>&1; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} infocmp not found (it comes with ncurses)." >&2
+    return 1
+  fi
+  local desc
+  if ! desc="$(infocmp -x "$TERM" 2>/dev/null)" || [[ -z "$desc" ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} This computer doesn't know TERM=${TERM} either. Run this on the computer your terminal runs on." >&2
+    return 1
+  fi
+  echo -e "${CHIEF_COLOR_BLUE}Copying the ${TERM} description to ${host}...${CHIEF_NO_COLOR}"
+  if printf '%s\n' "$desc" | ssh "$@" "$host" -- tic -x - ; then
+    echo -e "${CHIEF_COLOR_GREEN}Success:${CHIEF_NO_COLOR} ${host} knows ${TERM} now. Open a new SSH session to use it."
+  else
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Copy failed. The host needs tic (ncurses); check the SSH connection too." >&2
+    return 1
+  fi
+}
+
 function chief.ssh_get-publickey() {
   local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME <private_key_file>
 

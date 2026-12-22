@@ -273,6 +273,13 @@ CHIEF_CFG_COMPLETION=false
 # Applied when a terminal starts: open a new terminal after changing it.
 CHIEF_CFG_HISTORY=true
 
+# When this host doesn't know the terminal type in $TERM (a newer terminal over SSH, such as
+# Ghostty's xterm-ghostty on an older Linux), bash can't redraw the line in place: the up arrow and
+# Tab print a new prompt line each time. With this on, Chief uses xterm-256color (or xterm) instead
+# and says so. To keep the real type, copy it to the host once: chief.ssh_terminfo <host> (run it on
+# your own computer). Nothing changes when the host knows the type. Checked when a terminal starts.
+CHIEF_CFG_TERM_FALLBACK=true
+
 # Type-ahead suggestions as you type, like zsh-autosuggestions: the rest of a command from your
 # history (or a completion) shows in gray after the cursor; Right arrow or Ctrl+F takes it, Alt+F
 # one word of it. From ble.sh (Bash Line Editor, https://github.com/akinomyoga/ble.sh), which

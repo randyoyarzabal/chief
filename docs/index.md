@@ -382,6 +382,7 @@ chief.secrets load</code></pre>
 <li><code>chief.ssh_create-keypair</code> — generate SSH key pairs</li>
 <li><code>chief.ssh_get-publickey</code> — extract and display public keys</li>
 <li><code>chief.ssh_rm-host</code> — clean known_hosts entries safely</li>
+<li><code>chief.ssh_terminfo</code> — copy your terminal type to a host that doesn't know it</li>
 </ul>
 <p><strong>System Utilities Plugin</strong> (17 functions)</p>
 <ul>

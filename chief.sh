@@ -105,6 +105,10 @@ __chief_check_bash_version
 __CHIEF_STARTUP=1
 __chief_load_library
 
+# A terminal type this host doesn't know (CHIEF_CFG_TERM_FALLBACK): switch to one it does, before
+# ble.sh and the prompt, so the line redraws in place.
+__chief_term_check
+
 # Type-ahead suggestions (CHIEF_CFG_BLESH): load ble.sh without attaching it yet (that is last,
 # below). After the library, so the shared and personal settings count too. It has to be sourced
 # here at the top level, not from a function. Installs it the first time. Not again when chief.sh

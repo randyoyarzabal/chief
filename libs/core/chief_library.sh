@@ -3379,6 +3379,30 @@ function __chief_prompt_keep_last() {
   return 0
 }
 
+# CHIEF_CFG_TERM_FALLBACK (default true): when this host doesn't know the terminal type in $TERM
+# (a newer terminal over SSH, e.g. Ghostty's xterm-ghostty on an older Linux), bash can't move the
+# cursor to redraw the line, so the up arrow and Tab print a new prompt line each time. Use
+# xterm-256color (or xterm) instead, and say how to keep the real type. Interactive shells only;
+# nothing changes when tput is missing or the type is known.
+function __chief_term_check() {
+  __chief_true "${CHIEF_CFG_TERM_FALLBACK:-true}" || return 0
+  [[ $- == *i* && -n "${TERM:-}" && "$TERM" != dumb ]] || return 0
+  command -v tput >/dev/null 2>&1 || return 0
+  tput -T "$TERM" longname >/dev/null 2>&1 && return 0
+  local was="$TERM" t
+  for t in xterm-256color xterm; do
+    if tput -T "$t" longname >/dev/null 2>&1; then
+      export TERM="$t"
+      echo -e "${CHIEF_COLOR_YELLOW}Note:${CHIEF_NO_COLOR} this host doesn't know TERM=${was}, so Chief uses ${t}." >&2
+      if [[ -n "${SSH_CONNECTION:-}" ]]; then
+        echo -e "  To keep ${was}, copy it here once from your computer: ${CHIEF_COLOR_GREEN}chief.ssh_terminfo $(hostname -s 2>/dev/null || hostname)${CHIEF_NO_COLOR}" >&2
+      fi
+      return 0
+    fi
+  done
+  return 0
+}
+
 # PROMPT_COMMAND hook for CHIEF_CFG_HISTORY: append the commands run since the last prompt to the
 # history file, so a crash, a force-quit or a closed tab loses nothing. Gives $? back untouched, so
 # the other hooks and the prompt still see your last command's exit status.
@@ -5946,6 +5970,7 @@ ${CHIEF_COLOR_BLUE}Supported Configuration Variables:${CHIEF_NO_COLOR}
   SHORT_PATH                Show short paths in prompt (true/false)
   COLORED_LS                Enable colored ls output (true/false)
   COMPLETION                Tab completion for chief.* commands (true/false, Bash 4+)
+  TERM_FALLBACK             Use xterm-256color when the host doesn't know $TERM (true/false)
   BLESH                     Type-ahead suggestions as you type, from ble.sh (true/false, Bash 4+)
   BLESH_TAB_STYLE           How Tab completes: bash (Tab Tab lists, default) or menu (lists at once)
   SSH_KEYS_PATH             Path to SSH keys directory (keys must end in .key)
@@ -6382,6 +6407,7 @@ function __chief_config_reload_cant_apply() {
     CHIEF_CFG_SSH_LOAD_KEYS|CHIEF_CFG_SSH_KEYS_PATH) return 0 ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE) return 0 ;;
     CHIEF_CFG_HISTORY) return 0 ;;
+    CHIEF_CFG_TERM_FALLBACK) return 0 ;;
     CHIEF_CFG_BLESH|CHIEF_CFG_BLESH_TAB_STYLE) return 0 ;;
   esac
   return 1
@@ -6403,6 +6429,8 @@ function __chief_config_restart_note() {
       note="$1 is used when a terminal starts and by chief.reload, so no reload was done now. To load keys now, run: chief.ssh_load-keys" ;;
     CHIEF_CFG_SECRETS_LOAD|CHIEF_CFG_SECRETS_LOAD_NONINTERACTIVE)
       note="$1 is used when a terminal starts, so no reload was done now. To load secrets in this terminal, run: chief.secrets load. If ~/.bash_profile also loads them, remove that line." ;;
+    CHIEF_CFG_TERM_FALLBACK)
+      note="$1 is checked when a terminal starts. Open a new terminal to see the change." ;;
     CHIEF_CFG_HISTORY)
       note="$1 is applied when a terminal starts. Open a new terminal to see the change (to turn it on in this one, run: chief.reload)." ;;
     CHIEF_CFG_BLESH)
@@ -10489,7 +10517,7 @@ function __chief_show_plugin_help() {
   
   if compgen -A function | grep -q "^chief\.ssh_"; then
     echo -e "  ${CHIEF_COLOR_GREEN}SSH Plugin:${CHIEF_NO_COLOR}"
-    echo "    ssh_create-keypair, ssh_get-publickey, ssh_rm-host, ssh_load-keys"
+    echo "    ssh_create-keypair, ssh_get-publickey, ssh_rm-host, ssh_terminfo, ssh_load-keys"
     found_plugins=true
   fi
   
@@ -10568,6 +10596,7 @@ function __chief_show_configuration_help() {
   echo -e "  ${CHIEF_COLOR_GREEN}PROMPT_USER${CHIEF_NO_COLOR}          Show the user: always, never or auto (only over SSH or as root)"
   echo -e "  ${CHIEF_COLOR_GREEN}SHORT_PATH${CHIEF_NO_COLOR}           Show short paths in prompt (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}COMPLETION${CHIEF_NO_COLOR}           Tab completion for chief.* commands (true/false, Bash 4+)"
+  echo -e "  ${CHIEF_COLOR_GREEN}TERM_FALLBACK${CHIEF_NO_COLOR}        Use xterm-256color when the host doesn't know \$TERM (true/false)"
   echo -e "  ${CHIEF_COLOR_GREEN}BLESH${CHIEF_NO_COLOR}                Type-ahead suggestions as you type, from ble.sh (true/false, Bash 4+)"
   echo -e "  ${CHIEF_COLOR_GREEN}BLESH_TAB_STYLE${CHIEF_NO_COLOR}      How Tab completes: bash (Tab Tab lists, default) or menu (lists at once)"
   echo

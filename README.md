@@ -213,6 +213,7 @@ Off by default; enable with `chief.plugin enable core.k8s`. Commands use `kubect
 - `chief.ssh_create-keypair` - Generate SSH key pairs with best practices
 - `chief.ssh_get-publickey` - Extract and display public keys
 - `chief.ssh_rm-host` - Clean known_hosts entries safely
+- `chief.ssh_terminfo` - Copy your terminal type to a host that doesn't know it
 
 Core SSH helpers (always available):
 

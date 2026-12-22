@@ -283,6 +283,7 @@ chief.ssh_host-key <host> <key>  # Pin one key to a host in ~/.ssh/config
 chief.ssh_create-keypair      # Generate an SSH key pair
 chief.ssh_get-publickey       # Show a key's public key
 chief.ssh_rm-host             # Remove a host from known_hosts
+chief.ssh_terminfo            # Copy your terminal type to a host that doesn't know it
 
 # SSL/TLS utilities (ssl_chief-plugin.sh)
 chief.ssl_create-ca           # Create Certificate Authority
