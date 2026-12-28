@@ -309,6 +309,9 @@ function __chief_check_bash_version() {
     echo -e "macOS ships Bash 3.2. To fix:" >&2
     if [[ -z "$brew_bash" ]]; then
       echo -e "  1. Install a current Bash:  ${CHIEF_COLOR_CYAN}brew install bash${CHIEF_NO_COLOR}" >&2
+      if ! command -v brew >/dev/null 2>&1 && [[ ! -x /opt/homebrew/bin/brew && ! -x /usr/local/bin/brew ]]; then
+        echo -e "     (No Homebrew yet? Install it first: ${CHIEF_COLOR_CYAN}https://brew.sh${CHIEF_NO_COLOR})" >&2
+      fi
       brew_bash="/opt/homebrew/bin/bash"
     else
       echo -e "  1. A newer Bash is already installed at ${CHIEF_COLOR_CYAN}${brew_bash}${CHIEF_NO_COLOR}." >&2

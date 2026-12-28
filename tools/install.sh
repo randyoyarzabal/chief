@@ -67,6 +67,9 @@ __chief_install_need_value() {
 
 # Default settings
 CHIEF_BASH_PROFILE="$HOME/.bash_profile"
+CHIEF_BASHRC="$HOME/.bashrc"
+# Make Bash the login shell: only with --default-shell, or a yes to the question at the end.
+SET_DEFAULT_SHELL=false
 CHIEF_CONFIG="${CHIEF_CONFIG:-$HOME/.chief_config.sh}"
 # Remember when the install folder came from the environment, so prompts can say so.
 CHIEF_PATH_FROM_ENV=false
@@ -130,6 +133,10 @@ while [[ $# -gt 0 ]]; do
       CHIEF_USER_NAME="$2"
       shift 2
       ;;
+    --default-shell)
+      SET_DEFAULT_SHELL=true
+      shift
+      ;;
     --help|-h)
       echo "Usage: $0 [OPTIONS]"
       echo ""
@@ -142,6 +149,8 @@ while [[ $# -gt 0 ]]; do
       echo "                    Note: Ignored when using --local"
       echo "  --path PATH       Installation directory (default: \$CHIEF_PATH, else ~/.chief)"
       echo "  --config CONFIG   Configuration file path (default: \$CHIEF_CONFIG, else ~/.chief_config.sh)"
+      echo "  --default-shell   Also make Bash your default (login) shell, with chsh. Without"
+      echo "                    it, the installer asks, and the default answer is no"
       echo ""
       echo "Adopt a shared plugins repo (onboard a new host in one step):"
       echo "  --repo URL        Git URL of your shared plugins repo (plugins, shared settings,"
@@ -194,6 +203,15 @@ else
   NC=''
 fi
 
+# How to get a current Bash on macOS, with a first step when Homebrew isn't installed either.
+__chief_install_bash_steps() {
+  if ! command -v brew >/dev/null 2>&1 && [[ ! -x /opt/homebrew/bin/brew && ! -x /usr/local/bin/brew ]]; then
+    echo -e "${CYAN}  - Install Homebrew, a free package manager: https://brew.sh (do its \"Next steps\" too)${NC}"
+  fi
+  echo -e "${CYAN}  - Install a current Bash:  brew install bash${NC}"
+  echo -e "${CYAN}  - Open a new terminal and type 'bash'. zsh can stay your default shell.${NC}"
+}
+
 # Chief itself needs Bash 4.0+ (associative arrays, declare -g). This installer runs fine on 3.2,
 # but the shell you load Chief in must be newer. Warn only; never block the install.
 __chief_install_bash_notice() {
@@ -213,8 +231,8 @@ __chief_install_bash_notice() {
       echo -e "${CYAN}A newer Bash is installed at ${brew_bash}. Make your terminal use it (set the terminal's${NC}"
       echo -e "${CYAN}command to '${brew_bash} -l'), otherwise Chief plugins will fail with 'declare: -A: invalid option'.${NC}"
     else
-      echo -e "${CYAN}Install a current Bash first:  brew install bash${NC}"
-      echo -e "${CYAN}Then make your terminal use it (set the terminal's command to '/opt/homebrew/bin/bash -l').${NC}"
+      echo -e "${CYAN}You can finish this install now. To get a current Bash:${NC}"
+      __chief_install_bash_steps
     fi
     echo -e "${CYAN}Chief will also print these steps at start-up until it is running under Bash 4+.${NC}"
   else
@@ -254,6 +272,12 @@ CONFIG_LINES=(
   "export CHIEF_CONFIG=$CHIEF_CONFIG"
   "source $CHIEF_PATH/chief.sh"
 )
+
+# The one line for ~/.bashrc. "bash" typed in another shell (zsh, the macOS default) starts a
+# non-login shell, which reads ~/.bashrc and not ~/.bash_profile. The line does nothing in a
+# script, in a login shell (~/.bash_profile loads Chief there, and often sources ~/.bashrc too),
+# or when Chief is already loaded. uninstall.sh removes it (is_chief_bashrc_line): keep in step.
+BASHRC_LINE="if [[ \$- == *i* ]] && ! shopt -q login_shell && ! declare -F chief.help >/dev/null; then export CHIEF_PATH=$CHIEF_PATH; export CHIEF_CONFIG=$CHIEF_CONFIG; source $CHIEF_PATH/chief.sh; fi"
 
 confirm() {
   read -p "$1 ([y]es or [N]o): " -r
@@ -541,6 +565,10 @@ setup_config() {
         echo -e "${YELLOW}  $line${NC}"
       done
       echo ""
+      echo -e "${CYAN}And this line to $CHIEF_BASHRC, so Chief also loads when you type 'bash':${NC}"
+      echo ""
+      printf '  %s\n' "$BASHRC_LINE"
+      echo ""
       return
     fi
   fi
@@ -571,6 +599,77 @@ setup_config() {
   else
     echo -e "${GREEN}SUCCESS: Shell configuration already up to date${NC}"
   fi
+
+  setup_bashrc
+}
+
+# Load Chief in non-login shells too ("bash" typed in zsh, most Linux terminal windows).
+setup_bashrc() {
+  local re_source='^[^#]*(source|\.)[[:space:]]+[^[:space:]]*chief\.sh'
+  if grep -qxF -- "$BASHRC_LINE" "$CHIEF_BASHRC" 2>/dev/null; then
+    echo -e "${GREEN}SUCCESS: $CHIEF_BASHRC already loads Chief${NC}"
+    return 0
+  fi
+  if grep -qE "$re_source" "$CHIEF_BASHRC" 2>/dev/null; then
+    echo -e "${YELLOW}INFO: $CHIEF_BASHRC already has its own line that loads Chief; left as it is${NC}"
+    return 0
+  fi
+  # A file whose last line has no newline would have our line glued onto it.
+  if [[ -s "$CHIEF_BASHRC" && -n "$(tail -c 1 "$CHIEF_BASHRC")" ]]; then
+    printf '\n' >> "$CHIEF_BASHRC"
+  fi
+  if ! printf '%s\n' "$BASHRC_LINE" >> "$CHIEF_BASHRC"; then
+    echo -e "${RED}ERROR: Failed to add line to $CHIEF_BASHRC${NC}"
+    exit 1
+  fi
+  echo -e "${GREEN}SUCCESS: Added 1 line to $CHIEF_BASHRC (loads Chief when you type 'bash')${NC}"
+}
+
+# Optional: make Bash the login shell, so new terminals start in it. Never without a yes
+# (--default-shell, or the question when there's a terminal). Chief works without it. Never uses
+# sudo: when /etc/shells has to change first, print the commands.
+setup_default_shell() {
+  local cand new_bash="" shells="${CHIEF_TEST_SHELLS_FILE:-/etc/shells}" old="${SHELL:-}"
+  if [[ "${old##*/}" == bash ]] && ! $SET_DEFAULT_SHELL; then return 0; fi
+  if ! $SET_DEFAULT_SHELL && [[ ! -t 0 ]]; then return 0; fi
+  for cand in "$(command -v bash)" /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    if [[ -x "$cand" ]] && "$cand" -c '(( BASH_VERSINFO[0] >= 4 ))' 2>/dev/null; then
+      new_bash="$cand"
+      break
+    fi
+  done
+  echo ""
+  echo -e "${BLUE}Default shell (optional)...${NC}"
+  if [[ -z "$new_bash" ]]; then
+    echo -e "${YELLOW}INFO: Your default shell was not changed: no Bash 4+ was found, and Chief needs it.${NC}"
+    [[ "$(uname -s)" == "Darwin" ]] && __chief_install_bash_steps
+    echo -e "${CYAN}Once you have it, run this installer again with --default-shell to make it your default.${NC}"
+    return 0
+  fi
+  if [[ "$old" == "$new_bash" ]]; then
+    echo -e "${GREEN}SUCCESS: $new_bash is already your default shell${NC}"
+    return 0
+  fi
+  if ! $SET_DEFAULT_SHELL; then
+    echo -e "${CYAN}Your default shell is ${old:-unknown}. Chief loads when you type 'bash', so you can keep it.${NC}"
+    if ! confirm "Make Bash ($new_bash) your default shell instead?"; then
+      echo -e "${YELLOW}INFO: Default shell not changed${NC}"
+      return 0
+    fi
+  fi
+  if ! grep -qxF -- "$new_bash" "$shells" 2>/dev/null; then
+    echo -e "${YELLOW}INFO: $new_bash isn't in $shells yet, and adding it needs sudo. Run these two commands:${NC}"
+    echo "  echo '$new_bash' | sudo tee -a $shells"
+    echo "  chsh -s '$new_bash'"
+    return 0
+  fi
+  if chsh -s "$new_bash"; then
+    echo -e "${GREEN}SUCCESS: Default shell set to $new_bash (new terminals use it)${NC}"
+    [[ -n "$old" ]] && echo -e "${CYAN}To go back: chsh -s $old${NC}"
+  else
+    echo -e "${YELLOW}WARNING: chsh didn't change your default shell. To try again: chsh -s $new_bash${NC}"
+  fi
+  return 0
 }
 
 setup_prompt() {
@@ -744,10 +843,16 @@ if [[ -f "$CHIEF_BASH_PROFILE" ]]; then
 else
   echo -e "${CYAN}  • Bash profile setup skipped (user choice)${NC}"
 fi
+if grep -qxF -- "$BASHRC_LINE" "$CHIEF_BASHRC" 2>/dev/null; then
+  echo -e "${CYAN}  • Added 1 line to: ${YELLOW}$CHIEF_BASHRC${CYAN} (for when you type 'bash')${NC}"
+fi
 echo -e "${CYAN}  • No system-wide changes, no sudo required${NC}"
 echo ""
 echo -e "${CYAN}NEXT STEPS:${NC}"
-echo -e "${CYAN}  1. Restart your terminal (or run: source ~/.bash_profile)${NC}"
+case "${SHELL##*/}" in
+  bash|"") echo -e "${CYAN}  1. Restart your terminal (or run: source ~/.bash_profile)${NC}" ;;
+  *) echo -e "${CYAN}  1. Type 'bash' to start Chief (it runs in Bash; this terminal's shell is ${SHELL##*/})${NC}" ;;
+esac
 echo -e "${CYAN}  2. Run 'chief.config' to customize your settings${NC}"
 echo -e "${CYAN}  3. Run 'chief.plugin -?' to learn about plugins${NC}"
 echo -e "${CYAN}  4. Try 'chief.help' to explore all available commands${NC}"
@@ -764,6 +869,7 @@ echo -e "${CYAN}  • Installed from local files (no git repository)${NC}"
 echo -e "${CYAN}  • Updates must be done manually by replacing files${NC}"
 echo -e "${CYAN}  • Auto-update features are disabled for security${NC}"
 fi
+setup_default_shell
 echo ""
 echo -e "${GREEN}Chief installation completed successfully!${NC}"
 echo -e "${CYAN}Installation script finished at $(date)${NC}"

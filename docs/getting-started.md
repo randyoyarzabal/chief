@@ -123,7 +123,7 @@ cd chief
 
 - **Chief Library** (`~/.chief/`) - Core functionality and plugins
 - **Configuration File** (`~/.chief_config.sh`) - Your personal settings
-- **Bash Integration** - Automatic loading in `~/.bash_profile`
+- **Bash Integration** - Automatic loading in `~/.bash_profile` (login shells) and `~/.bashrc` (when you type `bash`, from zsh for example)
 
 ---
 
@@ -164,10 +164,13 @@ macOS ships **Bash 3.2** (`/bin/bash`), which is too old for Chief. Symptoms are
 plugins not working. Chief now prints a warning with these steps at start-up when it detects Bash older than 4.0.
 
 ```bash
+# 0. No Homebrew yet ("brew: command not found")? Install it first: https://brew.sh
+
 # 1. Install a current Bash (Apple Silicon: /opt/homebrew/bin/bash, Intel: /usr/local/bin/bash)
 brew install bash
 
-# 2. Make your terminal use it. Either set the terminal app's command / shell to:
+# 2. Keep zsh, and type "bash" in a new terminal when you want Chief. That's enough.
+#    Or make your terminal use the new Bash. Either set the terminal app's command / shell to:
 /opt/homebrew/bin/bash -l
 
 #    ...or add this to the TOP of ~/.bash_profile so any terminal switches over automatically:
@@ -216,7 +219,7 @@ oc version --client 2>/dev/null || echo "OpenShift CLI not installed (optional, 
 
 ### Compatibility Notes
 
-> **Other shells:** Chief loads from Bash. Zsh, Oh My Zsh, Fish, and your login shell stay as they are. Chief starts when that session is Bash.
+> **Other shells:** Chief loads from Bash. Zsh, Oh My Zsh, Fish, and your login shell stay as they are. Chief starts when that session is Bash: type `bash` in zsh and it loads. To have new terminals open in Bash instead, say yes when the installer asks, or run it with `--default-shell`. It's optional; go back with `chsh -s /bin/zsh`.
 
 > **Your prompt:** Chief leaves it alone: it works with any prompt manager, or a prompt of your own. Chief's own prompt is off until you opt in: `chief.config set PROMPT true`.
 
@@ -412,7 +415,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 
 - ✓ **Installation directory** (`~/.chief`) is completely removed
 - ✓ **Configuration file** is backed up as `~/.chief_config.sh.backup` then removed
-- ✓ **Shell configuration** (`~/.bash_profile`) is cleaned up automatically
+- ✓ **Shell configuration** (`~/.bash_profile` and `~/.bashrc`) is cleaned up automatically
 - ✓ **Environment variables** are removed from shell
 - ✓ **Custom plugins directory** remains untouched (if different from `~/.chief`)
 
@@ -430,6 +433,15 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/randyoyarzabal/chief/ref
 source ~/.bash_profile
 
 # Or restart your terminal
+```
+
+**Problem:** Your terminal opens zsh (the macOS default), and Chief isn't there after you type `bash`
+```bash
+# "bash" typed in zsh reads ~/.bashrc, not ~/.bash_profile. Chief v3.4.0 and older only set up
+# ~/.bash_profile. Start Bash as a login shell:
+bash -l
+
+# Or run the current installer again: it adds a line to ~/.bashrc, and then "bash" is enough
 ```
 
 **Problem:** Permission denied during installation

@@ -103,6 +103,73 @@ test_uninstall_script() {
     fi
 }
 
+# Install into a throwaway home, then check which shells load Chief and that uninstall cleans up.
+test_shell_startup_files() {
+    local home="$TEMP_DIR/startup-home" bash_bin="${BASH:-bash}" ok=true n mode
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+
+    mkdir -p "$home"
+    # The usual ~/.bash_profile sources ~/.bashrc: Chief must still load only once there.
+    printf '[ -f ~/.bashrc ] && . ~/.bashrc\n' > "$home/.bash_profile"
+    printf 'export MINE=1' > "$home/.bashrc"   # no newline at the end, on purpose
+    in_home() { env -i HOME="$home" USER=tester TERM=dumb SHELL=/bin/zsh PATH="$PATH" "$bash_bin" "$@" 2>&1; }
+
+    # Twice: the second run must not add the line again. (The y answers "Overwrite?".)
+    in_home "$PROJECT_ROOT/tools/install.sh" --local </dev/null >/dev/null || true
+    yes y 2>/dev/null | head -5 | in_home "$PROJECT_ROOT/tools/install.sh" --local >/dev/null || true
+    n="$(grep -c '/chief\.sh; fi$' "$home/.bashrc" || true)"
+    [[ "$n" == 1 ]] || { log_error "$home/.bashrc has $n Chief lines (want 1)"; ok=false; }
+    grep -qx 'export MINE=1' "$home/.bashrc" || { log_error "install changed the last line of ~/.bashrc"; ok=false; }
+
+    # One mark each time chief.sh is sourced.
+    { echo 'echo x >> "$HOME/loads"'; cat "$PROJECT_ROOT/chief.sh"; } > "$home/.chief/chief.sh"
+    for mode in -ic -lic; do
+        rm -f "$home/loads"
+        in_home "$mode" 'type -t chief.help' </dev/null | grep -qx function \
+            || { log_error "Chief doesn't load in 'bash ${mode%c}'"; ok=false; }
+        n="$(grep -c x "$home/loads" 2>/dev/null || true)"
+        [[ "$n" == 1 ]] || { log_error "Chief loaded ${n:-0} times in 'bash ${mode%c}' (want 1)"; ok=false; }
+    done
+    in_home -c 'type -t chief.help' </dev/null | grep -qx function && { log_error "Chief loaded in a script"; ok=false; }
+
+    in_home "$PROJECT_ROOT/tools/uninstall.sh" <<<"y" >/dev/null || true
+    grep -q 'chief\.sh' "$home/.bashrc" "$home/.bash_profile" && { log_error "uninstall left Chief lines behind"; ok=false; }
+    grep -qx 'export MINE=1' "$home/.bashrc" || { log_error "uninstall removed a line that isn't Chief's"; ok=false; }
+
+    $ok || return 1
+    log_success "Chief loads in login and non-login shells; uninstall cleans both files"
+}
+
+# --default-shell: runs chsh only when asked, and only for a Bash listed in /etc/shells.
+test_default_shell_option() {
+    local home="$TEMP_DIR/chsh-home" bash_bin="${BASH:-bash}" ok=true out want
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+
+    mkdir -p "$home/bin"; touch "$home/.bash_profile"
+    printf '#!/bin/sh\necho "$@" >> "$HOME/chsh.log"\n' > "$home/bin/chsh"; chmod +x "$home/bin/chsh"
+    # A stand-in that passes the "Bash 4+" check, so the result doesn't depend on this host's Bash.
+    want="$home/bin/bash"
+    printf '#!/bin/sh\nexit 0\n' > "$want"; chmod +x "$want"
+    run_install() {
+        rm -rf "$home/.chief" "$home/chsh.log"
+        env -i HOME="$home" USER=tester TERM=dumb SHELL=/bin/zsh PATH="$home/bin:$PATH" \
+            CHIEF_TEST_SHELLS_FILE="$home/shells" "$bash_bin" "$PROJECT_ROOT/tools/install.sh" --local "$@" </dev/null 2>&1
+    }
+    : > "$home/shells"
+    run_install >/dev/null || true
+    [[ ! -e "$home/chsh.log" ]] || { log_error "install.sh ran chsh without being asked"; ok=false; }
+    out="$(run_install --default-shell)" || true
+    [[ ! -e "$home/chsh.log" && "$out" == *"sudo tee -a"* ]] \
+        || { log_error "--default-shell should print the commands when Bash isn't in /etc/shells"; ok=false; }
+    echo "$want" > "$home/shells"
+    out="$(run_install --default-shell)" || true
+    [[ "$(cat "$home/chsh.log" 2>/dev/null)" == "-s $want" && "$out" == *"To go back: chsh -s /bin/zsh"* ]] \
+        || { log_error "--default-shell didn't run chsh -s $want"; ok=false; }
+
+    $ok || return 1
+    log_success "The default shell changes only when asked"
+}
+
 # Test that VERSION file exists and is valid
 test_version_file() {
     local version_file="$PROJECT_ROOT/VERSION"
@@ -217,6 +284,8 @@ main() {
     test_version_file
     test_install_script
     test_uninstall_script
+    test_shell_startup_files
+    test_default_shell_option
     
     echo ""
     echo -e "${CYAN}========================================${NC}"
@@ -256,6 +325,8 @@ show_help() {
     echo "  - Core file presence"
     echo "  - VERSION file validity"
     echo "  - Installation and uninstall script help"
+    echo "  - Which shells load Chief after an install, and what uninstall removes"
+    echo "  - The installer's --default-shell option"
 }
 
 # Parse command line arguments

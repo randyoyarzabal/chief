@@ -98,6 +98,12 @@ login_shell 'pwd' && [[ "$(tail -1 "$WORK/out")" == "$HOME" ]] && pass "start-up
 login_shell 'chief.whereis CHIEF_PATH' && ! grep -qF -- "$CHIEF_PATH" <(grep -i 'variable' "$WORK/out") \
   && pass "chief.whereis doesn't print variable values" || fail "chief.whereis printed a value"
 
+# "bash" typed in another shell (zsh): interactive, not login, so it reads ~/.bashrc only.
+env -i HOME="$HOME" USER="${USER:-$(id -un)}" TERM="${TERM:-xterm}" PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+  "${BASH:-bash}" -ic 'type -t chief.status' </dev/null >"$WORK/out" 2>"$WORK/err"
+grep -qx function "$WORK/out" && pass "Chief also loads when you type 'bash' (non-login shell)" \
+  || fail "Chief doesn't load in a non-login shell (run install.sh again to add its line to ~/.bashrc)"
+
 section "3. --local refuses to install onto its own source"
 before="$(ls -A "$CHIEF_PATH" | wc -l)"
 if bash "$CHIEF_PATH/tools/install.sh" --local --path "$CHIEF_PATH" </dev/null >"$WORK/out" 2>&1; then
@@ -174,6 +180,7 @@ if $RUN_UNINSTALL; then
   for line in "export CHIEF_PATH=$CHIEF_PATH" "export CHIEF_CONFIG=$CHIEF_CONFIG" "source $CHIEF_PATH/chief.sh"; do
     grep -qxF -- "$line" "$PROFILE" && fail "uninstall left '$line' in $PROFILE"
   done
+  grep -q '; source .*/chief\.sh; fi$' "$HOME/.bashrc" 2>/dev/null && fail "uninstall left its line in ~/.bashrc"
   grep -qF 'my own line, mentions CHIEF_PATH' "$PROFILE" && pass "uninstall kept your own profile line" || fail "uninstall removed your own profile line"
   [[ -d "$CHIEF_PATH" ]] && fail "$CHIEF_PATH is still there" || pass "$CHIEF_PATH was removed"
 else
