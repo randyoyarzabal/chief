@@ -163,6 +163,8 @@ macOS ships **Bash 3.2** (`/bin/bash`), which is too old for Chief. Symptoms are
 `declare: -A: invalid option` and `declare: -g: invalid option` when your terminal starts, and some
 plugins not working. Chief now prints a warning with these steps at start-up when it detects Bash older than 4.0.
 
+Once Homebrew's Bash is installed, Chief uses it: when you type `bash` and get the old one, Chief switches to the new one as it starts. Scripts and `bash -c` commands are never switched. To stay on the old Bash, run `chief.config set -y BASH_WARN=false`.
+
 ```bash
 # 0. No Homebrew yet ("brew: command not found")? Install it first: https://brew.sh
 

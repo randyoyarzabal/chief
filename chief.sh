@@ -92,10 +92,13 @@ fi
 # /bin/bash 3.2 with `bash -c`): plugins can fail there with "declare: -A" errors,
 # and re-exec'ing a newer Bash would drop the command being run. So load only the
 # core library (as with --lib-only), quietly: no warning, banner, plugins or SSH keys.
-# Interactive shells keep the warning below, which explains how to switch Bash.
+# Interactive shells switch to a newer Bash below, or warn and explain how to get one.
 if (( ${CHIEF_TEST_BASH_VERSINFO_MAJOR:-${BASH_VERSINFO[0]:-0}} < 4 )) && [[ $- != *i* ]]; then
   return 0
 fi
+
+# Typed "bash" and got macOS's 3.2 while Homebrew's is installed: continue in that one.
+__chief_switch_bash
 
 # Warn (once, before plugins load) if running on Bash < 4, e.g. the macOS system bash.
 __chief_check_bash_version

@@ -41,6 +41,7 @@ CHIEF_CFG_BANNER_ICONS=true
 # If set to true, will warn at start-up when Chief is loaded by Bash older than 4.0
 # (e.g. the macOS system bash, 3.2) and show how to install/use a newer one.
 # Set to false to silence the warning.
+# On a Mac, true also lets Chief switch to Homebrew's Bash when the old one starts.
 CHIEF_CFG_BASH_WARN=true
 
 # If set to true, will display output when plugins and SSH keys are loaded at start-up.

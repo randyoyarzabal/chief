@@ -228,8 +228,9 @@ __chief_install_bash_notice() {
   if [[ "$(uname -s)" == "Darwin" ]]; then
     echo -e "${YELLOW}NOTE: Chief needs Bash 4.0+, but this shell is Bash ${BASH_VERSION} (the macOS system bash).${NC}"
     if $newer_ok; then
-      echo -e "${CYAN}A newer Bash is installed at ${brew_bash}. Make your terminal use it (set the terminal's${NC}"
-      echo -e "${CYAN}command to '${brew_bash} -l'), otherwise Chief plugins will fail with 'declare: -A: invalid option'.${NC}"
+      echo -e "${CYAN}That's fine: a newer Bash is installed at ${brew_bash}, and Chief switches to it when you type 'bash'.${NC}"
+      echo ""
+      return 0
     else
       echo -e "${CYAN}You can finish this install now. To get a current Bash:${NC}"
       __chief_install_bash_steps
