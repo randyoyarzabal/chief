@@ -401,6 +401,15 @@ echo 'export CHIEF_CONFIG="$HOME/.chief_config.sh"' >> ~/.bash_profile
 echo 'export CHIEF_PATH="$HOME/.chief"' >> ~/.bash_profile
 echo 'source ${CHIEF_PATH}/chief.sh' >> ~/.bash_profile
 
+# Also load Chief when you type "bash" in another shell, such as zsh (that reads ~/.bashrc)
+cat >> ~/.bashrc <<'EOF'
+if [[ $- == *i* ]] && ! shopt -q login_shell && ! declare -F chief.help >/dev/null; then
+  export CHIEF_CONFIG="$HOME/.chief_config.sh"
+  export CHIEF_PATH="$HOME/.chief"
+  source "${CHIEF_PATH}/chief.sh"
+fi
+EOF
+
 # 4. Restart terminal
 ```
 

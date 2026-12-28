@@ -286,6 +286,38 @@ function __chief_require_bash4() {
   return 1
 }
 
+function __chief_switch_bash() {
+  # Usage: __chief_switch_bash
+  #
+  # Developer usage: On Bash older than 4.0, replaces this shell with Homebrew's Bash when that is
+  # 4.0 or newer. macOS keeps 3.2 at /bin/bash, and a terminal whose PATH doesn't have Homebrew
+  # first (a non-login zsh, some editors) starts that one when you type "bash".
+  # - Only for a shell someone is typing in: never for a script, "bash -c", or without a terminal,
+  #   where exec would drop the command being run.
+  # - A login shell stays one. Otherwise the new shell is a login shell only when ~/.bashrc doesn't
+  #   load Chief (an older install, with "source ~/.bash_profile" typed by hand).
+  # - CHIEF_CFG_BASH_WARN=false (you chose the old Bash) turns this off too.
+  # - Returns 0 when there is nothing to do. Doesn't return when it switches.
+  # - Test hooks: CHIEF_TEST_BASH_VERSINFO_MAJOR, and CHIEF_TEST_NEWER_BASH (the Bash to switch to).
+  (( ${CHIEF_TEST_BASH_VERSINFO_MAJOR:-${BASH_VERSINFO[0]:-0}} < 4 )) || return 0
+  [[ $- == *i* && -t 0 && -z "${BASH_EXECUTION_STRING:-}" ]] || return 0
+  # "bash -i script": $0 is the script.
+  local shell_name="${0##*/}"
+  [[ "${shell_name#-}" == bash ]] || return 0
+  [[ "${CHIEF_CFG_BASH_WARN:-true}" == "false" ]] && return 0
+
+  local cand
+  for cand in ${CHIEF_TEST_NEWER_BASH:+"$CHIEF_TEST_NEWER_BASH"} /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    [[ -x "$cand" ]] && "$cand" -c '(( BASH_VERSINFO[0] >= 4 ))' 2>/dev/null || continue
+    if shopt -q login_shell || ! grep -qE '^[^#]*chief\.sh' "$HOME/.bashrc" 2>/dev/null; then
+      exec "$cand" -l
+    else
+      exec "$cand"
+    fi
+  done
+  return 0
+}
+
 function __chief_check_bash_version() {
   # Usage: __chief_check_bash_version
   #
@@ -309,6 +341,9 @@ function __chief_check_bash_version() {
     echo -e "macOS ships Bash 3.2. To fix:" >&2
     if [[ -z "$brew_bash" ]]; then
       echo -e "  1. Install a current Bash:  ${CHIEF_COLOR_CYAN}brew install bash${CHIEF_NO_COLOR}" >&2
+      if ! command -v brew >/dev/null 2>&1 && [[ ! -x /opt/homebrew/bin/brew && ! -x /usr/local/bin/brew ]]; then
+        echo -e "     (No Homebrew yet? Install it first: ${CHIEF_COLOR_CYAN}https://brew.sh${CHIEF_NO_COLOR})" >&2
+      fi
       brew_bash="/opt/homebrew/bin/bash"
     else
       echo -e "  1. A newer Bash is already installed at ${CHIEF_COLOR_CYAN}${brew_bash}${CHIEF_NO_COLOR}." >&2

@@ -24,6 +24,7 @@ CHIEF_PATH_FROM_ENV=false
 CHIEF_PATH="${CHIEF_PATH:-$HOME/.chief}"
 CHIEF_CONFIG="${CHIEF_CONFIG:-$HOME/.chief_config.sh}"
 CHIEF_BASH_PROFILE="$HOME/.bash_profile"
+CHIEF_BASHRC="$HOME/.bashrc"
 
 # An option that takes a value must have one: stop with an error instead of looping forever.
 __chief_uninstall_need_value() {
@@ -148,13 +149,21 @@ is_chief_profile_line() {
   return 1
 }
 
-# Remove the lines the installer wrote to the profile, and only those (see is_chief_profile_line).
+# Is this the one line the installer writes to ~/.bashrc (BASHRC_LINE in install.sh), for the
+# install being removed?
+is_chief_bashrc_line() {
+  local l="${1%$'\r'}" start='if [[ $- == *i* ]] && ! shopt -q login_shell && ! declare -F chief.help >/dev/null; then export CHIEF_PATH='
+  [[ "$l" == "$start"*"; source $CHIEF_PATH/chief.sh; fi" ]]
+}
+
+# Remove the lines the installer wrote to the profile, and only those (see is_chief_profile_line
+# and is_chief_bashrc_line).
 # Writes through the path, so a symlinked profile stays a link and its target is edited. Same on
 # macOS and Linux (no sed -i).
 remove_profile_lines() {
   local profile="$1" line out="" removed=0 tmp
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if is_chief_profile_line "$line"; then
+    if is_chief_profile_line "$line" || is_chief_bashrc_line "$line"; then
       removed=$((removed + 1))
     else
       out+="${line}"$'\n'
@@ -289,18 +298,19 @@ uninstall_chief() {
     echo -e "${GREEN}SUCCESS: Configuration backed up and removed${NC}"
   fi
 
-  # Remove lines from .bash_profile
-  if [[ -f "$CHIEF_BASH_PROFILE" ]]; then
-    echo -e "${BLUE}Cleaning up $CHIEF_BASH_PROFILE...${NC}"
-    local removed
-    if ! removed="$(remove_profile_lines "$CHIEF_BASH_PROFILE")"; then
-      echo -e "${RED}ERROR: Could not update $CHIEF_BASH_PROFILE; remove the Chief lines by hand${NC}"
+  # Remove lines from .bash_profile and .bashrc
+  local profile removed
+  for profile in "$CHIEF_BASH_PROFILE" "$CHIEF_BASHRC"; do
+    [[ -f "$profile" ]] || continue
+    echo -e "${BLUE}Cleaning up $profile...${NC}"
+    if ! removed="$(remove_profile_lines "$profile")"; then
+      echo -e "${RED}ERROR: Could not update $profile; remove the Chief lines by hand${NC}"
       exit 1
     fi
     echo -e "${GREEN}SUCCESS: Shell configuration cleaned (${removed} Chief line(s) removed)${NC}"
     # Lines we did not write: warn about broken chief.sh sources, list the rest.
-    report_leftover_lines "$CHIEF_BASH_PROFILE"
-  fi
+    report_leftover_lines "$profile"
+  done
 
   print_banner
 }
