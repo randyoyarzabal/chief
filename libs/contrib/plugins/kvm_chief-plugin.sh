@@ -30,8 +30,8 @@ fi
 # Switches a desk to computers you name. Setup asks which monitor inputs change,
 # and whether a Logitech Easy-Switch mouse, keyboard, both, or neither should move.
 # Nothing here assumes a particular computer or that a keyboard is present.
-# The answers stay on this machine (~/.config/kvm/channels.conf). When devices
-# move, save the same channel map on every computer. After setup, kvm.<name>
+# The answers stay on this machine (~/.config/kvm/channels.conf), unless KVM_CONFIG
+# points to a shared file (below). When devices move, every computer needs the same map. After setup, kvm.<name>
 # and kvm.switch <name> both run that computer. Running kvm.setup again
 # repeats those questions. Enter keeps a saved name. A new name renames
 # that computer and keeps its channel and monitor inputs. - removes it.
@@ -40,7 +40,11 @@ fi
 
 KVM_BIN_DIR="${HOME}/.local/bin"
 KVM_SRC_DIR="${HOME}/.local/src/mxswitch"
-KVM_CONFIG="${HOME}/.config/kvm/channels.conf"
+# The channel map. Set KVM_CONFIG before this plugin loads (your shared config, say) to keep one
+# map for every computer, e.g. in your plugins repo:
+#   KVM_CONFIG="${CHIEF_CFG_PLUGINS_PATH}/kvm/channels.conf"
+# kvm.setup then writes there; commit it so the other computers get it.
+KVM_CONFIG="${KVM_CONFIG:-${HOME}/.config/kvm/channels.conf}"
 KVM_REPO="https://github.com/marcocosta97/mxswitch.git"
 # The mxswitch commit setup builds. Pinned so a change upstream is not built
 # unseen. To move to a newer one: export KVM_MXSWITCH_COMMIT=<full commit id>
@@ -1164,6 +1168,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 1
   fi
   local name channel
+  printf '%s\n' "map: ${KVM_CONFIG/#"$HOME"/\~}"
   printf '%s\n' "devices: $(__kvm_devices_text)"
   for name in "${KVM_ORDER[@]}"; do
     channel="${KVM_CHANNEL[$name]}"
