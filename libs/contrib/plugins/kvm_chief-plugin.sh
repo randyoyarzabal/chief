@@ -92,7 +92,7 @@ __kvm_platform() {
 
 __kvm_name_ok() {
   local name="$1"
-  [[ $name =~ ^[a-z][a-z0-9]*$ ]] || return 1
+  [[ $name =~ ^[a-z][a-z0-9_]*$ ]] || return 1
   [[ " ${KVM_RESERVED} " == *" ${name} "* ]] && return 1
   return 0
 }
@@ -431,7 +431,7 @@ __kvm_number() {
     KVM_DEVICES="$devices_now"
     KVM_FILTER="$filter_now"
     for token in "$@"; do
-      if [[ ! $token =~ ^([a-z][a-z0-9]*)=(-|[123]):(.*)$ ]]; then
+      if [[ ! $token =~ ^([a-z][a-z0-9_]*)=(-|[123]):(.*)$ ]]; then
         __kvm_err "Bad assignment '${token}'. Use name=channel:changes, for example laptop=1:1=usbc,2=hdmi. With --devices none, use laptop=-:1=usbc. Use - after the colon when monitors stay put."
         return 1
       fi
@@ -439,7 +439,7 @@ __kvm_number() {
       channel="${BASH_REMATCH[2]}"
       rest="${BASH_REMATCH[3]}"
       if ! __kvm_name_ok "$name"; then
-        __kvm_err "Name '${name}' must start with a letter and use only letters and digits, and it cannot be help, setup, status, or switch."
+        __kvm_err "Name '${name}' must start with a letter and use only letters, digits and _, and it cannot be help, setup, status, or switch."
         return 1
       fi
       if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
@@ -501,7 +501,7 @@ __kvm_number() {
         break
       fi
       if ! __kvm_name_ok "$name"; then
-        __kvm_hint "That is not a computer name. Use letters and digits, starting with a letter. help, setup, status, and switch are reserved."
+        __kvm_hint "That is not a computer name. Use letters, digits and _, starting with a letter. help, setup, status, and switch are reserved."
         continue
       fi
       if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
@@ -519,7 +519,7 @@ __kvm_number() {
     fi
     [[ -z $name ]] && break
     if ! __kvm_name_ok "$name"; then
-      __kvm_hint "That is not a computer name. Use letters and digits, starting with a letter. help, setup, status, and switch are reserved."
+      __kvm_hint "That is not a computer name. Use letters, digits and _, starting with a letter. help, setup, status, and switch are reserved."
       continue
     fi
     if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
@@ -540,7 +540,7 @@ __kvm_add_interactive() {
   local name="$1" def_ch="$2" def_act="$3" monitors="$4"
   local channel actions input saved i mon chosen=""
   if ! __kvm_name_ok "$name"; then
-    __kvm_err "Name '${name}' must start with a letter and use only letters and digits, and it cannot be help, setup, status, or switch."
+    __kvm_err "Name '${name}' must start with a letter and use only letters, digits and _, and it cannot be help, setup, status, or switch."
     return 1
   fi
   if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
