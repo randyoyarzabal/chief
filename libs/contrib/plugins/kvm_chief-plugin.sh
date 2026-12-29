@@ -627,7 +627,7 @@ __kvm_ps1() {
         profile="$(wslpath -u "$USERPROFILE" 2>/dev/null)" || profile=""
       fi
       if [[ -z ${profile:-} ]] && command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
-        win="$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')"
+        win="$(cmd.exe /c 'echo %USERPROFILE%' </dev/null 2>/dev/null | tr -d '\r')"
         [[ -n $win ]] && profile="$(wslpath -u "$win" 2>/dev/null)" || profile=""
       fi
       [[ -n ${profile:-} && $profile == /mnt/* ]] || return 1

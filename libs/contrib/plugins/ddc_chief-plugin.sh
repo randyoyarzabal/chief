@@ -299,7 +299,7 @@ __ddc_winddcutil_dest() {
     profile="$(wslpath -u "$USERPROFILE" 2>/dev/null)" || profile=""
   fi
   if [[ -z ${profile:-} ]] && command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
-    win="$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')"
+    win="$(cmd.exe /c 'echo %USERPROFILE%' </dev/null 2>/dev/null | tr -d '\r')"
     [[ -n $win ]] && profile="$(wslpath -u "$win" 2>/dev/null)" || profile=""
   fi
   [[ -n ${profile:-} && $profile == /mnt/* ]] || return 1
@@ -327,7 +327,7 @@ __ddc_winddcutil_bin() {
 __ddc_winddcutil_works() {
   local bin out
   bin="$(__ddc_winddcutil_bin)" || return 1
-  out="$("$bin" -h 2>&1)" || true
+  out="$("$bin" -h </dev/null 2>&1)" || true
   [[ $out == *detect* && $out == *setvcp* ]]
 }
 
@@ -375,14 +375,15 @@ __ddc_winddcutil_scan() {
   while read -r id desc; do
     [[ $id =~ ^[0-9]+$ && -n $desc ]] || continue
     model="$desc"
-    caps="$("$bin" capabilities "$id" 2>/dev/null)" || caps=""
+    # winddcutil.exe reads stdin. Inside this loop that would consume the rest of detect.
+    caps="$("$bin" capabilities "$id" </dev/null 2>/dev/null)" || caps=""
     local re='model\(([^)]+)\)'
     if [[ $caps =~ $re ]]; then
       model="${BASH_REMATCH[1]}"
     fi
     pairs+=("$id"$'\t'"$model")
     count["$model"]=$(( ${count["$model"]:-0} + 1 ))
-  done < <("$bin" detect 2>| "${TMPDIR:-/tmp}/ddc-winddcutil.$$")
+  done < <("$bin" detect </dev/null 2>| "${TMPDIR:-/tmp}/ddc-winddcutil.$$")
   if [[ ${#pairs[@]} -eq 0 && -s ${TMPDIR:-/tmp}/ddc-winddcutil.$$ ]]; then
     if grep -q "more than one physical monitor" "${TMPDIR:-/tmp}/ddc-winddcutil.$$"; then
       __DDC_REASON="Windows is mirroring these displays onto one desktop. Extend the desktop, then run ddc.setup again."
@@ -425,7 +426,7 @@ __ddc_winddcutil_read() {
   local bin id out
   bin="$(__ddc_winddcutil_bin)" || return 1
   id="$(__ddc_winddcutil_id "$1")" || return 1
-  out="$("$bin" getvcp "$id" 0x60 2>/dev/null)" || return 1
+  out="$("$bin" getvcp "$id" 0x60 </dev/null 2>/dev/null)" || return 1
   [[ $out =~ [Vv][Cc][Pp][[:space:]]+0[xX]60[[:space:]]+([0-9]+) ]] || return 1
   printf '%s\n' "${BASH_REMATCH[1]}"
 }
@@ -443,7 +444,7 @@ __ddc_set_input() {
     winddcutil)
       bin="$(__ddc_winddcutil_bin)" || return 1
       id="$(__ddc_winddcutil_id "$serial")" || return 1
-      "$bin" setvcp "$id" 0x60 "$code"
+      "$bin" setvcp "$id" 0x60 "$code" </dev/null
       ;;
     *)
       __ddc_m1ddc_run "$serial" set input "$code"
@@ -468,7 +469,7 @@ __ddc_vcp_get() {
     winddcutil)
       bin="$(__ddc_winddcutil_bin)" || return 1
       id="$(__ddc_winddcutil_id "$serial")" || return 1
-      out="$("$bin" getvcp "$id" "$vcp" 2>/dev/null)" || return 1
+      out="$("$bin" getvcp "$id" "$vcp" </dev/null 2>/dev/null)" || return 1
       [[ $out =~ [Vv][Cc][Pp][[:space:]]+0[xX][0-9A-Fa-f]+[[:space:]]+([0-9]+) ]] || return 1
       printf '%s\n' "${BASH_REMATCH[1]}"
       ;;
@@ -487,7 +488,7 @@ __ddc_vcp_set() {
     winddcutil)
       bin="$(__ddc_winddcutil_bin)" || return 1
       id="$(__ddc_winddcutil_id "$serial")" || return 1
-      "$bin" setvcp "$id" "$vcp" "$value" >/dev/null
+      "$bin" setvcp "$id" "$vcp" "$value" </dev/null >/dev/null
       ;;
     *)
       [[ $name != "-" ]] || return 1
