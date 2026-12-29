@@ -50,7 +50,8 @@ KVM_REPO="https://github.com/marcocosta97/mxswitch.git"
 # unseen. To move to a newer one: export KVM_MXSWITCH_COMMIT=<full commit id>
 # (git ls-remote https://github.com/marcocosta97/mxswitch.git HEAD), then kvm.setup.
 KVM_MXSWITCH_COMMIT="${KVM_MXSWITCH_COMMIT:-b2b6b5fb0d6bfe3732afc8fd85dfa5b19f2447c3}"
-KVM_RESERVED="help setup status switch"
+KVM_LAYOUT_CONFIG="${KVM_LAYOUT_CONFIG:-${HOME}/.config/kvm/layout.conf}"
+KVM_RESERVED="help setup status switch layout"
 
 __kvm_c() { printf '%s' "${!1:-}"; }
 __kvm_ok() { printf '%b\n' "$(__kvm_c CHIEF_COLOR_GREEN)${CHIEF_SYMBOL_CHECK:-✓}$(__kvm_c CHIEF_NO_COLOR) $*"; }
@@ -104,6 +105,7 @@ __kvm_name_ok() {
 __kvm_reset() {
   declare -gA KVM_CHANNEL=()
   declare -gA KVM_ACTIONS=()
+  declare -gA KVM_LAYOUT=()
   KVM_ORDER=()
 }
 
@@ -121,9 +123,12 @@ __kvm_load() {
   __kvm_reset
   KVM_DEVICES=""
   KVM_FILTER=""
+  KVM_LAYOUT_HOST=""
+  KVM_LAYOUT_PORT=""
+  KVM_LAYOUT_IDENTITY=""
   [[ -f $KVM_CONFIG ]] || return 1
-  local name channel actions
-  while IFS=$'\t' read -r name channel actions || [[ -n ${name:-} ]]; do
+  local name channel actions layout
+  while IFS=$'\t' read -r name channel actions layout || [[ -n ${name:-} ]]; do
     [[ -z ${name:-} || $name == \#* ]] && continue
     if [[ $name == @devices ]]; then
       __kvm_devices_ok "$channel" && KVM_DEVICES="$channel"
@@ -133,6 +138,18 @@ __kvm_load() {
       KVM_FILTER="$channel"
       continue
     fi
+    if [[ $name == @layout_host ]]; then
+      KVM_LAYOUT_HOST="$channel"
+      continue
+    fi
+    if [[ $name == @layout_port ]]; then
+      KVM_LAYOUT_PORT="$channel"
+      continue
+    fi
+    if [[ $name == @layout_identity ]]; then
+      KVM_LAYOUT_IDENTITY="$channel"
+      continue
+    fi
     __kvm_name_ok "$name" || continue
     [[ $channel == 1 || $channel == 2 || $channel == 3 || $channel == "-" ]] || continue
     if [[ -z ${actions:-} ]]; then
@@ -140,6 +157,7 @@ __kvm_load() {
     fi
     KVM_CHANNEL[$name]="$channel"
     KVM_ACTIONS[$name]="$actions"
+    [[ -n ${layout:-} ]] && KVM_LAYOUT[$name]="$layout"
     KVM_ORDER+=("$name")
   done < "$KVM_CONFIG"
   [[ ${#KVM_ORDER[@]} -gt 0 ]] || return 1
@@ -155,13 +173,26 @@ __kvm_write() {
   tmp="$(mktemp "${KVM_CONFIG}.XXXXXX")" || return 1
   {
     printf '%s\n' "# Written by kvm.setup on this machine. Re-run kvm.setup to change it."
-    printf '%s\n' "# @devices is mouse, keyboard, both, or none. Then name, channel, monitor changes."
+    printf '%s\n' "# @devices is mouse, keyboard, both, or none. Then name, channel, monitor changes, optional Windows layout."
     printf '%s\n' "@devices"$'\t'"${KVM_DEVICES}"
     if [[ -n ${KVM_FILTER:-} ]]; then
       printf '%s\n' "@filter"$'\t'"${KVM_FILTER}"
     fi
+    if [[ -n ${KVM_LAYOUT_HOST:-} ]]; then
+      printf '%s\n' "@layout_host"$'\t'"${KVM_LAYOUT_HOST}"
+    fi
+    if [[ -n ${KVM_LAYOUT_PORT:-} ]]; then
+      printf '%s\n' "@layout_port"$'\t'"${KVM_LAYOUT_PORT}"
+    fi
+    if [[ -n ${KVM_LAYOUT_IDENTITY:-} ]]; then
+      printf '%s\n' "@layout_identity"$'\t'"${KVM_LAYOUT_IDENTITY}"
+    fi
     for name in "${KVM_ORDER[@]}"; do
-      printf '%s\n' "${name}"$'\t'"${KVM_CHANNEL[$name]}"$'\t'"${KVM_ACTIONS[$name]}"
+      if [[ -n ${KVM_LAYOUT[$name]:-} ]]; then
+        printf '%s\n' "${name}"$'\t'"${KVM_CHANNEL[$name]}"$'\t'"${KVM_ACTIONS[$name]}"$'\t'"${KVM_LAYOUT[$name]}"
+      else
+        printf '%s\n' "${name}"$'\t'"${KVM_CHANNEL[$name]}"$'\t'"${KVM_ACTIONS[$name]}"
+      fi
     done
   } >| "$tmp" || {
     rm -f "$tmp"
@@ -381,7 +412,7 @@ __kvm_define_hosts() {
 }
 
 __kvm_store_host() {
-  local name="$1" channel="$2" actions="$3"
+  local name="$1" channel="$2" actions="$3" layout="${4:-}"
   if [[ ${KVM_DEVICES} == none ]]; then
     [[ $channel == "-" ]] || {
       __kvm_err "${name} has no Easy-Switch channel. Use ${name}=-:changes, or - when no monitor changes."
@@ -392,18 +423,20 @@ __kvm_store_host() {
       __kvm_err "Channel for ${name} is a number from 1 to 3."
       return 1
     }
-    if [[ -n ${used[$channel]:-} ]]; then
-      __kvm_err "Channel ${channel} is used more than once."
-      return 1
-    fi
+    # The same channel can be used twice when two names are one computer with different layouts, such as pc and pc_pm.
     used[$channel]="$name"
   fi
-  if [[ ${KVM_DEVICES} == none && $actions == "-" ]]; then
+  if [[ ${KVM_DEVICES} == none && $actions == "-" && -z $layout ]]; then
     __kvm_err "${name} changes no monitors and moves no devices."
+    return 1
+  fi
+  if [[ -n $layout && ! $layout =~ ^[a-z][a-z0-9_]*$ ]]; then
+    __kvm_err "Layout for ${name} must start with a letter and use only letters, digits and _."
     return 1
   fi
   KVM_CHANNEL[$name]="$channel"
   KVM_ACTIONS[$name]="$actions"
+  [[ -n $layout ]] && KVM_LAYOUT[$name]="$layout"
   KVM_ORDER+=("$name")
 }
 
@@ -412,13 +445,19 @@ __kvm_number() {
   local -A used=()
   local -A prev_channel=()
   local -A prev_actions=()
-  local name channel actions token rest row def_ch def_act monitors i mon input saved chosen
+  local -A prev_layout=()
+  local name channel actions token rest layout row def_ch def_act def_layout monitors i mon input saved chosen
   local devices_now="${KVM_DEVICES:-}" filter_now="${KVM_FILTER:-}"
+  local host_now="" port_now="" identity_now=""
   __kvm_load || true
+  host_now="${KVM_LAYOUT_HOST:-}"
+  port_now="${KVM_LAYOUT_PORT:-}"
+  identity_now="${KVM_LAYOUT_IDENTITY:-}"
   previous=("${KVM_ORDER[@]}")
   for name in "${previous[@]}"; do
     prev_channel[$name]="${KVM_CHANNEL[$name]}"
     prev_actions[$name]="${KVM_ACTIONS[$name]}"
+    prev_layout[$name]="${KVM_LAYOUT[$name]:-}"
   done
   KVM_DEVICES="$devices_now"
   KVM_FILTER="$filter_now"
@@ -434,16 +473,24 @@ __kvm_number() {
     __kvm_reset
     KVM_DEVICES="$devices_now"
     KVM_FILTER="$filter_now"
+    KVM_LAYOUT_HOST="$host_now"
+    KVM_LAYOUT_PORT="$port_now"
+    KVM_LAYOUT_IDENTITY="$identity_now"
     for token in "$@"; do
       if [[ ! $token =~ ^([a-z][a-z0-9_]*)=(-|[123]):(.*)$ ]]; then
-        __kvm_err "Bad assignment '${token}'. Use name=channel:changes, for example laptop=1:1=usbc,2=hdmi. With --devices none, use laptop=-:1=usbc. Use - after the colon when monitors stay put."
+        __kvm_err "Bad assignment '${token}'. Use name=channel:changes, for example laptop=1:1=usbc,2=hdmi. Add :layout for a Windows layout, such as pc=3:1=dp,2=hdmi2:pc. With --devices none, use laptop=-:1=usbc. Use - after the first colon when monitors stay put."
         return 1
       fi
       name="${BASH_REMATCH[1]}"
       channel="${BASH_REMATCH[2]}"
       rest="${BASH_REMATCH[3]}"
+      layout=""
+      if [[ $rest =~ ^(.*):([a-z][a-z0-9_]*)$ ]]; then
+        layout="${BASH_REMATCH[2]}"
+        rest="${BASH_REMATCH[1]}"
+      fi
       if ! __kvm_name_ok "$name"; then
-        __kvm_err "Name '${name}' must start with a letter and use only letters, digits and _, and it cannot be help, setup, status, or switch."
+        __kvm_err "Name '${name}' must start with a letter and use only letters, digits and _, and it cannot be help, setup, status, switch, or layout."
         return 1
       fi
       if [[ -n ${KVM_CHANNEL[$name]:-} ]]; then
@@ -454,12 +501,13 @@ __kvm_number() {
         __kvm_err "Monitor changes for ${name} should look like 1=usbc,2=hdmi, or - when the monitors stay put."
         return 1
       fi
-      __kvm_store_host "$name" "$channel" "$actions" || return 1
+      __kvm_store_host "$name" "$channel" "$actions" "$layout" || return 1
     done
     [[ ${#KVM_ORDER[@]} -gt 0 ]] || {
       __kvm_err "No computers given."
       return 1
     }
+    __kvm_setup_layout_ssh || return 1
     __kvm_write || return 1
     __kvm_define_hosts
     return 0
@@ -485,6 +533,9 @@ __kvm_number() {
   __kvm_reset
   KVM_DEVICES="$devices_now"
   KVM_FILTER="$filter_now"
+  KVM_LAYOUT_HOST="$host_now"
+  KVM_LAYOUT_PORT="$port_now"
+  KVM_LAYOUT_IDENTITY="$identity_now"
   __kvm_head "Computers"
   if [[ ${#previous[@]} -gt 0 ]]; then
     __kvm_choice Enter "keeps the computer name in brackets."
@@ -512,7 +563,7 @@ __kvm_number() {
         __kvm_hint "${name} is already in this list."
         continue
       fi
-      __kvm_add_interactive "$name" "${prev_channel[$row]:-}" "${prev_actions[$row]:-}" "$monitors" || return 1
+      __kvm_add_interactive "$name" "${prev_channel[$row]:-}" "${prev_actions[$row]:-}" "$monitors" "${prev_layout[$row]:-}" || return 1
       break
     done
   done
@@ -530,19 +581,20 @@ __kvm_number() {
       __kvm_hint "${name} is already in this list."
       continue
     fi
-    __kvm_add_interactive "$name" "" "" "$monitors" || return 1
+    __kvm_add_interactive "$name" "" "" "$monitors" "" || return 1
   done
   if [[ ${#KVM_ORDER[@]} -eq 0 ]]; then
     __kvm_err "No computers saved. Run kvm.setup again."
     return 1
   fi
+  __kvm_setup_layout_ssh || return 1
   __kvm_write || return 1
   __kvm_define_hosts
 }
 
 __kvm_add_interactive() {
-  local name="$1" def_ch="$2" def_act="$3" monitors="$4"
-  local channel actions input saved i mon chosen=""
+  local name="$1" def_ch="$2" def_act="$3" monitors="$4" def_layout="${5:-}"
+  local channel actions layout input saved i mon chosen=""
   if ! __kvm_name_ok "$name"; then
     __kvm_err "Name '${name}' must start with a letter and use only letters, digits and _, and it cannot be help, setup, status, or switch."
     return 1
@@ -561,11 +613,6 @@ __kvm_add_interactive() {
         return 1
       fi
       if [[ $channel == 1 || $channel == 2 || $channel == 3 ]]; then
-        if [[ -n ${used[$channel]:-} ]]; then
-          __kvm_hint "${channel} is already ${used[$channel]}. Pick another channel."
-          def_ch=""
-          continue
-        fi
         break
       fi
       __kvm_hint "Enter a number from 1 to 3."
@@ -601,7 +648,22 @@ __kvm_add_interactive() {
   else
     actions="-"
   fi
-  __kvm_store_host "$name" "$channel" "$actions"
+  layout="$def_layout"
+  while true; do
+    if ! layout="$(__kvm_ask "Windows layout for ${name}. Enter for none" "$def_layout")"; then
+      __kvm_err "Stopped before the list was saved."
+      return 1
+    fi
+    if [[ -z $layout || $layout == "-" ]]; then
+      layout=""
+      break
+    fi
+    if [[ $layout =~ ^[a-z][a-z0-9_]*$ ]]; then
+      break
+    fi
+    __kvm_hint "Use a layout name such as pc, or Enter for none."
+  done
+  __kvm_store_host "$name" "$channel" "$actions" "$layout"
 }
 
 __kvm_ps1() {
@@ -818,6 +880,91 @@ __kvm_need_ddc() {
   return 1
 }
 
+# The layout script shipped with Chief. Windows CCD, no extra module.
+__kvm_layout_script() {
+  if [[ -n ${CHIEF_PATH:-} && -f ${CHIEF_PATH}/libs/contrib/share/kvm-layout.ps1 ]]; then
+    printf '%s\n' "${CHIEF_PATH}/libs/contrib/share/kvm-layout.ps1"
+    return 0
+  fi
+  return 1
+}
+
+__kvm_layout_powershell() {
+  local found
+  if found="$(command -v powershell.exe 2>/dev/null)"; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  if found="$(command -v powershell 2>/dev/null)"; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  # SSH on WSL often has a Linux-only PATH. The Windows program is still there.
+  for found in \
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
+    /mnt/c/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe; do
+    if [[ -x $found ]]; then
+      printf '%s\n' "$found"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Runs the shipped layout script. $1 is -List, -Disable, or -Enable. $2 is the monitor name when needed.
+__kvm_layout_run() {
+  local ps1 bin
+  local -a args=()
+  case "$(__kvm_platform)" in
+    wsl|windows) ;;
+    *)
+      __kvm_err "kvm.layout runs on Windows and WSL. This host cannot change a Windows display layout."
+      return 1
+      ;;
+  esac
+  ps1="$(__kvm_layout_script)" || {
+    __kvm_err "kvm-layout.ps1 is not in this Chief install."
+    return 1
+  }
+  bin="$(__kvm_layout_powershell)" || {
+    __kvm_err "PowerShell is not available. (see kvm.help)"
+    return 1
+  }
+  if [[ $(__kvm_platform) == wsl ]]; then
+    ps1="$(wslpath -w "$ps1")" || return 1
+  fi
+  args=(-NoProfile -ExecutionPolicy Bypass -File "$ps1")
+  case "$1" in
+    -List) args+=(-List) ;;
+    -Disable|-Enable)
+      [[ -n ${2:-} ]] || {
+        __kvm_err "Name the monitor to change."
+        return 1
+      }
+      args+=("$1" "$2")
+      ;;
+    *)
+      __kvm_err "Unknown layout action."
+      return 1
+      ;;
+  esac
+  "$bin" "${args[@]}" </dev/null
+}
+
+# layout.conf: profile, disable|enable, monitor name.
+__kvm_layout_lookup() {
+  local want="$1" profile action name
+  [[ -f $KVM_LAYOUT_CONFIG ]] || return 1
+  while IFS=$'\t' read -r profile action name || [[ -n ${profile:-} ]]; do
+    [[ -z ${profile:-} || $profile == \#* ]] && continue
+    if [[ $profile == "$want" ]]; then
+      printf '%s\t%s\n' "$action" "$name"
+      return 0
+    fi
+  done < "$KVM_LAYOUT_CONFIG"
+  return 1
+}
+
 # 0 when this machine numbered that monitor, or when ddc's list cannot be read.
 # 1 when the monitor is absent from this machine's numbers.
 __kvm_monitor_here() {
@@ -828,8 +975,149 @@ __kvm_monitor_here() {
   __ddc_find "$mon"
 }
 
-# Monitors first, when this computer has any. Then the devices setup was told to move.
-# A monitor this computer has not numbered is left alone.
+__kvm_expand_path() {
+  local path="$1"
+  if [[ $path == "~/"* ]]; then
+    path="${HOME}/${path#~/}"
+  elif [[ $path == "~" ]]; then
+    path="$HOME"
+  fi
+  printf '%s\n' "$path"
+}
+
+__kvm_store_path() {
+  local path
+  path="$(__kvm_expand_path "$1")"
+  if [[ $path == "$HOME"/* ]]; then
+    printf '~/%s\n' "${path#"$HOME"/}"
+  else
+    printf '%s\n' "$path"
+  fi
+}
+
+__kvm_has_layout() {
+  local name
+  for name in "${KVM_ORDER[@]}"; do
+    [[ -n ${KVM_LAYOUT[$name]:-} ]] && return 0
+  done
+  return 1
+}
+
+# Ask for the PC, the SSH port, and the private key a Mac uses to run kvm.layout there.
+# Flags from kvm.setup win. A saved value is the default. On the PC the layout runs locally,
+# so these answers are only stored for a Mac that reads the same map.
+__kvm_setup_layout_ssh() {
+  local host port identity expanded need=false
+  __kvm_has_layout || return 0
+  if [[ -n ${KVM_SETUP_LAYOUT_HOST:-} ]]; then
+    KVM_LAYOUT_HOST="$KVM_SETUP_LAYOUT_HOST"
+  fi
+  if [[ -n ${KVM_SETUP_LAYOUT_PORT:-} ]]; then
+    KVM_LAYOUT_PORT="$KVM_SETUP_LAYOUT_PORT"
+  fi
+  if [[ -n ${KVM_SETUP_LAYOUT_IDENTITY:-} ]]; then
+    KVM_LAYOUT_IDENTITY="$(__kvm_store_path "$KVM_SETUP_LAYOUT_IDENTITY")"
+  fi
+  case "$(__kvm_platform)" in
+    mac|linux) need=true ;;
+  esac
+  if $need && { : >/dev/tty; } 2>/dev/null && [[ -z ${KVM_SETUP_LAYOUT_HOST:-} && -z ${KVM_SETUP_LAYOUT_PORT:-} && -z ${KVM_SETUP_LAYOUT_IDENTITY:-} ]]; then
+    __kvm_head "Windows layout over SSH"
+    __kvm_hint "A Mac cannot change the Windows desktop itself."
+    __kvm_hint "kvm.pc SSHs to the PC and runs kvm.layout there."
+    __kvm_hint "The key is the private key on this Mac. Its public half goes in authorized_keys on the PC."
+    while true; do
+      if ! host="$(__kvm_ask "PC SSH login, such as user@host" "${KVM_LAYOUT_HOST:-}")"; then
+        __kvm_err "Stopped before the SSH login was saved."
+        return 1
+      fi
+      if [[ $host == *@* && $host != *@ ]]; then
+        KVM_LAYOUT_HOST="$host"
+        break
+      fi
+      __kvm_hint "Use user@host, such as techno@172.25.50.206."
+    done
+    while true; do
+      if ! port="$(__kvm_ask "SSH port on the PC" "${KVM_LAYOUT_PORT:-2222}")"; then
+        __kvm_err "Stopped before the SSH port was saved."
+        return 1
+      fi
+      if [[ $port =~ ^[0-9]+$ ]] && (( port >= 1 && port <= 65535 )); then
+        KVM_LAYOUT_PORT="$port"
+        break
+      fi
+      __kvm_hint "Enter a port number from 1 to 65535."
+    done
+    identity="${KVM_LAYOUT_IDENTITY:-}"
+    if [[ -z $identity && -f $HOME/.ssh/wsl_pc_ed25519.private ]]; then
+      identity="~/.ssh/wsl_pc_ed25519.private"
+    fi
+    while true; do
+      if ! identity="$(__kvm_ask "Private key on this Mac" "$identity")"; then
+        __kvm_err "Stopped before the SSH key was saved."
+        return 1
+      fi
+      expanded="$(__kvm_expand_path "$identity")"
+      if [[ -f $expanded ]]; then
+        KVM_LAYOUT_IDENTITY="$(__kvm_store_path "$identity")"
+        break
+      fi
+      __kvm_hint "That key file is not on this Mac. Enter the private key path, such as ~/.ssh/wsl_pc_ed25519.private."
+      identity=""
+    done
+  fi
+  if $need; then
+    if [[ -z ${KVM_LAYOUT_HOST:-} || -z ${KVM_LAYOUT_IDENTITY:-} ]]; then
+      __kvm_err "A Windows layout needs the PC login and the private key. Pass --layout-host user@host and --layout-identity ~/.ssh/key.private, or run kvm.setup from a terminal."
+      return 1
+    fi
+  fi
+  if [[ -n ${KVM_LAYOUT_PORT:-} && ! ${KVM_LAYOUT_PORT} =~ ^[0-9]+$ ]]; then
+    __kvm_err "SSH port must be a number."
+    return 1
+  fi
+  return 0
+}
+
+# On WSL or Windows, apply the layout here. From a Mac, SSH to the PC and run kvm.layout there.
+__kvm_apply_layout() {
+  local profile="$1" host port identity remote
+  [[ $profile =~ ^[a-z][a-z0-9_]*$ ]] || {
+    __kvm_err "Layout '${profile}' is not a name."
+    return 1
+  }
+  case "$(__kvm_platform)" in
+    wsl|windows)
+      kvm.layout "$profile"
+      return
+      ;;
+  esac
+  host="${KVM_LAYOUT_HOST:-}"
+  port="${KVM_LAYOUT_PORT:-22}"
+  identity="${KVM_LAYOUT_IDENTITY:-}"
+  if [[ -z $host ]]; then
+    __kvm_err "No PC to apply layout '${profile}'. Run kvm.setup and name the PC SSH login."
+    return 1
+  fi
+  if [[ -z $identity ]]; then
+    __kvm_err "No SSH key saved for layout '${profile}'. Run kvm.setup and name the private key."
+    return 1
+  fi
+  identity="$(__kvm_expand_path "$identity")"
+  if [[ ! -f $identity ]]; then
+    __kvm_err "SSH key ${KVM_LAYOUT_IDENTITY} is not on this computer. Run kvm.setup"
+    return 1
+  fi
+  if ! command -v ssh >/dev/null 2>&1; then
+    __kvm_err "ssh is not installed, so this computer cannot apply layout '${profile}' on ${host}."
+    return 1
+  fi
+  remote='export TERM="${TERM:-dumb}"; export CHIEF_PATH="${CHIEF_PATH:-$HOME/.chief}"; export CHIEF_CONFIG="${CHIEF_CONFIG:-$HOME/.chief_config.sh}"; source "$CHIEF_PATH/chief.sh"; kvm.layout '"$profile"
+  ssh -i "$identity" -o IdentitiesOnly=yes -p "$port" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$host" "bash --noprofile --norc -c $(printf '%q' "$remote")"
+}
+
+# Monitors first, when this computer has any. Then a Windows layout, when this computer has one.
+# Then the devices setup was told to move. A monitor this computer has not numbered is left alone.
 __kvm_go() {
   local name="$1" rc=0 spec pair mon input channel
   spec="${KVM_ACTIONS[$name]:-}"
@@ -849,9 +1137,15 @@ __kvm_go() {
       fi
       ddc.input "$mon" "$input" || rc=1
     done
-  elif [[ ${KVM_DEVICES:-} == none ]]; then
+  elif [[ ${KVM_DEVICES:-} == none && -z ${KVM_LAYOUT[$name]:-} ]]; then
     __kvm_err "${name} changes no monitors and moves no devices. Run kvm.setup"
     return 1
+  fi
+  if [[ -n ${KVM_LAYOUT[$name]:-} ]]; then
+    if [[ $spec != "-" && $(__kvm_platform) != wsl && $(__kvm_platform) != windows ]]; then
+      sleep "${KVM_LAYOUT_WAIT:-8}"
+    fi
+    __kvm_apply_layout "${KVM_LAYOUT[$name]}" || rc=1
   fi
   if [[ ${KVM_DEVICES:-} == none ]]; then
     return "$rc"
@@ -879,8 +1173,10 @@ __kvm_command_help() {
 ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 Switch the desk to ${name}.
 Monitor changes: ${spec}.
+Windows layout: ${KVM_LAYOUT[$name]:-none}.
 ${move}
 A monitor this computer has not numbered is left alone.
+On a Mac, a Windows layout is applied on the PC over SSH.
 See kvm.help for the limits.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
@@ -923,13 +1219,14 @@ ${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
 List the kvm commands, or show one command.
 Turn it on with chief.plugin enable contrib.kvm, then run kvm.setup.
 kvm.help setup prints the same text as kvm.setup -?.
+A computer can name a Windows layout. kvm.pc applies it on this PC. From a Mac, the same command SSHs to the PC named by kvm.setup and runs kvm.layout there, using the private key setup saved.
 The lists below name what setup installs and what a switch cannot do.
 
 ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  command         setup, status, switch, or a computer you named. Omit it to list every command.
+  command         setup, status, switch, layout, or a computer you named. Omit it to list every command.
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   -?, --help      Show this help
@@ -937,7 +1234,7 @@ ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
 ${CHIEF_COLOR_GREEN}Prerequisites:${CHIEF_NO_COLOR}
   git             macOS and Linux, when a mouse or keyboard moves. Setup downloads mxswitch with it.
   clang           macOS, when a device moves. Run xcode-select --install. Setup does not install clang.
-  PowerShell      Windows and WSL, when a device moves. Setup copies mxswitch.ps1 and runs it.
+  PowerShell      Windows and WSL, when a device moves, and for kvm.layout. Setup copies mxswitch.ps1 and runs it.
   ddc.setup       When monitors change. chief.plugin enable contrib.ddc, then ddc.setup. That command installs the monitor tool.
   Input Monitoring  macOS, after setup installs mxswitch. Allow mxswitch and this terminal.
 
@@ -951,13 +1248,15 @@ ${CHIEF_COLOR_GREEN}Installed by setup:${CHIEF_NO_COLOR}
 
 ${CHIEF_COLOR_GREEN}Commands:${CHIEF_NO_COLOR}
   kvm.setup       Ask for computers, monitor inputs, and which devices move. Run it again to rename a computer. kvm.setup --reset deletes the saved computers after a warning
-  kvm.status      Show the saved devices, channels, and monitor changes
+  kvm.status      Show the saved devices, channels, monitor changes, and Windows layouts
   kvm.switch      Switch to one computer you named
+  kvm.layout      On Windows and WSL, list displays or apply a saved layout such as pc or pc_pm
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.help
   kvm.setup
   kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp
+  kvm.setup --devices both pc=3:1=dp,2=hdmi2:pc pc_pm=3:1=dp,2=hdmi2:pc_pm
   kvm.setup --devices none laptop=-:1=usbc
   kvm.switch laptop
 "
@@ -979,6 +1278,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     setup|reset) kvm.setup -? ;;
     status) kvm.status -? ;;
     switch) kvm.switch -? ;;
+    layout) kvm.layout -? ;;
     *)
       if __kvm_load && [[ -n ${KVM_CHANNEL[$arg]:-} ]]; then
         __kvm_command_help "$arg"
@@ -1005,18 +1305,23 @@ ${CHIEF_COLOR_YELLOW}Caveats:${CHIEF_NO_COLOR}
 $(__kvm_caveat)
 
 ${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
-  name=channel:changes    A name, then =, then 1, 2, 3, or - , then :, then monitor=input pairs separated by commas, or - when the monitors stay put.
+  name=channel:changes    A name, then =, then 1, 2, 3, or - , then :, then monitor=input pairs separated by commas, or - when the monitors stay put. A final :layout applies that Windows layout, such as :pc.
   reset                   Same as --reset
 
 ${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
   --devices KIND  mouse, keyboard, both, or none
   --name WORD     A word in the keyboard product name. Required with --devices keyboard
+  --layout-host USER@HOST  PC login a Mac uses to apply a Windows layout
+  --layout-port PORT       SSH port on that PC
+  --layout-identity FILE   Private key on the Mac. The public half belongs in authorized_keys on the PC
   --reset         Delete the saved computers. Warns first and requires yes. mxswitch stays installed
   -?, --help      Show this help
 
 ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   kvm.setup
   kvm.setup --devices both laptop=1:1=usbc,2=hdmi desktop=2:1=dp
+  kvm.setup --devices both pc=3:1=dp,2=hdmi2:pc pc_pm=3:1=dp,2=hdmi2:pc_pm
+  kvm.setup --devices both --layout-host user@pc --layout-port 2222 --layout-identity ~/.ssh/key.private pc=3:1=dp,2=hdmi2:pc
   kvm.setup --devices none laptop=-:1=usbc
   kvm.setup --devices keyboard --name Keys laptop=1:1=hdmi
   kvm.setup --reset
@@ -1027,6 +1332,9 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     return 0
   fi
   local arg phrase name devices="" filter="" reset=false
+  KVM_SETUP_LAYOUT_HOST=""
+  KVM_SETUP_LAYOUT_PORT=""
+  KVM_SETUP_LAYOUT_IDENTITY=""
   local -a assigns=()
   while [[ $# -gt 0 ]]; do
     arg="$1"
@@ -1063,6 +1371,42 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
         filter="${arg#--name=}"
         shift
         ;;
+      --layout-host)
+        if [[ $# -lt 2 ]]; then
+          __kvm_err "--layout-host needs user@host."
+          return 1
+        fi
+        KVM_SETUP_LAYOUT_HOST="$2"
+        shift 2
+        ;;
+      --layout-host=*)
+        KVM_SETUP_LAYOUT_HOST="${arg#--layout-host=}"
+        shift
+        ;;
+      --layout-port)
+        if [[ $# -lt 2 ]]; then
+          __kvm_err "--layout-port needs a port number."
+          return 1
+        fi
+        KVM_SETUP_LAYOUT_PORT="$2"
+        shift 2
+        ;;
+      --layout-port=*)
+        KVM_SETUP_LAYOUT_PORT="${arg#--layout-port=}"
+        shift
+        ;;
+      --layout-identity)
+        if [[ $# -lt 2 ]]; then
+          __kvm_err "--layout-identity needs the private key path."
+          return 1
+        fi
+        KVM_SETUP_LAYOUT_IDENTITY="$2"
+        shift 2
+        ;;
+      --layout-identity=*)
+        KVM_SETUP_LAYOUT_IDENTITY="${arg#--layout-identity=}"
+        shift
+        ;;
       *=*)
         assigns+=("$arg")
         shift
@@ -1075,7 +1419,7 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
     esac
   done
   if $reset; then
-    if [[ -n $devices || -n $filter || ${#assigns[@]} -gt 0 ]]; then
+    if [[ -n $devices || -n $filter || ${#assigns[@]} -gt 0 || -n ${KVM_SETUP_LAYOUT_HOST} || -n ${KVM_SETUP_LAYOUT_PORT} || -n ${KVM_SETUP_LAYOUT_IDENTITY} ]]; then
       __kvm_err "--reset does not take other options."
       return 1
     fi
@@ -1170,11 +1514,74 @@ ${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
   local name channel
   printf '%s\n' "map: ${KVM_CONFIG/#"$HOME"/\~}"
   printf '%s\n' "devices: $(__kvm_devices_text)"
+  if [[ -n ${KVM_LAYOUT_HOST:-} ]]; then
+    printf '%s\n' "layout host: ${KVM_LAYOUT_HOST} port ${KVM_LAYOUT_PORT:-22}"
+  fi
+  if [[ -n ${KVM_LAYOUT_IDENTITY:-} ]]; then
+    printf '%s\n' "layout key: ${KVM_LAYOUT_IDENTITY}"
+  fi
   for name in "${KVM_ORDER[@]}"; do
     channel="${KVM_CHANNEL[$name]}"
     [[ $channel == "-" ]] && channel="none"
-    printf '%s  channel %s  %s\n' "$name" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")"
+    if [[ -n ${KVM_LAYOUT[$name]:-} ]]; then
+      printf '%s  channel %s  %s  layout %s\n' "$name" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")" "${KVM_LAYOUT[$name]}"
+    else
+      printf '%s  channel %s  %s\n' "$name" "$channel" "$(__kvm_actions_text "${KVM_ACTIONS[$name]}")"
+    fi
   done
+}
+
+function kvm.layout() {
+  local USAGE="${CHIEF_COLOR_CYAN}Usage:${CHIEF_NO_COLOR} $FUNCNAME [list|pc|pc_pm]
+
+${CHIEF_COLOR_YELLOW}Description:${CHIEF_NO_COLOR}
+On Windows and WSL, list the displays Windows is using, or apply a saved layout.
+pc disconnects the monitor named in ~/.config/kvm/layout.conf. pc_pm connects that monitor again.
+The monitor is named by its product name, such as S2725QC. Windows Settings numbers can change after a display is disconnected.
+This command changes the Windows desktop on this computer. A Mac cannot run it. Another computer can run it here over SSH.
+See kvm.help
+
+${CHIEF_COLOR_BLUE}Arguments:${CHIEF_NO_COLOR}
+  list            Show the displays Windows is using now
+  pc              Apply the pc layout from layout.conf
+  pc_pm           Apply the pc_pm layout from layout.conf
+
+${CHIEF_COLOR_BLUE}Options:${CHIEF_NO_COLOR}
+  -?, --help      Show this help
+
+${CHIEF_COLOR_YELLOW}Examples:${CHIEF_NO_COLOR}
+  kvm.layout list
+  kvm.layout pc
+  kvm.layout pc_pm
+"
+  local arg="${1:-}" action name row
+  if [[ $arg == "-?" || $arg == "--help" ]]; then
+    __chief_help_print "${USAGE}"
+    return 0
+  fi
+  if [[ $# -gt 1 ]]; then
+    echo -e "${CHIEF_COLOR_RED}Error:${CHIEF_NO_COLOR} Unknown argument: $2" >&2
+    __chief_help_print "${USAGE}"
+    return 1
+  fi
+  if [[ -z $arg || $arg == list ]]; then
+    __kvm_layout_run -List
+    return
+  fi
+  if ! row="$(__kvm_layout_lookup "$arg")"; then
+    __kvm_err "No layout named '${arg}' in ${KVM_LAYOUT_CONFIG/#"$HOME"/\~}. Save pc and pc_pm there, then run kvm.layout again."
+    return 1
+  fi
+  action="${row%%$'\t'*}"
+  name="${row#*$'\t'}"
+  case "$action" in
+    disable) __kvm_layout_run -Disable "$name" ;;
+    enable) __kvm_layout_run -Enable "$name" ;;
+    *)
+      __kvm_err "Layout '${arg}' should be disable or enable, then a monitor name."
+      return 1
+      ;;
+  esac
 }
 
 function kvm.switch() {

@@ -263,9 +263,10 @@ Enable with `chief.plugin enable contrib.kvm`. Setup asks you to name each compu
 
 Answering mouse, keyboard, or both makes `kvm.setup` install [mxswitch](https://github.com/marcocosta97/mxswitch) (marcocosta97, MIT). A Mac needs git and clang (`xcode-select --install`); setup then opens Input Monitoring. Linux needs git. Windows and WSL need PowerShell. Setup copies the script shipped with Chief into the Windows user profile and refreshes it the next time you run `kvm.setup`. That script pairs a receiver's short and long reports. You do not name the receiver. Answering none installs nothing. Fully tested on macOS and from WSL with a Logitech MX Keys S Combo for Mac (wireless keyboard and mouse), a Dell P2725QE, and a Dell S2725QC. Native Linux has not been tested.
 
-- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it. `kvm.setup --reset` warns, then deletes the saved computers only after yes
+- `kvm.setup` - Ask for computers, inputs, and devices, then install mxswitch if a device moves. When a computer names a Windows layout, a Mac is also asked for the PC SSH login, port, and private key. Run it again to rename a computer: Enter keeps the name, a new name keeps its channel and inputs, and `-` removes it. `kvm.setup --reset` warns, then deletes the saved computers only after yes
 - `kvm.status` - Show the saved map. It does not switch anything
 - `kvm.switch <name>` - Monitors first, then the devices you chose. `kvm.<name>` does the same thing. `kvm.switch -?` lists the computers saved on this machine
+- `kvm.layout` - On Windows and WSL, list the displays Windows is using, or apply `pc` / `pc_pm` from `~/.config/kvm/layout.conf`. `kvm.pc` and `kvm.pc_pm` apply those layouts after the monitor inputs, locally on the PC and over SSH from a Mac
 - `kvm.help` - Commands, the mxswitch credit, and the limits of a switch
 
 ### Python Plugin (4 functions)
